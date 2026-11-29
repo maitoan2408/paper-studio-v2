@@ -15,6 +15,7 @@ import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps,
 import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
 import { validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
+import { interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
 import { checkFallingProps } from '../physics/hits.ts';
 import { AnchorName, loadArtPack, type ArtPack, type Asset } from './art-pack.ts';
 import { BoneId, validateRig, type Rig } from './rig.ts';
@@ -207,6 +208,52 @@ const Jump = z
   .strict();
 export type JumpSpec = z.output<typeof Jump>;
 
+/** Tương tác vật lý hai chiều: đẩy/kéo đạo cụ trên mặt đỡ có ma sát & tường chắn (M3 mở rộng đợt 5). */
+const PushPullInteraction = z
+  .object({
+    type: z.enum(['push', 'pull']),
+    id: Id,
+    character: Id,
+    prop: Id,
+    start: Frame,
+    durationFrames: z.number().int().min(4).max(MAX_FRAMES),
+    /** Lực tác dụng (N); phải ≤ rig.balance.maxPushForceN × strength (fail closed INTERACTION_OVERFORCE). */
+    forceN: z.number().finite().positive().max(10000),
+    direction: z.union([z.literal(1), z.literal(-1)]).optional(),
+    hand: z.enum(['l', 'r', 'both']).optional(),
+    propFriction: z.number().finite().min(0.01).max(2).optional(),
+  })
+  .strict();
+
+/** Tương tác va chạm đạo cụ bay vào nhân vật: lướt qua lớp khác / trụ vững / bước bù / ngã đa đoạn Rapier (M3 mở rộng đợt 5). */
+const ImpactInteraction = z
+  .object({
+    type: z.literal('impact'),
+    id: Id,
+    prop: Id,
+    target: Id,
+    launchFrame: Frame,
+    velocity: z.tuple([Finite, Finite]),
+    angularVel: Finite.optional(),
+    plane: Id.optional(),
+    onto: Id,
+    body: z
+      .object({
+        massKg: z.number().finite().positive().max(500).optional(),
+        density: z.number().finite().positive().max(100).optional(),
+        friction: z.number().finite().min(0).max(2),
+        restitution: z.number().finite().min(0).max(1),
+        collider: Collider.optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+const Interaction = z.discriminatedUnion('type', [PushPullInteraction, ImpactInteraction]);
+export type PushPullSpec = z.output<typeof PushPullInteraction>;
+export type ImpactSpec = z.output<typeof ImpactInteraction>;
+export type InteractionSpec = z.output<typeof Interaction>;
+
 const FilmSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -229,6 +276,7 @@ const FilmSchema = z
     walks: z.array(Walk),
     turns: z.array(Turn).optional(),
     jumps: z.array(Jump).optional(),
+    interactions: z.array(Interaction).optional(),
     points: z.record(Id, PointSpec).optional(),
     physics: z.array(Drop),
   })
@@ -527,6 +575,19 @@ export function validateFilm(
     }
   });
 
+  // Tương tác vật lý hai chiều (M3 mở rộng đợt 5): id duy nhất, tham chiếu nhân vật/đạo cụ/mặt đỡ tồn tại, khung frame hợp lệ.
+  const interList = f.interactions ?? [];
+  const dupInter = firstDuplicate(interList.map((x) => x.id));
+  if (dupInter) fail('FILM_DUP_ID', 'film.interactions', `interaction id "${dupInter}" is used more than once`);
+  interList.forEach((it, i) => {
+    const where = `film.interactions[${i}](${it.id})`;
+    if (!props.has(it.prop)) fail('FILM_UNKNOWN_REF', `${where}.prop`, `prop "${it.prop}" does not exist`);
+    const charId = it.type === 'impact' ? it.target : it.character;
+    if (!chars.has(charId)) fail('FILM_UNKNOWN_REF', `${where}.${it.type === 'impact' ? 'target' : 'character'}`, `character "${charId}" does not exist`);
+    if (it.type === 'impact' && !surfaces.has(it.onto)) fail('FILM_UNKNOWN_REF', `${where}.onto`, `surface "${it.onto}" does not exist`);
+    isInteractionSpecValid(it, f);
+  });
+
   const film: Film = { data: f, assets, packs, rigs, clips };
   try {
     return checkFilm(film, f, N);
@@ -541,6 +602,7 @@ export function validateFilm(
 function checkFilm(film: Film, f: Film['data'], N: number): Film {
   propTimeline(film); // phát lại grip/release: HAND_BUSY, PROP_FLOATING, ACTION_EVENT_ORDER… báo sớm
   checkCarryLoads(film); // kiểm tải trọng 1/2 tay theo rig.carry & prop.massKg (LOAD_OVERWEIGHT)
+  if (f.interactions?.length) interactionWorld(film); // bake tương tác hai chiều & va chạm (fail closed INTERACTION_OVERFORCE…)
   // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`) và nhảy (`jumps`).
   f.characters.forEach((c, ci) => {
     const hasDyn = f.walks.some((w) => w.character === c.id && w.speed !== undefined);
@@ -608,14 +670,17 @@ function motionFault(film: Film, ci: number, from: number, to: number): MotionFa
       if (e instanceof StudioError) return { code: e.code, path: e.path, detail: e.detail, frame: fr };
       throw e;
     }
+    const passiveFall = isRagdollFrame(film, ci, fr);
     const at = `film.characters[${ci}](${c.id}) frame ${fr}`;
     for (const b of rig.order) {
       const a = angles.get(b.id)!;
-      if (a < b.limits.min - 1e-9 || a > b.limits.max + 1e-9) {
+      if (!(passiveFall && b.parent === null) && (a < b.limits.min - 1e-9 || a > b.limits.max + 1e-9)) {
         return { code: 'ACTION_LIMIT_EXCEEDED', path: at, detail: `${b.id} = ${a.toFixed(2)}° outside [${b.limits.min}, ${b.limits.max}]`, frame: fr };
       }
-      const d = prev ? Math.abs(a - prev.get(b.id)!) : 0;
-      if (d > b.maxDegPerFrame + 1e-9) return { code: 'ACTION_SPEED_EXCEEDED', path: at, detail: `${b.id} turns ${d.toFixed(2)}°/frame > ${b.maxDegPerFrame}`, frame: fr };
+      if (!passiveFall) {
+        const d = prev ? Math.abs(a - prev.get(b.id)!) : 0;
+        if (d > b.maxDegPerFrame + 1e-9) return { code: 'ACTION_SPEED_EXCEEDED', path: at, detail: `${b.id} turns ${d.toFixed(2)}°/frame > ${b.maxDegPerFrame}`, frame: fr };
+      }
     }
     prev = angles;
   }

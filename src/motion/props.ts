@@ -19,6 +19,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { clipFor } from './timeline.ts';
 import { dropPose } from '../physics/drop.ts';
+import { interactionPropPose } from '../physics/interact.ts';
 import { terrainOf } from '../core/terrain.ts';
 import { propOutlineArt } from './load.ts';
 
@@ -148,20 +149,26 @@ export function segmentAt(film: Film, propId: string, frame: number): Segment {
   return s;
 }
 
-/** Pivot khi không ai cầm: chỗ nằm yên, hoặc vị trí mô phỏng nếu đang/đã rơi tự do. */
+/** Pivot khi không ai cầm: chỗ nằm yên, hoặc vị trí mô phỏng nếu đang/đã rơi tự do / chịu tương tác đẩy-kéo-va chạm. */
 export function restPivot(film: Film, propId: string, frame: number): V2 {
   const s = segmentAt(film, propId, frame);
-  if (!s.drop) return segRest(film, propId, s);
+  if (!s.drop) {
+    const ip = interactionPropPose(film, propId, frame);
+    if (ip) return [ip.x, ip.y];
+    return segRest(film, propId, s);
+  }
   const p = dropPose(film, s.drop, frame);
   return [p.x, p.y];
 }
 
-/** Góc thế giới của đạo cụ ở frame (độ, ngược chiều kim đồng hồ): góc dàn cảnh, góc mô phỏng khi rơi, hoặc góc nằm yên
+/** Góc thế giới của đạo cụ ở frame (độ, ngược chiều kim đồng hồ): góc dàn cảnh, góc mô phỏng khi rơi/tương tác, hoặc góc nằm yên
  *  lúc được nhặt lại (giữ nguyên trong tay và sau khi đặt/trao, tới lần rơi kế tiếp). */
 export function propAngle(film: Film, propId: string, frame: number): number {
   const s = segmentAt(film, propId, frame);
   if (s.drop) return dropPose(film, s.drop, frame).angle;
   if (s.picked) return dropPose(film, s.picked.drop, s.picked.frame - 1).angle;
+  const ip = interactionPropPose(film, propId, frame);
+  if (ip) return ip.angle;
   return film.data.props.find((x) => x.id === propId)!.rotation;
 }
 

@@ -505,5 +505,22 @@
       { "bone": "torso", "maxLoadDeg": 8.0 },
       { "bone": "head", "maxLoadDeg": -7.0 }
     ]
+  },
+  "balance": {
+    "bodyMassKg": 48,
+    "maxPushForceN": 260,
+    "braceImpulseNs": 38,
+    "recoverImpulseNs": 115,
+    "recoveryStepRatio": 0.72,
+    "pushBones": [
+      { "bone": "pelvis", "deg": -5 },
+      { "bone": "torso", "deg": -12 },
+      { "bone": "head", "deg": 8 }
+    ],
+    "recoilBones": [
+      { "bone": "pelvis", "deg": 5 },
+      { "bone": "torso", "deg": 14 },
+      { "bone": "head", "deg": -10 }
+    ]
   }
 }

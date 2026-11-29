@@ -23,6 +23,7 @@
 import type { Film } from '../schema/film.ts';
 import { canonicalSha256 } from '../core/hash.ts';
 import { dropBake, LAND_GAP_PX, REST_FRAMES, REST_SPEED_PX, REST_SPIN_DEG, SLAB_PX, SOLVER_ITERATIONS, SUBSTEPS, SUPPORT_MIN_NY } from './drop.ts';
+import { interactionBake } from './interact.ts';
 import { RAPIER_VERSION } from './rapier.ts';
 
 export const BAKE_FORMAT = 'paper-studio-physics-bake';
@@ -68,11 +69,19 @@ export interface PhysicsBakeRecord {
     restFrame: number;
     poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number; spin: number; state: string; supportedBy: string[] }[];
   }[];
+  /** Chỉ có khi film.interactions khác rỗng (M3 mở rộng đợt 5 — giữ nguyên SHA mọi phim cũ). */
+  interactions?: {
+    id: string;
+    type: 'push' | 'pull' | 'impact';
+    prop: string;
+    character: string;
+    poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+  }[];
 }
 
 /** Các phần cấu hình/engine hiện hành (audit so bake trên đĩa với chúng). */
 export function currentConfig(film: Film): PhysicsBakeRecord['config'] {
-  const w = film.data.physics[0]!.world;
+  const w = film.data.physics[0]?.world ?? film.data.world ?? { gravity: 9.81, pxPerMeter: 140 };
   return {
     fps: film.data.output.fps, substeps: SUBSTEPS, solverIterations: SOLVER_ITERATIONS, gravity: w.gravity, pxPerMeter: w.pxPerMeter,
     restSpeedPx: REST_SPEED_PX, restSpinDeg: REST_SPIN_DEG, restFrames: REST_FRAMES, landGapPx: LAND_GAP_PX, supportMinNy: SUPPORT_MIN_NY, slabPx: SLAB_PX,
@@ -92,11 +101,12 @@ export function filmInputs(film: Film): PhysicsBakeRecord['inputs'] {
   };
 }
 
-/** Bản ghi bake của film (null nếu film không có physics). Mô phỏng (hoặc đọc bake đã ghi nhớ) qua dropBake. */
+/** Bản ghi bake của film (null nếu film không có physics lẫn interactions). Mô phỏng qua dropBake / interactionBake. */
 export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
-  if (film.data.physics.length === 0) return null;
+  const inters = film.data.interactions ?? [];
+  if (film.data.physics.length === 0 && inters.length === 0) return null;
   const ids = film.data.physics.map((d) => d.id).sort();
-  return {
+  const base: PhysicsBakeRecord = {
     format: BAKE_FORMAT,
     formatVersion: BAKE_FORMAT_VERSION,
     engine: { package: RAPIER_PACKAGE, version: RAPIER_VERSION },
@@ -116,6 +126,22 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
       };
     }),
   };
+  if (inters.length > 0) {
+    const iIds = inters.map((x) => x.id).sort();
+    base.interactions = iIds.map((id) => {
+      const b = interactionBake(film, id);
+      return {
+        id,
+        type: b.type,
+        prop: b.prop,
+        character: b.character,
+        poses: b.propPoses
+          .filter((q): q is NonNullable<typeof q> => q !== undefined)
+          .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+      };
+    });
+  }
+  return base;
 }
 
 export function bakeSha256(record: unknown): string {

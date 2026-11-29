@@ -170,6 +170,35 @@ const CarrySpecSchema = z
   })
   .strict();
 
+const BalanceBoneSchema = z
+  .object({
+    bone: BoneId,
+    /** Góc nghiêng tối đa (độ) khi đẩy/kéo hoặc phản xạ va chạm. */
+    deg: z.number().finite().min(-45).max(45),
+  })
+  .strict();
+
+const BalanceSpecSchema = z
+  .object({
+    /** Khối lượng cơ thể tham chiếu ở scale 1.0 (kg) — tự nhân theo tỷ lệ nhân vật. */
+    bodyMassKg: z.number().finite().positive().max(300),
+    /** Lực đẩy/kéo tối đa (N) ở strength 1.0; vượt ngưỡng → fail closed INTERACTION_OVERFORCE. */
+    maxPushForceN: z.number().finite().positive().max(5000),
+    /** Xung lực tối đa (N·s) trụ vững tại chỗ (giật thân trên có tắt dần, chân không nhấc). */
+    braceImpulseNs: z.number().finite().positive().max(2000),
+    /** Xung lực tối đa (N·s) hồi phục bằng 1–2 bước bù trên mặt đỡ; vượt ngưỡng này → ngã đa đoạn Rapier có khớp. */
+    recoverImpulseNs: z.number().finite().positive().max(5000),
+    /** Chiều dài bước bù tối đa theo tỷ lệ chiều dài chân L. */
+    recoveryStepRatio: z.number().finite().min(0.2).max(1.2),
+    /** Xương nghiêng theo chiều đẩy/kéo (dữ liệu, không hardcode tên xương). */
+    pushBones: z.array(BalanceBoneSchema),
+    /** Xương giật lùi theo chiều xung lực khi chịu va chạm. */
+    recoilBones: z.array(BalanceBoneSchema),
+    /** Tập xương tham gia mô phỏng ngã đa đoạn Rapier (mặc định toàn bộ rig.order). */
+    fallBones: z.array(BoneId).optional(),
+  })
+  .strict();
+
 const CharacterSchema = z
   .object({
     id: Id,
@@ -196,6 +225,8 @@ const RigSchema = z
     gait: GaitSchema.optional(),
     /** Hợp đồng mang tải & đối trọng tư thế (M3 mở rộng đợt 4, tùy chọn). */
     carry: CarrySpecSchema.optional(),
+    /** Hợp đồng đẩy/kéo, va chạm & thăng bằng đa đoạn (M3 mở rộng đợt 5, tùy chọn). */
+    balance: BalanceSpecSchema.optional(),
     characters: z.array(CharacterSchema).min(1),
   })
   .strict();
@@ -283,6 +314,20 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
     }
     for (const cb of data.carry.counterbalanceBones) {
       if (!bones.has(cb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.carry.counterbalanceBones', `bone "${cb.bone}" does not exist`);
+    }
+  }
+  if (data.balance) {
+    if (!(data.balance.recoverImpulseNs > data.balance.braceImpulseNs)) {
+      fail('RIG_SCHEMA', 'rig.balance.recoverImpulseNs', `recoverImpulseNs ${data.balance.recoverImpulseNs} must exceed braceImpulseNs ${data.balance.braceImpulseNs}`);
+    }
+    for (const pb of data.balance.pushBones) {
+      if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.pushBones', `bone "${pb.bone}" does not exist`);
+    }
+    for (const rb of data.balance.recoilBones) {
+      if (!bones.has(rb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.recoilBones', `bone "${rb.bone}" does not exist`);
+    }
+    for (const fb of data.balance.fallBones ?? []) {
+      if (!bones.has(fb)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.fallBones', `bone "${fb}" does not exist`);
     }
   }
   if (data.gait?.groundCurve) {
