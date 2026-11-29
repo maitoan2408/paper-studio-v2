@@ -1,0 +1,22 @@
+{
+  "id": "strand-cape-drape",
+  "kind": "strand-preset",
+  "family": "strands",
+  "defaultRole": "chest",
+  "defaults": {
+    "segments": 6,
+    "length": 72,
+    "dirDeg": 122,
+    "inheritRot": true,
+    "inheritRotWeight": 0.32,
+    "widthStart": 24,
+    "widthEnd": 34,
+    "sag": 18,
+    "waveAmp": 7.2,
+    "waveFreq": 2.2,
+    "fill": "#27446b",
+    "stripeColor": "#d9a959",
+    "z": -2.5
+  },
+  "description": "Broad 6-segment draped cloak/cape silhouette preset with flared hem that auto-binds to the chest role via boneMapping."
+}

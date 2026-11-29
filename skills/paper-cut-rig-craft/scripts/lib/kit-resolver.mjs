@@ -17,7 +17,7 @@ const SAFE_TOKEN_NAME_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const SAFE_TOKEN_VALUE_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)|url\(#[-A-Za-z0-9_]+\)|none|transparent|-?\d+(?:\.\d+)?)$/;
 const KIT_MACRO_RE = /\{\{KIT:([^}]+)\}\}/g;
 
-const NON_SVG_LIB_DIRS = new Set(['materials', 'reliefs3d', 'cutouts', 'archetypes']);
+const NON_SVG_LIB_DIRS = new Set(['materials', 'reliefs3d', 'cutouts', 'archetypes', 'motions', 'strands']);
 
 function collectJsonFiles(rootDir) {
   const out = [];

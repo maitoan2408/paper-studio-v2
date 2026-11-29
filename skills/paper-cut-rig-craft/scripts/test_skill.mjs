@@ -2570,6 +2570,602 @@ try {
       assert.ok(schemaDoc.includes(kw), `blueprint-schema.md must document "${kw}"`);
     }
   });
+
+  // =========================================================================
+  // v5.2 ĐỢT 1 TDD SUITE — Smooth Runtime (Retarget, Leg-Scale Stride, Cascading FollowThrough, Dynamic Parent) & motionRef Catalog
+  // =========================================================================
+  function makeV52BipedTwoCharBlueprint(renderMode = 'svg2d') {
+    const mkP = (id, cat, w, h, px, py, anchors = {}) => ({
+      id,
+      category: cat,
+      size: [w, h],
+      pivot: [px, py],
+      anchors,
+      svg: `<rect x="${-px + 2}" y="${-py + 2}" width="${w - 4}" height="${h - 4}" rx="6" fill="#d9743b"/>`,
+    });
+    return {
+      meta: { packId: 'test-v52-biped-runtime', version: '1.0.0', title: 'v5.2 Runtime Proof', seed: 42 },
+      scene: {
+        renderMode,
+        width: 960,
+        height: 540,
+        bgColor: '#101828',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#101828"/>',
+      },
+      parts: [
+        mkP('pelvis', 'body', 56, 36, 28, 18, { spine: [28, 6], 'hip.l': [16, 28], 'hip.r': [40, 28] }),
+        mkP('spine', 'body', 48, 32, 24, 24, { torso: [24, 6] }),
+        mkP('torso-front', 'body', 68, 64, 34, 52, { head: [34, 10], 'shoulder.l': [12, 18], 'shoulder.r': [56, 18] }),
+        mkP('torso-tq', 'body', 64, 64, 32, 52, { head: [32, 10], 'shoulder.l': [14, 18], 'shoulder.r': [52, 18] }),
+        mkP('torso-side', 'body', 52, 64, 26, 52, { head: [26, 10], 'shoulder.l': [22, 18], 'shoulder.r': [30, 18] }),
+        mkP('head-front', 'head', 56, 56, 28, 46, { face: [28, 28] }),
+        mkP('head-tq', 'head', 56, 56, 28, 46, { face: [30, 28] }),
+        mkP('head-side', 'head', 52, 56, 24, 46, { face: [34, 28] }),
+        mkP('face-neutral', 'face', 32, 20, 16, 10, {}),
+        mkP('face-happy', 'face', 32, 20, 16, 10, {}),
+        mkP('face-wonder', 'face', 32, 20, 16, 10, {}),
+        mkP('uarm', 'limb', 20, 44, 10, 8, { elbow: [10, 38] }),
+        mkP('farm', 'limb', 18, 40, 9, 8, { wrist: [9, 34] }),
+        mkP('hand-open', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-grip', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-point', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-relaxed', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('thigh', 'limb', 24, 52, 12, 10, { knee: [12, 44] }),
+        mkP('shin', 'limb', 20, 50, 10, 8, { ankle: [10, 42] }),
+        mkP('foot', 'foot', 32, 18, 10, 8, { sole: [16, 16] }),
+        mkP('lantern-prop', 'prop', 28, 36, 14, 18, { grip: [14, 6], base: [14, 34] }),
+      ],
+      rigs: [
+        {
+          id: 'short-artisan',
+          archetypeRef: 'biped-storybook-base',
+          rootPos: { x: 300, y: 380 },
+          scale: 0.85,
+          facing: 1,
+          gait: { groundCurve: [[0, 468], [480, 460], [960, 468]] },
+        },
+        {
+          id: 'tall-traveler',
+          archetypeRef: 'biped-storybook-base',
+          rootPos: { x: 640, y: 345 },
+          scale: 1.15,
+          facing: -1,
+          gait: { groundCurve: [[0, 468], [480, 460], [960, 468]] },
+        },
+      ],
+      motions: [
+        { motionRef: 'walk', overrides: { period: 4, rootXByRig: { 'short-artisan': [260, 420], 'tall-traveler': [680, 520] } } },
+        { motionRef: 'wave' },
+        { motionRef: 'idle-breath' },
+      ],
+    };
+  }
+
+  test('v5.2 Motion Clips Catalog: index.json registers 6 verified clips with SHA-256 and library_cli lists & verifies them', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const libDir = join(SKILL_DIR, 'assets', 'library');
+    const idx = JSON.parse(readFileSync(join(libDir, 'index.json'), 'utf8'));
+    assert.ok(Array.isArray(idx.motions) && idx.motions.length >= 6, 'index.json must declare >= 6 reusable motion clips');
+    const ids = idx.motions.map((m) => m.id);
+    for (const reqId of ['idle-breath', 'walk', 'wave', 'pick-up', 'place', 'fly']) {
+      assert.ok(ids.includes(reqId), `missing required motion clip "${reqId}" in index.json`);
+    }
+    for (const m of idx.motions) {
+      const f = join(libDir, m.file);
+      assert.ok(existsSync(f), `missing motion file ${m.file}`);
+      const sha = createHash('sha256').update(readFileSync(f)).digest('hex');
+      assert.equal(sha, m.sha256, `motion SHA-256 mismatch for ${m.id}`);
+    }
+    const listM = runNode(LIB_CLI, ['list', '--kind', 'motion-clip', '--json']);
+    assert.equal(listM.status, 0, `list --kind motion-clip failed: ${listM.stdout}`);
+    assert.ok((listM.json?.count ?? 0) >= 6);
+    const vRes = runNode(LIB_CLI, ['verify', '--json']);
+    assert.equal(vRes.status, 0, `library_cli verify failed: ${vRes.stdout}`);
+    assert.ok((vRes.json?.counts?.motions ?? 0) >= 6);
+  });
+
+  test('v5.2 motionRef Retarget (Positive + Negative Fail-Closed): compiles across 2 different-proportion rigs; unknown ref or missing role fails closed', () => {
+    const bpOk = makeV52BipedTwoCharBlueprint('sculpted3d');
+    const pOk = join(workDir, 'v52-motionref-ok.json');
+    const packOk = join(workDir, 'v52-motionref-pack');
+    const htmlOk = join(workDir, 'v52-motionref.html');
+    writeFileSync(pOk, JSON.stringify(bpOk));
+    const cOk = runNode(COMPILE_SCRIPT, ['--spec', pOk, '--out-pack', packOk, '--out-html', htmlOk]);
+    assert.equal(cOk.status, 0, `motionRef compile failed: ${cOk.stdout}\n${cOk.stderr}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [packOk]).status, 0);
+
+    // Negative A: unknown motionRef -> BP_MOTION_NOT_FOUND
+    const bpBadId = makeV52BipedTwoCharBlueprint();
+    bpBadId.motions = [{ motionRef: 'nonexistent-motion-999' }];
+    const pBadId = join(workDir, 'v52-bad-motionid.json');
+    writeFileSync(pBadId, JSON.stringify(bpBadId));
+    const rBadId = runNode(COMPILE_SCRIPT, ['--spec', pBadId, '--check']);
+    assert.equal(rBadId.status, 1);
+    assert.ok(rBadId.json?.errors?.some((e) => e.code === 'BP_MOTION_NOT_FOUND'), `expected BP_MOTION_NOT_FOUND, got ${rBadId.stdout}`);
+
+    // Negative B: target rig lacks required role in boneMapping (e.g. calling 'fly' on a biped without wings) -> BP_MOTION_ROLE_MISSING
+    const bpMissingRole = makeV52BipedTwoCharBlueprint();
+    bpMissingRole.motions = [{ motionRef: 'fly' }];
+    const pMiss = join(workDir, 'v52-missing-role.json');
+    writeFileSync(pMiss, JSON.stringify(bpMissingRole));
+    const rMiss = runNode(COMPILE_SCRIPT, ['--spec', pMiss, '--check']);
+    assert.equal(rMiss.status, 1);
+    assert.ok(rMiss.json?.errors?.some((e) => e.code === 'BP_MOTION_ROLE_MISSING'), `expected BP_MOTION_ROLE_MISSING, got ${rMiss.stdout}`);
+  });
+
+  test('v5.2 Runtime Smoothness (VM deterministic proof): strideScaleByLegLength scales with rig proportions, cascading rig.followThrough applies pure phase lag', () => {
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    const pSpec = join(workDir, 'v52-runtime-smooth.json');
+    const pHtml = join(workDir, 'v52-runtime-smooth.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `v52 smooth html compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    assert.ok(match, 'could not extract inline viewer script');
+    const ctx = vm.createContext(createDomStub());
+    vm.runInContext(
+      `${match[1]}\nthis.__TEST__ = { evalMotion, rigStates, state, computeLegLength, computeEffectiveGaitMetrics, RIG_BY_ID };`,
+      ctx,
+    );
+    const { evalMotion, rigStates, state, computeLegLength, computeEffectiveGaitMetrics, RIG_BY_ID } = ctx.__TEST__;
+
+    // 1. Leg-length scaling: tall-traveler (1.15x) must have larger leg length and larger effective stride than short-artisan (0.85x)
+    const shortRig = RIG_BY_ID['short-artisan'];
+    const tallRig = RIG_BY_ID['tall-traveler'];
+    const legShort = computeLegLength(shortRig, shortRig.ik['leg.l']);
+    const legTall = computeLegLength(tallRig, tallRig.ik['leg.l']);
+    assert.ok(legTall > legShort * 1.25, `expected tall leg (${legTall}) > 1.25 * short leg (${legShort})`);
+    const mShort = computeEffectiveGaitMetrics(shortRig, { strideScaleByLegLength: true, strideRatio: 0.34, liftRatio: 0.08, chains: [{ ik: 'leg.l' }] });
+    const mTall = computeEffectiveGaitMetrics(tallRig, { strideScaleByLegLength: true, strideRatio: 0.34, liftRatio: 0.08, chains: [{ ik: 'leg.l' }] });
+    assert.ok(mTall.stride > mShort.stride * 1.25, `expected tall stride (${mTall.stride}) > 1.25 * short stride (${mShort.stride})`);
+    assert.ok(mTall.lift > mShort.lift * 1.25, `expected tall lift (${mTall.lift}) > 1.25 * short lift (${mShort.lift})`);
+
+    // 2. Pure order-independent evaluation with cascading rig.followThrough active
+    state.preset = 'walk';
+    evalMotion(1.1);
+    const snapA = JSON.parse(JSON.stringify(rigStates));
+    evalMotion(3.3);
+    evalMotion(1.1);
+    const snapB = JSON.parse(JSON.stringify(rigStates));
+    assert.deepEqual(snapB, snapA, 'v5.2 runtime with strideScaleByLegLength + cascading followThrough must be 100% pure/order-independent');
+
+    // 3. Verify 3D engine also implements computeLegLength, cascading rig.followThrough, and dynamic parent events
+    const engSrc = readFileSync(join(SKILL_DIR, 'assets', 'sculpted-paper-engine.js'), 'utf8');
+    assert.ok(engSrc.includes('function computeLegLength'), 'sculpted-paper-engine.js must implement computeLegLength');
+    assert.ok(engSrc.includes('r.followThrough?.chain'), 'sculpted-paper-engine.js must evaluate cascading rig.followThrough.chain');
+    assert.ok(engSrc.includes('function applyPhaseEvents'), 'sculpted-paper-engine.js must evaluate dynamic-parent grip/release events');
+  });
+
+  test('v5.2 Runtime Dynamic Parent (grip/release): snaps propPart grip anchor to hand, transitions hand variant open->grip->relaxed, and stays stateless on seek', () => {
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    bp.motions = [
+      {
+        id: 'pick-and-place',
+        name: 'Pick & Place',
+        type: 'cycle',
+        period: 4,
+        phases: [
+          {
+            from: 0,
+            to: 0.5,
+            rigs: { 'short-artisan': { rootX: [300, 300], rootY: [380, 380] } },
+            events: [
+              {
+                type: 'grip',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'grip',
+                maxWristDegPerFrame: 18,
+                targetPos: [338, 330],
+              },
+            ],
+          },
+          {
+            from: 0.5,
+            to: 1.0,
+            rigs: { 'short-artisan': { rootX: [300, 300], rootY: [380, 380] } },
+            events: [
+              {
+                type: 'release',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'relaxed',
+                maxWristDegPerFrame: 18,
+                targetPos: [344, 345],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const pSpec = join(workDir, 'v52-dynparent.json');
+    const pHtml = join(workDir, 'v52-dynparent.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `dynamic parent compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    const ctx = vm.createContext(createDomStub());
+    vm.runInContext(
+      `${match[1]}\nthis.__TEST__ = { evalMotion, rigStates, state, activeDynamicProps };`,
+      ctx,
+    );
+    const { evalMotion, rigStates, state, activeDynamicProps } = ctx.__TEST__;
+
+    // Phase 1 (t=1.2s, grip): prop is held by hand.r and hand variant is 'grip'
+    state.preset = 'pick-and-place';
+    evalMotion(1.2);
+    const heldSnap = JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop']));
+    assert.ok(heldSnap, 'lantern-prop must be tracked in activeDynamicProps during grip');
+    assert.equal(heldSnap.heldBy?.rig, 'short-artisan');
+    assert.equal(heldSnap.heldBy?.bone, 'hand.r');
+    assert.equal(rigStates['short-artisan'].variants.hand, 'grip', 'hand variant must switch to grip during grip event');
+
+    // Phase 2 (t=3.2s, release): prop is released at targetPos [344, 345] and hand variant switches to 'relaxed'
+    evalMotion(3.2);
+    const relSnap = JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop']));
+    assert.equal(relSnap.heldBy, null, 'lantern-prop must be released (heldBy === null) in release phase');
+    assert.equal(rigStates['short-artisan'].variants.hand, 'relaxed', 'hand variant must switch to relaxed on release');
+    assert.ok(Math.abs(relSnap.baseX - 344) < 1e-6 && Math.abs(relSnap.baseY - 345) < 1e-6, 'released prop base must sit exactly at targetPos');
+
+    // Seek backward to t=1.2s -> must match heldSnap bit-for-bit (stateless!)
+    evalMotion(1.2);
+    assert.deepEqual(JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop'])), heldSnap, 'dynamic parent must be 100% stateless on backward seek');
+  });
+
+  // ---------------------------------------------------------------------------
+  // v5.2 Đợt 2 TDD SUITE — Avian & Aquatic Archetypes + Soft-Drape strandRef
+  // ---------------------------------------------------------------------------
+  test('v5.2 New Rig Archetypes (avian-winged-base & aquatic-wave-base): verified SHA-256, compile with motionRef & partPaperFlex across >=2 rigs and >=2 variants', () => {
+    const idx = JSON.parse(readFileSync(join(SKILL_DIR, 'assets', 'library', 'index.json'), 'utf8'));
+    const archIds = new Set((idx.archetypes ?? []).map((a) => a.id));
+    for (const req of ['biped-storybook-base', 'quadruped-fable-base', 'avian-winged-base', 'aquatic-wave-base']) {
+      assert.ok(archIds.has(req), `missing rig archetype "${req}" in index.json`);
+    }
+
+    const mkPart = (id, cat, w, h, px, py, anchors = {}, materialRef = 'paper-cotton-300gsm') => ({
+      id,
+      category: cat,
+      size: [w, h],
+      pivot: [px, py],
+      anchors,
+      materialRef,
+      svg: `<g><rect x="${-px + 2}" y="${-py + 2}" width="${w - 4}" height="${h - 4}" rx="8" fill="#d97706"/><path d="M${-px + 5} ${-py + 6} Q0 ${-py + 2} ${w - px - 5} ${-py + 6}" stroke="#fff7ed" stroke-width="1.4" fill="none"/></g>`,
+    });
+
+    // 1) Avian blueprint: 2 birds of different scales + 2 variants + motionRef: "fly" + partPaperFlex wing_cup
+    const avianBp = {
+      meta: { packId: 'v52-avian-flock', version: '1.0.0', title: 'Avian Archetype Test', seed: 521 },
+      style: 'shadowbox-moonlit',
+      scene: {
+        width: 960,
+        height: 540,
+        bgColor: '#0b1326',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0b1326"/>',
+        layers3d: [{ id: 'bg-clouds', reliefRef: 'clouds-billowing-canopy', z: -2.2 }],
+      },
+      parts: [
+        mkPart('a-body', 'body', 56, 40, 28, 20, { chest: [44, 16], tail: [8, 24], 'hip.l': [24, 34], 'hip.r': [34, 34] }),
+        mkPart('a-chest', 'body', 44, 38, 16, 22, { neck: [32, 10], 'wing.l': [22, 14], 'wing.r': [28, 16] }),
+        mkPart('a-neck', 'body', 24, 28, 12, 22, { head: [14, 6] }),
+        mkPart('a-head-neutral', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-head-happy', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-head-wonder', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-crest', 'head', 22, 16, 16, 12),
+        mkPart('a-wing-u', 'limb', 58, 30, 8, 15, { elbow: [50, 14] }),
+        mkPart('a-wing-l', 'limb', 64, 28, 8, 14),
+        mkPart('a-leg-u', 'limb', 14, 26, 7, 4, { ankle: [7, 22] }),
+        mkPart('a-talon', 'foot', 20, 12, 8, 4, { sole: [12, 10] }),
+        mkPart('a-tail', 'tail', 52, 22, 44, 11),
+      ],
+      rigs: [
+        { id: 'swallow-small', archetypeRef: 'avian-winged-base', rootPos: { x: 340, y: 240 }, scale: 0.85, facing: 1 },
+        { id: 'crane-tall', archetypeRef: 'avian-winged-base', rootPos: { x: 610, y: 210 }, scale: 1.15, facing: -1, defaultVariants: { expression: 'happy' } },
+      ],
+      motions: [{ motionRef: 'fly' }, { motionRef: 'idle-breath' }],
+    };
+    const avSpec = join(workDir, 'v52-avian.json');
+    const avPack = join(workDir, 'v52-avian-pack');
+    const avHtml = join(workDir, 'v52-avian.html');
+    writeFileSync(avSpec, JSON.stringify(avianBp));
+    const cAv = runNode(COMPILE_SCRIPT, ['--spec', avSpec, '--out-pack', avPack, '--out-html', avHtml]);
+    assert.equal(cAv.status, 0, `avian compile failed: ${cAv.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [avPack]).status, 0, 'avian validate_pack failed');
+    const avMan = JSON.parse(readFileSync(join(avPack, 'manifest.json'), 'utf8'));
+    const wingAsset = avMan.assets.find((a) => a.id === 'a-wing-l');
+    assert.equal(wingAsset?.cardstock?.paperFlex?.mode, 'wing_cup', 'avian wing part must inherit paperFlex mode=wing_cup');
+
+    // 2) Aquatic blueprint: 2 fish of different scales + variants + motionRef: "idle-breath" + tail_wave paperFlex
+    const aqBp = {
+      meta: { packId: 'v52-aquatic-school', version: '1.0.0', title: 'Aquatic Archetype Test', seed: 522 },
+      style: 'daylight-sculpted',
+      scene: {
+        width: 960,
+        height: 540,
+        bgColor: '#0e293b',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0e293b"/>',
+        layers3d: [{ id: 'bg-strata', reliefRef: 'strata-mountain-mist', z: -2.4 }],
+      },
+      parts: [
+        mkPart('aq-body', 'body', 56, 36, 28, 18, { chest: [48, 18], tail: [8, 18], dorsal: [28, 4], belly: [28, 32] }),
+        mkPart('aq-chest', 'body', 44, 34, 14, 17, { head: [38, 16], 'fin.l': [24, 24], 'fin.r': [28, 26] }),
+        mkPart('aq-head-neutral', 'head', 42, 32, 12, 16),
+        mkPart('aq-head-happy', 'head', 42, 32, 12, 16),
+        mkPart('aq-fin-pec', 'limb', 32, 18, 26, 6),
+        mkPart('aq-fin-dorsal', 'limb', 40, 22, 20, 18),
+        mkPart('aq-tail1', 'tail', 36, 28, 30, 14, { tip: [6, 14] }),
+        mkPart('aq-tail2', 'tail', 30, 22, 24, 11, { tip: [6, 11] }),
+        mkPart('aq-tail3', 'tail', 24, 16, 18, 8, { tip: [4, 8] }),
+        mkPart('aq-tail-fin', 'tail', 36, 36, 32, 18),
+      ],
+      rigs: [
+        { id: 'koi-small', archetypeRef: 'aquatic-wave-base', rootPos: { x: 320, y: 290 }, scale: 0.85, facing: 1 },
+        { id: 'koi-elder', archetypeRef: 'aquatic-wave-base', rootPos: { x: 640, y: 260 }, scale: 1.15, facing: -1, defaultVariants: { expression: 'happy' } },
+      ],
+      motions: [{ motionRef: 'idle-breath' }],
+    };
+    const aqSpec = join(workDir, 'v52-aquatic.json');
+    const aqPack = join(workDir, 'v52-aquatic-pack');
+    const aqHtml = join(workDir, 'v52-aquatic.html');
+    writeFileSync(aqSpec, JSON.stringify(aqBp));
+    const cAq = runNode(COMPILE_SCRIPT, ['--spec', aqSpec, '--out-pack', aqPack, '--out-html', aqHtml]);
+    assert.equal(cAq.status, 0, `aquatic compile failed: ${cAq.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [aqPack]).status, 0, 'aquatic validate_pack failed');
+    const aqMan = JSON.parse(readFileSync(join(aqPack, 'manifest.json'), 'utf8'));
+    const tailFinAsset = aqMan.assets.find((a) => a.id === 'aq-tail-fin');
+    assert.equal(tailFinAsset?.cardstock?.paperFlex?.mode, 'tail_wave', 'aquatic tail fin must inherit paperFlex mode=tail_wave');
+  });
+
+  test('v5.2 Soft-Drape Strands Library (strandRef): 3 verified presets auto-bind via boneMapping across >=2 rigs; unknown ref fails closed', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const cliList = runNode(LIB_CLI, ['list', '--kind', 'strand-preset', '--json']);
+    assert.equal(cliList.status, 0, `library_cli list strand-preset failed: ${cliList.stderr}`);
+    const ids = new Set((cliList.json?.components ?? []).map((x) => x.id));
+    for (const req of ['strand-hair-flowing', 'strand-scarf-ribbon', 'strand-cape-drape']) {
+      assert.ok(ids.has(req), `missing strand preset "${req}"`);
+    }
+
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    // Auto-bind bone via boneMapping (no explicit bone field!) + local overrides across 2 rigs
+    bp.rigs[0].strands = [
+      { id: 'hair_main', strandRef: 'strand-hair-flowing', fill: '#2c1e1a' },
+      { id: 'scarf_tail', strandRef: { id: 'strand-scarf-ribbon', overrides: { fill: '#b91c1c' } } },
+    ];
+    bp.rigs[1].strands = [
+      { id: 'traveler_cape', strandRef: 'strand-cape-drape', fill: '#1e3a5f', length: 78 },
+    ];
+    const pSpec = join(workDir, 'v52-strands.json');
+    const pHtml = join(workDir, 'v52-strands.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `strandRef compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    const stub = createDomStub();
+    const ctx = vm.createContext(stub);
+    vm.runInContext(`${match[1]}\nthis.__TEST__ = { evalMotion, renderAll };`, ctx);
+    ctx.__TEST__.evalMotion(0.6);
+    ctx.__TEST__.renderAll(0.6, 0, 0);
+    const heroesHtml = stub.document.getElementById('layerHeroes').innerHTML;
+    assert.ok(heroesHtml.includes('data-strand="hair_main"'), 'strand-hair-flowing must render in SVG');
+    assert.ok(heroesHtml.includes('data-strand="scarf_tail"'), 'strand-scarf-ribbon must render in SVG');
+    assert.ok(heroesHtml.includes('data-strand="traveler_cape"'), 'strand-cape-drape must render in SVG');
+
+    // Negative 1: unknown strandRef -> BP_STRAND_NOT_FOUND
+    const bpBad = makeV52BipedTwoCharBlueprint('svg2d');
+    bpBad.rigs[0].strands = [{ id: 'bad_s', strandRef: 'strand-nonexistent' }];
+    const pBad = join(workDir, 'v52-strands-bad.json');
+    writeFileSync(pBad, JSON.stringify(bpBad));
+    const cBad = runNode(COMPILE_SCRIPT, ['--spec', pBad, '--check']);
+    assert.equal(cBad.status, 1);
+    assert.ok(cBad.json?.errors?.some((e) => e.code === 'BP_STRAND_NOT_FOUND'), `expected BP_STRAND_NOT_FOUND, got ${cBad.stdout}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // v5.2 Đợt 3 TDD SUITE — Expanded Craft Library (Expressions, Hair/Hats, PBR, 3D Reliefs)
+  // ---------------------------------------------------------------------------
+  test('v5.2 Expanded Craft Library: +10 2D SVGs (6 faces + 4 hair/hats), +3 PBR materials, +3 3D reliefs pass verify & compile across >=2 rigs and >=2 variants', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const idx = JSON.parse(readFileSync(join(SKILL_DIR, 'assets', 'library', 'index.json'), 'utf8'));
+    const compIds = new Set((idx.components ?? []).map((c) => c.id));
+    const newSvgs = [
+      'mouth-gentle-smile',
+      'mouth-open-joy',
+      'mouth-surprised-o',
+      'brow-soft-arch',
+      'brow-determined',
+      'eye-blink-closed',
+      'hair-bob-layered',
+      'hair-bun-ribbon',
+      'hat-straw-wide',
+      'hat-wizard-folded',
+    ];
+    for (const id of newSvgs) assert.ok(compIds.has(id), `missing new 2D SVG component "${id}" in index.json`);
+    assert.ok(idx.components.length >= 44, `expected >= 44 library SVG components, got ${idx.components.length}`);
+
+    const matIds = new Set((idx.materials ?? []).map((m) => m.id));
+    for (const id of ['paper-gold-foil', 'paper-vellum-frosted', 'paper-velvet-night']) {
+      assert.ok(matIds.has(id), `missing new PBR material "${id}" in index.json`);
+    }
+    const relIds = new Set((idx.reliefs3d ?? []).map((r) => r.id));
+    for (const id of ['arch-pavilion-lightbox', 'water-ripple-strata', 'frame-lantern-proscenium']) {
+      assert.ok(relIds.has(id), `missing new 3D relief preset "${id}" in index.json`);
+    }
+
+    // Compile a sculpted3d multi-rig + multi-variant blueprint using the new library items via kitRef + materialRef + reliefRef
+    const bp = makeV52BipedTwoCharBlueprint('sculpted3d');
+    bp.style = 'lightbox-led';
+    bp.scene.layers3d = [
+      { id: 'bg-water', reliefRef: 'water-ripple-strata', z: -2.2 },
+      { id: 'mid-pavilion', reliefRef: 'arch-pavilion-lightbox', z: -1.3 },
+      { id: 'fg-frame', reliefRef: 'frame-lantern-proscenium', z: 1.2 },
+    ];
+    // Bind new expression & hat components via kitRef + new PBR materials via materialRef
+    const faceNeutral = bp.parts.find((p) => p.id === 'face-neutral');
+    const faceHappy = bp.parts.find((p) => p.id === 'face-happy');
+    const faceWonder = bp.parts.find((p) => p.id === 'face-wonder');
+    faceNeutral.kitRef = { id: 'mouth-gentle-smile', tokens: { LIP: '#b85442' } };
+    delete faceNeutral.svg;
+    faceNeutral.materialRef = 'paper-vellum-frosted';
+    faceHappy.kitRef = { id: 'mouth-open-joy', tokens: { LIP: '#c94a3d' } };
+    delete faceHappy.svg;
+    faceHappy.materialRef = 'paper-gold-foil';
+    faceWonder.kitRef = { id: 'mouth-surprised-o', tokens: { LIP: '#a84239' } };
+    delete faceWonder.svg;
+    faceWonder.materialRef = 'paper-velvet-night';
+
+    bp.parts.push({ id: 'hat-a', category: 'head', kitRef: { id: 'hat-straw-wide' }, materialRef: 'paper-gold-foil' });
+    bp.parts.push({ id: 'hair-a', category: 'head', kitRef: { id: 'hair-bob-layered' }, materialRef: 'paper-velvet-night' });
+
+    const pSpec = join(workDir, 'v52-expanded-lib.json');
+    const pPack = join(workDir, 'v52-expanded-lib-pack');
+    const pHtml = join(workDir, 'v52-expanded-lib.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-pack', pPack, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `expanded library compile failed: ${c.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [pPack]).status, 0, 'expanded library validate_pack failed');
+
+    const verify = runNode(LIB_CLI, ['verify', '--json']);
+    assert.equal(verify.status, 0, `library_cli verify failed: ${verify.stderr}`);
+    assert.ok(verify.json?.counts?.svg2dLibrary >= 44);
+    assert.ok(verify.json?.counts?.pbrMaterials >= 7);
+    assert.ok(verify.json?.counts?.reliefs3d >= 8);
+    assert.ok(verify.json?.counts?.archetypes >= 4);
+    assert.ok(verify.json?.counts?.motions >= 6);
+    assert.ok(verify.json?.counts?.strands >= 3);
+  });
+
+  test('v5.2 3D Dynamic Parent Mesh (sculpted3d): renders gripped & released 3D cardstock prop meshes in dynamicPropsGroup and stays stateless in WebGL2 Chrome', () => {
+    const engineSrc = readFileSync(join(SKILL_DIR, 'assets', 'sculpted-paper-engine.js'), 'utf8');
+    assert.ok(engineSrc.includes('dynamicPropsGroup'), 'sculpted-paper-engine.js must create dynamicPropsGroup in worldRoot');
+    assert.ok(engineSrc.includes('dynamicPropHolders'), 'sculpted-paper-engine.js must track 3D holders in dynamicPropHolders');
+
+    const bp = makeV52BipedTwoCharBlueprint('sculpted3d');
+    bp.style = 'shadowbox-moonlit';
+    bp.scene.layers3d = [{ id: 'bg-strata', reliefRef: 'strata-mountain-mist', z: -2.4 }];
+    bp.motions = [
+      {
+        id: 'pick-and-place',
+        name: 'Pick and Place 3D',
+        type: 'cycle',
+        period: 4,
+        phases: [
+          {
+            from: 0,
+            to: 0.5,
+            label: 'Grip Lantern',
+            rigs: {
+              'short-artisan': { bones: { 'torso': 6, 'head': 4 } },
+              'tall-traveler': { bones: { 'torso': -4 } },
+            },
+            events: [
+              {
+                type: 'grip',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'grip',
+                maxWristDegPerFrame: 18,
+                targetPos: [324, 332],
+              },
+            ],
+          },
+          {
+            from: 0.5,
+            to: 1.0,
+            label: 'Place Lantern',
+            rigs: {
+              'short-artisan': { bones: { 'torso': 0, 'head': 0 } },
+              'tall-traveler': { bones: { 'torso': 0 } },
+            },
+            events: [
+              {
+                type: 'release',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'relaxed',
+                maxWristDegPerFrame: 18,
+                targetPos: [344, 345],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const pSpec = join(workDir, 'v52-3d-dynparent.json');
+    const pHtml = join(workDir, 'v52-3d-dynparent.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `3D dynamic parent compile failed: ${c.stdout}`);
+
+    const chromeBin = ['google-chrome', 'google-chrome-stable', 'chromium', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(
+      (b) => spawnSync(b, ['--version'], { encoding: 'utf8' }).status === 0,
+    );
+    assert.ok(chromeBin, 'headless Chrome required for 3D Dynamic Parent mesh verification');
+
+    const dumpDynamicProps = (query) => {
+      const url = `file://${pHtml}?stageOnly=1&pause=1&${query}`;
+      const r = spawnSync(
+        chromeBin,
+        [
+          '--headless=new',
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-webgl',
+          '--ignore-gpu-blocklist',
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          '--window-size=640,360',
+          '--virtual-time-budget=1200',
+          '--dump-dom',
+          url,
+        ],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 60000 },
+      );
+      assert.equal(r.status, 0, `Chrome dump-dom failed (${query}): ${r.stderr}`);
+      const m = r.stdout.match(/data-dynamic-props-3d="([^"]*)"/);
+      assert.ok(m, `missing data-dynamic-props-3d attribute on glCanvas (${query})`);
+      return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    };
+
+    // 1) Grip phase (t=1.2s): 3D mesh visible & attached to short-artisan hand.r
+    const gripState = dumpDynamicProps('preset=pick-and-place&t=1.2');
+    assert.ok(gripState['lantern-prop'], 'lantern-prop 3D mesh missing during grip phase');
+    assert.equal(gripState['lantern-prop'].visible, true, 'lantern-prop 3D mesh must be visible during grip');
+    assert.equal(gripState['lantern-prop'].heldBy?.rig, 'short-artisan');
+    assert.equal(gripState['lantern-prop'].heldBy?.bone, 'hand.r');
+    assert.equal(gripState['lantern-prop'].handVariant, 'grip');
+    assert.ok(Number.isFinite(gripState['lantern-prop'].wx) && Number.isFinite(gripState['lantern-prop'].wy) && Number.isFinite(gripState['lantern-prop'].wz));
+
+    // 2) Release phase (t=3.2s): 3D mesh visible, heldBy === null, placed at targetPos [344, 345], handVariant === relaxed
+    const relState = dumpDynamicProps('preset=pick-and-place&t=3.2');
+    assert.ok(relState['lantern-prop'], 'lantern-prop 3D mesh missing during release phase');
+    assert.equal(relState['lantern-prop'].visible, true, 'lantern-prop 3D mesh must stay visible when released');
+    assert.equal(relState['lantern-prop'].heldBy, null, 'lantern-prop must be released (heldBy === null)');
+    assert.equal(relState['lantern-prop'].handVariant, 'relaxed');
+    assert.ok(
+      Math.hypot(relState['lantern-prop'].wx - gripState['lantern-prop'].wx, relState['lantern-prop'].wy - gripState['lantern-prop'].wy) > 0.05,
+      'released 3D prop mesh must move from hand grip position to released targetPos',
+    );
+
+    // 3) Seek backward from t=3.2s -> t=1.2s: 3D mesh transform must match direct t=1.2s identically (stateless!)
+    const seekState = dumpDynamicProps('preset=pick-and-place&seekFrom=3.2&t=1.2');
+    assert.deepEqual(seekState, gripState, '3D Dynamic Parent mesh must be 100% stateless on backward seek');
+
+    // 4) Rest pose: no active dynamic prop mesh leaked
+    const restState = dumpDynamicProps('preset=pick-and-place&rest=1');
+    assert.equal(Object.keys(restState).length, 0, 'restPose must clear activeDynamicProps with zero stale 3D prop mesh');
+  });
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

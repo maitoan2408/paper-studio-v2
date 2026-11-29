@@ -4,12 +4,12 @@ description: Designs and compiles cinema-grade 3D sculpted & backlit paper-cut s
 compatibility: Requires Node.js 18+ (zero external npm dependencies; bundles locked Three.js WebGL2 vendor runtime; optional Chrome/Chromium for headless WebGL2 Model Sheets, Motion Sheets, 18° Oblique/Exploded 3D proofs, and Bit-Exact Determinism Gate).
 metadata:
   author: paper-studio-v2
-  version: "5.1.0"
+  version: "5.2.0"
 ---
 
-# Paper-Cut & Shadow-Box Rig Craft (v5.1 — Cinema-Grade 3D Sculpted & Standardized Craft Library)
+# Paper-Cut & Shadow-Box Rig Craft (v5.2 — Smooth Rig Runtime & Standardized Craft Library)
 
-Turn any creative brief into a **cinema-grade 3D sculpted & backlit paper-cut diorama** plus a **validated `paper-studio-v2` asset pack** — powered by **Dual-Path 3D Geometry** (multi-layer folded relief + die-cut printed cardstock slabs), **physical 300gsm cotton PBR + backlit subsurface scattering + seeded GTAO**, a **SHA-256-verified Craft Library** (48 2D SVGs + 4 PBR paper materials + 5 procedural 3D reliefs + 2 modular rig archetypes + optional local PNG/WebP cutouts), and a **5-Gate Visual & Bit-Exact Determinism Workflow** — with zero external npm dependencies and 100% backward compatibility with `svg2d` blueprints.
+Turn any creative brief into a **cinema-grade 3D sculpted & backlit paper-cut diorama** plus a **validated `paper-studio-v2` asset pack** — powered by **Dual-Path 3D Geometry** (multi-layer folded relief + die-cut printed cardstock slabs), **physical 300gsm cotton PBR + backlit subsurface scattering + seeded GTAO**, a **live smooth rig runtime** (`boneMapping` retargeting via `motionRef`, leg-scaled IK `gait`, cascading `followThrough`, stateless Dynamic Parent `grip`/`release`), a **SHA-256-verified Craft Library** (58 2D SVGs + 7 PBR paper materials + 8 procedural 3D reliefs + 4 modular rig archetypes + 6 motion clips + 3 soft-drape strand presets + optional local PNG/WebP cutouts), and a **5-Gate Visual & Bit-Exact Determinism Workflow** — with zero external npm dependencies and 100% backward compatibility with `svg2d` blueprints.
 
 > **Boundary with `PLAN.md` (`src/` M0–M6):** This skill is the **Authoring, Material Library, Rig Craft & Preview/Audit layer**. It compiles and validates declarative data into `assets/<pack>/` (`manifest.json` + `rig.json` + `scene3d.json` + SHA-256). The film production engine in `src/` consumes validated packs only and has zero runtime dependency on `skills/`.
 
@@ -26,13 +26,13 @@ Turn any creative brief into a **cinema-grade 3D sculpted & backlit paper-cut di
 
 ## Bundled Resources (Load On Demand)
 
-- **Blueprint JSON v5.1 Contract:** [references/blueprint-schema.md](references/blueprint-schema.md) — **mandatory read** for `style`, `scene.renderMode`, `scene.boxCavity`, `scene.lighting3d`, `scene.layers3d[]`, `part.cardstock` + `paperFlex`, `gait.groundCurve`/`lockToTravel`, direct ID refs (`kitRef`, `materialRef`, `reliefRef`, `archetypeRef`, optional `cutoutRef`), `boneMapping`, `events[]`, and the Viewer-vs-M1–M3 Runtime Scope Matrix.
+- **Blueprint JSON v5.2 Contract:** [references/blueprint-schema.md](references/blueprint-schema.md) — **mandatory read** for `style`, `scene.renderMode`, `scene.boxCavity`, `scene.lighting3d`, `scene.layers3d[]`, `part.cardstock` + `paperFlex`, `gait.groundCurve`/`lockToTravel`/`strideScaleByLegLength`, direct ID refs (`kitRef`, `materialRef`, `reliefRef`, `archetypeRef`, `strandRef`, `motionRef`, optional `cutoutRef`), `boneMapping`, `events[]`, and the Viewer-vs-M1–M3 Runtime Scope Matrix.
 - **Aesthetic, 3D Relief & Anti-Stiffness Bible:** [references/aesthetic-and-motion.md](references/aesthetic-and-motion.md) — **mandatory read** for Dual-Path 3D rules (zero Z-fighting, positive determinants, telephoto `24°` lens), value ladders, seamless 3D `hoses[]`/`strands[]`, and IK `gait`.
-- **Universal Rig Archetypes:** [references/rig-archetypes.md](references/rig-archetypes.md) — plus ready-to-reference modular archetypes `biped-storybook-base` and `quadruped-fable-base` in `assets/library/archetypes/`.
+- **Universal Rig Archetypes:** [references/rig-archetypes.md](references/rig-archetypes.md) — plus ready-to-reference modular archetypes `biped-storybook-base`, `quadruped-fable-base`, `avian-winged-base`, and `aquatic-wave-base` in `assets/library/archetypes/`.
 - **SHA-256 Verified Craft Library (`assets/library/` + `assets/kit/`):**
   ```bash
   node scripts/library_cli.mjs verify [--library-dir <DIR>] [--json]
-  node scripts/library_cli.mjs list [--kind svg-2d|pbr-paper|procedural-3d|rig-archetype|cutout-raster|all] [--family <fam>] [--json]
+  node scripts/library_cli.mjs list [--kind svg-2d|pbr-paper|procedural-3d|rig-archetype|motion-clip|strand-preset|cutout-raster|all] [--family <fam>] [--json]
   node scripts/library_cli.mjs contact-sheet --out <dir>
   node scripts/library_cli.mjs import --svg <artist.svg> --id <slug> --family <fam> --out-dir <private-lib>
   ```
@@ -44,8 +44,8 @@ Turn any creative brief into a **cinema-grade 3D sculpted & backlit paper-cut di
 2. Design `6–14` distinct `Z` planes (`z = -3.4 .. +1.4`) with generous `spacerGap` (`0.35–0.85` world units) so raking `keyLight` + `GTAO` cast bold, unmistakable physical shadows across planes.
 
 ### Gate 2 — Dual-Path Craft Assembly (Library Cardstock Slabs + 3D Sculpted Relief)
-1. **Characters & Intricate Props (`parts[]` + `rigs[]`):** Pull components from `assets/library/` (`kitRef` / `{{KIT:...}}`), attach PBR paper presets via `part.materialRef` (plus optional `cardstock.paperFlex`: `wing_cup`, `cloth_billow`, `tail_wave`, `branch_sway`), and start characters from `rig.archetypeRef` (`biped-storybook-base` / `quadruped-fable-base`). Use `rig.hoses[]` for seamless limbs, `rig.strands[]` for flowing 3D scarves/tails, and analytic 2-bone IK `gait` with `groundCurve` + `lockToTravel`.
-2. **Scenery & Architecture (`scene.layers3d[]`):** Reference reusable presets via `reliefRef` (or author directly) across `folded_ridge`, `architecture`, `cupped_petals`, `pine_fan_tree`, `botanical_frond`, `tiered_pine_group`, `extruded_svg`, **`organic_strata`**, **`bonsai_calligraphy`**, **`billowing_clouds`**, **`sculpted_peony`**, and optional **`cutout_relief`** (via verified local `cutoutRef`; pure vector/procedural scenes work 100% independently).
+1. **Characters & Intricate Props (`parts[]` + `rigs[]` + `motions[]`):** Pull components from `assets/library/` (`kitRef` / `{{KIT:...}}`), attach PBR paper presets via `part.materialRef` (plus optional `cardstock.paperFlex`: `wing_cup`, `cloth_billow`, `tail_wave`, `branch_sway`), start characters from `rig.archetypeRef` (`biped-storybook-base`, `quadruped-fable-base`, `avian-winged-base`, or `aquatic-wave-base`), attach soft-drape ribbons via `rig.strands[].strandRef`, and drive cross-proportion movement via `motions[].motionRef` (`idle-breath`, `walk`, `wave`, `pick-up`, `place`, `fly`). Use `rig.hoses[]` for seamless limbs and analytic 2-bone IK `gait` with `groundCurve` + `lockToTravel` + `strideScaleByLegLength`.
+2. **Scenery & Architecture (`scene.layers3d[]`):** Reference reusable presets via `reliefRef` (`strata-mountain-mist`, `bonsai-frame-pine`, `clouds-billowing-canopy`, `peony-botanical-cluster`, `arch-pavilion-lightbox`, `water-ripple-strata`, `frame-lantern-proscenium`, `cutout-relief-cardstock`) or author directly across all procedural 3D layer kinds and optional **`cutout_relief`** (via verified local `cutoutRef`; pure vector/procedural scenes work 100% independently).
 
 ### Gate 3 — Fail-Closed Compile & Strict Pack Validation
 ```bash

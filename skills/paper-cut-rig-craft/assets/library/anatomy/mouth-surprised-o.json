@@ -1,0 +1,17 @@
+{
+  "id": "mouth-surprised-o",
+  "family": "anatomy",
+  "category": "face",
+  "styles": ["storybook-gouache", "paper-popup", "paper-lightbox"],
+  "description": "Curious surprised oval 'O' mouth with recessed dark interior, lower lip crescent highlight, and soft chin shadow.",
+  "size": [26, 24],
+  "pivot": [13, 12],
+  "anchors": {},
+  "tokens": {
+    "CAVITY": "#632224",
+    "INNER": "#9c3e3c",
+    "LIP": "#bf5e50",
+    "HIGHLIGHT": "#f7cfc1"
+  },
+  "svg": "<g><ellipse cx=\"0\" cy=\"0.6\" rx=\"6.2\" ry=\"7.4\" fill=\"{{LIP}}\" opacity=\"0.42\"/><ellipse cx=\"0\" cy=\"0.4\" rx=\"4.8\" ry=\"6.0\" fill=\"{{CAVITY}}\"/><path d=\"M-3.2 2.4 C-1.6 4.8 1.6 4.8 3.2 2.4 C1.8 5.4 -1.8 5.4 -3.2 2.4 Z\" fill=\"{{INNER}}\"/><ellipse cx=\"0\" cy=\"0.4\" rx=\"4.9\" ry=\"6.1\" fill=\"none\" stroke=\"{{LIP}}\" stroke-width=\"1.6\"/><path d=\"M-2.2 7.8 Q0 9.0 2.2 7.8\" fill=\"none\" stroke=\"{{HIGHLIGHT}}\" stroke-width=\"1.3\" stroke-linecap=\"round\"/></g>"
+}

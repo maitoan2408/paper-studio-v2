@@ -222,31 +222,34 @@
 
 ---
 
-## v5.1 Extensions (Standardized 2D/3D/PBR/Archetype Library, Direct ID Refs & Runtime Scope)
+## v5.1–v5.2 Extensions (Standardized 2D/3D/PBR/Archetype/Motion/Strand Library, Direct ID Refs & Live Smooth Runtime)
 
 ### 1. Direct Library ID References (Fail-Closed SHA-256 Verified)
 All presets registered in `assets/library/index.json` (and custom `--library-dir`) are verified via SHA-256 at compile time and can be referenced directly by ID in `blueprint.json`:
-- **`parts[].materialRef`:** `"paper-cotton-300gsm"` or `{ "id": "paper-washi-translucent", "overrides": { "translucency": 0.55 } }` → merges PBR paper `cardstock` defaults (`BP_MATERIAL_NOT_FOUND`, `BP_MATERIAL_INVALID`).
-- **`scene.layers3d[].reliefRef`:** `"strata-mountain-mist"` (or `bonsai-frame-pine`, `clouds-billowing-canopy`, `peony-botanical-cluster`, `cutout-relief-cardstock`) → expands `kind` + `defaults` under explicit layer overrides (`BP_RELIEF_NOT_FOUND`, `BP_RELIEF_INVALID`).
-- **`rigs[].archetypeRef`:** `"biped-storybook-base"` or `"quadruped-fable-base"` → expands modular `bones[]`, `boneMapping`, `sides`, `variants`, `ik`, `contacts`, `handTransition`, `followThrough`, and `gait` defaults under explicit rig overrides (`BP_ARCHETYPE_NOT_FOUND`, `BP_ARCHETYPE_INVALID`).
+- **`parts[].materialRef`:** `"paper-cotton-300gsm"` (or `paper-indigo-ribbed`, `paper-kraft-warm`, `paper-washi-translucent`, `paper-gold-foil`, `paper-vellum-frosted`, `paper-velvet-night`) or `{ "id": "...", "overrides": { "translucency": 0.55 } }` → merges PBR paper `cardstock` defaults (`BP_MATERIAL_NOT_FOUND`, `BP_MATERIAL_INVALID`).
+- **`scene.layers3d[].reliefRef`:** `"strata-mountain-mist"` (or `bonsai-frame-pine`, `clouds-billowing-canopy`, `peony-botanical-cluster`, `cutout-relief-cardstock`, `arch-pavilion-lightbox`, `water-ripple-strata`, `frame-lantern-proscenium`) → expands `kind` + `defaults` under explicit layer overrides (`BP_RELIEF_NOT_FOUND`, `BP_RELIEF_INVALID`).
+- **`rigs[].archetypeRef`:** `"biped-storybook-base"`, `"quadruped-fable-base"`, `"avian-winged-base"`, or `"aquatic-wave-base"` → expands modular `bones[]`, `boneMapping`, `sides`, `variants`, `ik`, `contacts`, `ground`, `handTransition`, `followThrough`, `gait`, and optional `partPaperFlex` defaults under explicit rig overrides (`BP_ARCHETYPE_NOT_FOUND`, `BP_ARCHETYPE_INVALID`).
+- **`rigs[].strands[].strandRef` *(v5.2)*:** `"strand-hair-flowing"`, `"strand-scarf-ribbon"`, or `"strand-cape-drape"` (or `{ "id": "...", "overrides": { ... } }`) → expands soft-drape ribbon parameters and automatically binds `bone` from `rig.boneMapping[preset.defaultRole]` when `bone` is omitted (`BP_STRAND_NOT_FOUND`, `BP_STRAND_INVALID`).
+- **`motions[].motionRef` *(v5.2)*:** `"idle-breath"`, `"walk"`, `"wave"`, `"pick-up"`, `"place"`, or `"fly"` (with optional `targets: [rigId...]` and `overrides: { period?, rootXByRig?, rootYByRig?, propPart?, targetPos?, ikChain? }`) → retargets canonical role curves onto each target rig's `boneMapping` fail-closed (`BP_MOTION_NOT_FOUND`, `BP_MOTION_INVALID`, `BP_MOTION_ROLE_MISSING`).
 - **`scene.layers3d[].cutoutRef` *(optional)*:** References a verified `cutout-raster` entry (`.png`/`.webp` confined inside library dir, magic-byte checked, binary SHA-256 verified, ≤ 4 MiB) and embeds it into `cutout_relief` (`BP_CUTOUT_NOT_FOUND`, `LIB_SHA_MISMATCH`, `LIB_UNSAFE_ASSET`). Pure `svg-2d` + `procedural-3d` + `pbr-paper` scenes work 100% independently without any raster cutouts.
 
 ### 2. Runtime Scope Matrix (Viewer Runtime vs M1–M3 Film Engine Data Contract)
 
 | Feature / Field | Active in Viewer Runtime (`viewer-shell*` / `sculpted-paper-engine.js`) | Validated & Exported Pack Contract for M1–M3 Film Engine (`src/`) |
 | --- | :---: | :---: |
-| `part.cardstock.paperFlex` (`wing_cup`, `cloth_billow`, `tail_wave`, `branch_sway`) | **Yes** (real-time 3D mesh flex in `sculpted3d`) | **Yes** (`manifest.json` `cardstock`) |
-| `layers3d` (`organic_strata`, `bonsai_calligraphy`, `billowing_clouds`, `sculpted_peony`, `cutout_relief` + `paperFlex`) | **Yes** (real-time WebGL2 3D geometry & Sobel normal maps) | **Yes** (`scene3d.json` + SHA-256) |
-| `gait.groundCurve` + `gait.lockToTravel` | **Yes** (terrain-following `rootY` & IK foot contact in `sculpted3d`) | **Yes** (`rig.json` `gait`, validated `BP_GAIT_INVALID`) |
-| `materialRef`, `reliefRef`, `archetypeRef`, `cutoutRef` | **Yes** (expanded deterministically by compiler before HTML/pack emit) | **Yes** (resolved into `manifest.json`, `rig.json`, `scene3d.json`) |
+| `part.cardstock.paperFlex` (`wing_cup`, `cloth_billow`, `tail_wave`, `branch_sway`) | **Yes** (real-time 3D mesh flex in `sculpted3d`, inherited from archetypes via `partPaperFlex`) | **Yes** (`manifest.json` `cardstock`) |
+| `layers3d` (`organic_strata`, `bonsai_calligraphy`, `billowing_clouds`, `sculpted_peony`, `architecture`, `box_frame`, `cutout_relief` + `paperFlex`) | **Yes** (real-time WebGL2 3D geometry & Sobel normal maps) | **Yes** (`scene3d.json` + SHA-256) |
+| `gait.groundCurve` + `gait.lockToTravel` + `gait.strideScaleByLegLength` | **Yes** (live leg-length-scaled stride/lift, terrain-following `rootY` & IK foot contact in both 2D & 3D viewers) | **Yes** (`rig.json` `gait`, validated `BP_GAIT_INVALID`) |
+| `materialRef`, `reliefRef`, `archetypeRef`, `strandRef`, `motionRef`, `cutoutRef` | **Yes** (expanded & retargeted deterministically by compiler before HTML/pack emit) | **Yes** (resolved into `manifest.json`, `rig.json`, `scene3d.json`) |
 | Pure `t → pose` reset (`resetToRest`) | **Yes** (omitted bones/rigs reset cleanly to rest pose natively in viewer) | **Yes** (explicit `phase.resetToRest` contract for M2 clip transitions) |
-| `rig.boneMapping` (canonical role → boneId) | Compile/pack validated only *(viewer evaluates by boneId)* | **Yes** (exported in `rig.json` for cross-proportion M2 action retargeting) |
-| `rig.handTransition` & `rig.gait.strideScaleByLegLength` | Compile/pack validated only | **Yes** (exported in `rig.json` for M2/M3 motion engine) |
-| `motions[].phases[].events[]` (`grip`/`release`, `anchors.grip`/`base`, `maxWristDegPerFrame ≤ 22.5`, 2-bone `targetPos` reach check) | Compile-time validated fail-closed *(no live Rapier/parenting in preview viewer)* | **Yes** (early reach & anchor contract for M2/M3 dynamic-parenting & Rapier drop) |
+| `rig.boneMapping` (canonical role → boneId) | **Yes** (drives compile-time `motionRef` retargeting & `strandRef` auto-binding across different rig proportions) | **Yes** (exported in `rig.json` for cross-proportion M2 action retargeting) |
+| `rig.followThrough` (`chain`, `phaseLag`, `damping`) | **Yes** (pure stateless cascading phase-lagged secondary motion across `chain[]` in both 2D & 3D viewers) | **Yes** (exported in `rig.json` for M2/M3 motion engine) |
+| `motions[].phases[].events[]` (`grip`/`release`, `anchors.grip`/`base`, `maxWristDegPerFrame ≤ 22.5`, 2-bone `targetPos` reach check) | **Yes** (live stateless Dynamic Parent `activeDynamicProps` grip/release snapping + IK reach + hand variant transition in viewer; *no Rapier rigid-body drop physics in viewer*) | **Yes** (early reach, wrist-rate & anchor contract for M2/M3 dynamic-parenting & Rapier drop) |
 
-### 3. Extended v5.1 Fail-Closed Error Codes
+### 3. Extended v5.1–v5.2 Fail-Closed Error Codes
 - **Library & Material Resolver (`material-library.mjs` / `library_cli.mjs verify`):** `LIB_SCHEMA`, `LIB_DUP_ID`, `LIB_FILE_MISSING`, `LIB_SHA_MISMATCH`, `LIB_UNSAFE_ASSET`, `LIB_SVG_UNSAFE`, `LIB_MISSING_DEF`, `LIB_STYLE_INVALID`
-- **Compiler (`compile_rig_studio.mjs`):** `BP_CARDSTOCK_INVALID`, `BP_SCENE3D_INVALID`, `BP_STYLE_UNKNOWN`, `BP_MATERIAL_NOT_FOUND`, `BP_MATERIAL_INVALID`, `BP_RELIEF_NOT_FOUND`, `BP_RELIEF_INVALID`, `BP_ARCHETYPE_NOT_FOUND`, `BP_ARCHETYPE_INVALID`, `BP_CUTOUT_NOT_FOUND`, `BP_CUTOUT_INVALID`, `BP_BONEMAPPING_INVALID`, `BP_GAIT_INVALID`, `BP_INTERACTION_ANCHOR_MISSING`, `BP_INTERACTION_INVALID`, `BP_REACH_EXCEEDED`
+- **Compiler (`compile_rig_studio.mjs`):** `BP_CARDSTOCK_INVALID`, `BP_SCENE3D_INVALID`, `BP_STYLE_UNKNOWN`, `BP_MATERIAL_NOT_FOUND`, `BP_MATERIAL_INVALID`, `BP_RELIEF_NOT_FOUND`, `BP_RELIEF_INVALID`, `BP_ARCHETYPE_NOT_FOUND`, `BP_ARCHETYPE_INVALID`, `BP_STRAND_NOT_FOUND`, `BP_STRAND_INVALID`, `BP_MOTION_NOT_FOUND`, `BP_MOTION_INVALID`, `BP_MOTION_ROLE_MISSING`, `BP_CUTOUT_NOT_FOUND`, `BP_CUTOUT_INVALID`, `BP_BONEMAPPING_INVALID`, `BP_GAIT_INVALID`, `BP_INTERACTION_ANCHOR_MISSING`, `BP_INTERACTION_INVALID`, `BP_REACH_EXCEEDED`
 - **Pack Validator (`validate_pack.mjs`):** `SCENE3D_SCHEMA`, `SCENE3D_MISSING`, `SCENE3D_SHA_MISMATCH`, `SCENE3D_JSON_INVALID`, `RIG_BONEMAPPING_INVALID`
+
 
 

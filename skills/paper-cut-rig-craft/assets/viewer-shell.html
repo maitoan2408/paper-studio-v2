@@ -647,6 +647,54 @@
       return (((off + t * speed) % 360) + 540) % 360 - 180;
     }
 
+    function evaluateGroundCurve2d(curve, xVal, fallbackY) {
+      if (!curve) return fallbackY;
+      const pts = Array.isArray(curve) ? curve : (curve.kind === 'polyline' && Array.isArray(curve.points) ? curve.points : null);
+      if (pts && pts.length >= 2) {
+        if (xVal <= pts[0][0]) return pts[0][1];
+        if (xVal >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          if (xVal >= a[0] && xVal <= b[0]) {
+            const t = (xVal - a[0]) / Math.max(0.0001, b[0] - a[0]);
+            return lerp(a[1], b[1], t);
+          }
+        }
+      }
+      return fallbackY;
+    }
+
+    // Pure data-driven leg length derived from pivot/anchors of upper+lower limb parts * rig scale
+    function computeLegLength(rigObj, chain) {
+      if (!rigObj || !chain) return 0;
+      const rs = rigStates[rigObj.id];
+      const sc = rs?.scale ?? rigObj.scale ?? 1;
+      const uB = rigObj.boneById[chain.upper], lB = rigObj.boneById[chain.lower], eB = rigObj.boneById[chain.end];
+      if (!uB || !lB || !eB) return 0;
+      const uP = PART_BY_ID[resolvePartId(rigObj, uB)];
+      const lP = PART_BY_ID[resolvePartId(rigObj, lB)];
+      if (!uP || !lP) return 0;
+      const a1 = uP.anchors?.[lB.attach], a2 = lP.anchors?.[eB.attach];
+      if (!a1 || !a2) return 0;
+      return (Math.hypot(a1[0] - uP.pivot[0], a1[1] - uP.pivot[1]) + Math.hypot(a2[0] - lP.pivot[0], a2[1] - lP.pivot[1])) * sc;
+    }
+
+    function computeEffectiveGaitMetrics(rigObj, gait) {
+      const refChain = gait?.chains?.[0] ? rigObj?.ik?.[gait.chains[0].ik] : null;
+      const useScale = Boolean(gait?.strideScaleByLegLength || rigObj?.gait?.strideScaleByLegLength);
+      const legL = useScale && refChain ? computeLegLength(rigObj, refChain) : 0;
+      if (legL > 0) {
+        const strideRatio = gait?.strideRatio ?? rigObj?.gait?.strideRatio ?? 0.34;
+        const liftRatio = gait?.liftRatio ?? rigObj?.gait?.liftRatio ?? 0.08;
+        return {
+          stride: gait?.stride != null ? gait.stride * (legL / 90) : legL * strideRatio * 2,
+          lift: gait?.lift != null ? gait.lift * (legL / 90) : legL * liftRatio,
+          legLength: legL,
+        };
+      }
+      return { stride: gait?.stride ?? 34, lift: gait?.lift ?? 16, legLength: legL };
+    }
+
     // Analytic 2-bone IK Gait (adapted from MIT K-ulucay/spine_anim_mcp):
     // 2x vertical hip bob + 60% ground-locked stance + 40% lifted swing arc + heel/toe foot leveling
     function applyGaitToRig(rigObj, gait, sampleT, travelDir) {
@@ -654,8 +702,9 @@
       const rs = rigStates[rigObj.id];
       const yBase = rs.rootY;
       const freq = gait.freq ?? 1.0;
-      const stride = gait.stride ?? 34;
-      const lift = gait.lift ?? 16;
+      const eff = computeEffectiveGaitMetrics(rigObj, gait);
+      const stride = eff.stride;
+      const lift = eff.lift;
       const bob = gait.bob ?? 5;
       const stanceFrac = clamp(gait.stanceFrac ?? 0.6, 0.25, 0.85);
       const omegaT = 2 * Math.PI * sampleT * freq + (gait.phase ?? 0);
@@ -689,7 +738,7 @@
         const chLift = chSpec.lift ?? lift;
         const dir = chSpec.dir ?? gait.dir ?? travelDir ?? 1;
         const baseEndX = rs.rootX + restEnd.dx * scaleRatio + (chSpec.offsetX ?? 0);
-        const groundEndY = chSpec.groundY ?? gait.groundY ?? (yBase + restEnd.dy * scaleRatio + (chSpec.offsetY ?? 0));
+        const defaultGroundY = chSpec.groundY ?? gait.groundY ?? (yBase + restEnd.dy * scaleRatio + (chSpec.offsetY ?? 0));
         const toeOff = chSpec.toeOff ?? 12;
         const heelStrike = chSpec.heelStrike ?? -8;
 
@@ -707,7 +756,9 @@
           footPitch = lerp(toeOff, heelStrike, smoothstep(wu));
         }
 
-        solveIk(rigObj, chain, { x: baseEndX + dxStride, y: groundEndY + dyLift });
+        const footX = baseEndX + dxStride;
+        const groundEndY = gait.groundCurve ? evaluateGroundCurve2d(gait.groundCurve, footX, defaultGroundY) : defaultGroundY;
+        solveIk(rigObj, chain, { x: footX, y: groundEndY + dyLift });
         const footId = chSpec.footBone ?? chain.end;
         const fBone = footId ? rigObj.boneById[footId] : null;
         if (fBone && fBone.parent && REST_WORLD[rigObj.id]?.[footId]) {
@@ -811,10 +862,13 @@
       }
     }
 
-    // Stateless closed-form secondary motion (followThrough): samples t - lag vs t with zero mutable state!
+    // Stateless closed-form secondary motion (per-bone followThrough + cascading rig.followThrough.chain)
     function applyFollowThroughToRig(m, r, t) {
       const ftBones = r.bones.filter(b => b.followThrough);
-      if (ftBones.length === 0) return;
+      const chainIds = Array.isArray(r.followThrough?.chain) && r.followThrough.chain.length > 1
+        ? r.followThrough.chain.slice(1).filter(id => r.boneById[id])
+        : [];
+      if (ftBones.length === 0 && chainIds.length === 0) return;
       const rs = rigStates[r.id];
       const snapNow = {
         rootX: rs.rootX,
@@ -844,6 +898,20 @@
         const rotGain = ft.rotGain ?? 0.45;
         deltas[b.id] = -vx * velGain + vy * vertGain + dParent * rotGain;
       }
+      if (chainIds.length > 0) {
+        const baseLag = clamp(r.followThrough.phaseLag ?? 0.14, 0.02, 0.45);
+        const damp = clamp(r.followThrough.damping ?? 0.72, 0.05, 0.98);
+        chainIds.forEach((bId, idx) => {
+          const b = r.boneById[bId];
+          const lag = clamp(baseLag * (idx + 1) * 0.5, 0.02, 0.8);
+          evalSingleRigAt(m, r, t - lag);
+          const worldLag = computeWorld(r);
+          const pDegNow = b.parent && worldNow[b.parent] ? worldNow[b.parent].deg : snapNow.angles[b.id];
+          const pDegLag = b.parent && worldLag[b.parent] ? worldLag[b.parent].deg : rs.angles[b.id];
+          const dParent = wrapDeg180(pDegLag - pDegNow);
+          deltas[b.id] = (deltas[b.id] ?? 0) + dParent * (1 - damp) * 0.65;
+        });
+      }
       rs.rootX = snapNow.rootX;
       rs.rootY = snapNow.rootY;
       rs.facing = snapNow.facing;
@@ -851,8 +919,81 @@
       rs.emote = snapNow.emote;
       rs.scales = snapNow.scales;
       rs.angles = snapNow.angles;
-      for (const b of ftBones) {
-        rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + (deltas[b.id] ?? 0), b.limits.min, b.limits.max);
+      for (const bId of Object.keys(deltas)) {
+        const b = r.boneById[bId];
+        if (b) rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + deltas[b.id], b.limits.min, b.limits.max);
+      }
+    }
+
+    // Pure stateless Dynamic Parent (grip/release) runtime state, rebuilt every evalMotion(t)
+    const activeDynamicProps = {};
+
+    function applyPhaseEvents(m, phaseIdx, phase, localT) {
+      for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
+      if (!m || !Array.isArray(m.phases)) return;
+      for (let i = 0; i <= phaseIdx; i++) {
+        const ph = m.phases[i];
+        const isCurrent = i === phaseIdx;
+        for (const ev of ph.events ?? []) {
+          const r = RIG_BY_ID[ev.rig];
+          const propPart = PART_BY_ID[ev.propPart];
+          if (!r || !propPart) continue;
+          const rs = rigStates[r.id];
+          const chain = ev.ikChain ? r.ik?.[ev.ikChain] : null;
+          const endBone = chain ? r.boneById[chain.end] : null;
+
+          if (ev.type === 'grip') {
+            if (isCurrent && chain && Array.isArray(ev.targetPos)) {
+              const targetLocalX = rs.rootX + (ev.targetPos[0] - rs.rootX) * (rs.facing >= 0 ? 1 : -1);
+              solveIk(r, chain, { x: targetLocalX, y: ev.targetPos[1] });
+            }
+            if (endBone?.variantGroup && ev.handVariant) {
+              rs.variants[endBone.variantGroup] = ev.handVariant;
+            }
+            const world = computeWorld(r);
+            const hw = endBone ? world[endBone.id] : null;
+            const hPart = endBone ? PART_BY_ID[resolvePartId(r, endBone)] : null;
+            const hGrip = hPart?.anchors?.grip;
+            let gx = ev.targetPos?.[0] ?? rs.rootX, gy = ev.targetPos?.[1] ?? rs.rootY, deg = 0;
+            if (hw && hPart && hGrip) {
+              const rd = hw.deg * DEG, cs = Math.cos(rd), sn = Math.sin(rd);
+              const ldx = (hGrip[0] - hPart.pivot[0]) * rs.scale;
+              const ldy = (hGrip[1] - hPart.pivot[1]) * rs.scale;
+              const lx = hw.x + ldx * cs - ldy * sn;
+              gy = hw.y + ldx * sn + ldy * cs;
+              gx = rs.rootX + (lx - rs.rootX) * (rs.facing >= 0 ? 1 : -1);
+              deg = hw.deg * (rs.facing >= 0 ? 1 : -1);
+            }
+            const pGrip = propPart.anchors?.grip ?? propPart.pivot;
+            activeDynamicProps[ev.propPart] = {
+              propPart: ev.propPart,
+              heldBy: { rig: r.id, bone: endBone?.id ?? null },
+              x: gx - (pGrip[0] - propPart.pivot[0]) * rs.scale,
+              y: gy - (pGrip[1] - propPart.pivot[1]) * rs.scale,
+              gripX: gx,
+              gripY: gy,
+              deg,
+              scale: rs.scale,
+            };
+          } else if (ev.type === 'release') {
+            if (endBone?.variantGroup) {
+              rs.variants[endBone.variantGroup] = ev.handVariant ?? 'relaxed';
+            }
+            const bx = ev.targetPos?.[0] ?? rs.rootX;
+            const by = ev.targetPos?.[1] ?? rs.rootY;
+            const pBase = propPart.anchors?.base ?? propPart.pivot;
+            activeDynamicProps[ev.propPart] = {
+              propPart: ev.propPart,
+              heldBy: null,
+              x: bx - (pBase[0] - propPart.pivot[0]) * rs.scale,
+              y: by - (pBase[1] - propPart.pivot[1]) * rs.scale,
+              baseX: bx,
+              baseY: by,
+              deg: 0,
+              scale: rs.scale,
+            };
+          }
+        }
       }
     }
 
@@ -882,12 +1023,14 @@
       if (!m) return;
       const evalT = quantizeCharTime(t);
       state.vfx.glow = null; state.vfx.burst = null; state.vfx.particles = null;
+      for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
       if (m.type === 'cycle' && Array.isArray(m.phases) && m.phases.length > 0) {
         const period = m.period ?? 10;
         const u = ((evalT % period) + period) % period / period;
-        let phase = m.phases[m.phases.length - 1], lt = 0;
-        for (const ph of m.phases) {
-          if (u >= ph.from && u <= ph.to) { phase = ph; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
+        let phase = m.phases[m.phases.length - 1], phaseIdx = m.phases.length - 1, lt = 0;
+        for (let i = 0; i < m.phases.length; i++) {
+          const ph = m.phases[i];
+          if (u >= ph.from && u <= ph.to) { phase = ph; phaseIdx = i; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
         }
         if (phase.label) document.getElementById('phaseBadge').textContent = phase.label;
         if (phase.rigs) for (const r of RIGS) applyPhaseToRig(r, phase.rigs[r.id], lt, evalT);
@@ -899,6 +1042,7 @@
           applyFollowThroughToRig(m, r, evalT);
           applyTremorToRig(r, evalT);
         }
+        applyPhaseEvents(m, phaseIdx, phase, lt);
         const v = phase.vfx;
         if (v) {
           const glowSpec = v.glow ?? v.warmGlow;
@@ -1449,6 +1593,20 @@
             ik += `<g class="ik-handle" data-rig="${rigObj.id}" data-ik="${ikId}"><circle cx="${toScrX(ew.x).toFixed(1)}" cy="${toScrY(ew.y).toFixed(1)}" r="8" fill="#ef4444" fill-opacity="0.32" stroke="#ef4444" stroke-width="2"/><circle cx="${toScrX(ew.x).toFixed(1)}" cy="${toScrY(ew.y).toFixed(1)}" r="2.5" fill="#fff"/></g>`;
           }
         }
+      }
+      for (const dp of Object.values(activeDynamicProps)) {
+        const propPart = PART_BY_ID[dp.propPart];
+        if (!propPart) continue;
+        const heldRig = dp.heldBy?.rig ? RIG_BY_ID[dp.heldBy.rig] : null;
+        const dpPar = heldRig ? (heldRig.parallax ?? 18) : 18;
+        const dx = dp.x + epx * dpPar;
+        const dy = dp.y + epy * dpPar * 0.75;
+        const dpZ = heldRig ? ((heldRig.z ?? 0) + 0.5) : 0.5;
+        const dpSh = state.silhouette ? 'filter="url(#silhouetteFilter)"' : 'filter="url(#shadowDeep)"';
+        stageItems.push({
+          z: dpZ,
+          html: `<g data-dynamic-prop="${dp.propPart}" transform="translate(${dx.toFixed(2)},${dy.toFixed(2)}) rotate(${(dp.deg ?? 0).toFixed(2)}) scale(${(dp.scale ?? 1).toFixed(3)})" ${dpSh}>${propPart.svg}</g>`,
+        });
       }
       stageItems.sort((a, b) => a.z - b.z);
       if (!state.silhouette) document.getElementById('layerGroundShadows').innerHTML = gs;

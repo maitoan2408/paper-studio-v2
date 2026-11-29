@@ -1,0 +1,16 @@
+{
+  "id": "paper-vellum-frosted",
+  "kind": "pbr-paper",
+  "family": "materials",
+  "gsm": 150,
+  "cardstock": {
+    "thickness": 0.045,
+    "bevel": 0.01,
+    "edgeColor": "#f2f7fc",
+    "roughness": 0.58,
+    "normalScale": 0.25,
+    "translucency": 0.78
+  },
+  "styles": ["lightbox-led", "shadowbox-moonlit", "winter-tunnel"],
+  "description": "Translucent 150gsm frosted vellum tracing paper engineered for luminous backlit windows, mist veils, wings, and soft water glow."
+}

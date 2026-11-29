@@ -1,0 +1,22 @@
+{
+  "id": "strand-scarf-ribbon",
+  "kind": "strand-preset",
+  "family": "strands",
+  "defaultRole": "chest",
+  "defaults": {
+    "segments": 6,
+    "length": 56,
+    "dirDeg": 170,
+    "inheritRot": true,
+    "inheritRotWeight": 0.4,
+    "widthStart": 10.5,
+    "widthEnd": 3.4,
+    "sag": 8,
+    "waveAmp": 9.5,
+    "waveFreq": 3.4,
+    "fill": "#c94c38",
+    "stripeColor": "#f7df9c",
+    "z": 4.2
+  },
+  "description": "Breezy 6-segment striped paper scarf tail preset that auto-binds to the character's chest/neck role via boneMapping."
+}

@@ -2396,6 +2396,7 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
     const bones = topoSort(r.bones);
     return { ...r, label: r.label ?? r.characterId ?? r.id, bones, boneById: Object.fromEntries(bones.map((b) => [b.id, b])) };
   });
+  const RIG_BY_ID = Object.fromEntries(RIGS.map((r) => [r.id, r]));
 
   const rigStates = {};
   for (const r of RIGS) {
@@ -2408,14 +2409,15 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       breath: 0,
       angles: Object.fromEntries(r.bones.map((b) => [b.id, b.rest ?? 0])),
       scales: Object.fromEntries(r.bones.map((b) => [b.id, { x: 1, y: 1 }])),
-      variants: Object.fromEntries(Object.entries(r.variants ?? {}).map(([k, list]) => [k, list[0]])),
+      variants: Object.fromEntries(Object.entries(r.variants ?? {}).map(([k, list]) => [k, r.defaultVariants?.[k] ?? list[0]])),
     };
   }
 
   function resolvePartId(rigObj, bone) {
-    if (bone.variantGroup && bone.variants) {
+    const vMap = bone.partsByVariant ?? bone.variants;
+    if (bone.variantGroup && vMap) {
       const vKey = rigStates[rigObj.id].variants[bone.variantGroup];
-      if (vKey && bone.variants[vKey]) return bone.variants[vKey];
+      if (vKey && vMap[vKey]) return vMap[vKey];
     }
     return bone.part;
   }
@@ -2504,8 +2506,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       const u = clamp((xVal - cx) / rx, -1.2, 1.2);
       return cy + (u * u) * ry;
     }
-    if (curve.kind === 'polyline' && Array.isArray(curve.points) && curve.points.length >= 2) {
-      const pts = curve.points;
+    const pts = Array.isArray(curve)
+      ? curve
+      : (curve.kind === 'polyline' && Array.isArray(curve.points) ? curve.points : null);
+    if (pts && pts.length >= 2) {
       if (xVal <= pts[0][0]) return pts[0][1];
       if (xVal >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
       for (let i = 0; i < pts.length - 1; i++) {
@@ -2519,16 +2523,38 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
     return fallbackY;
   }
 
+  function computeLegLength(rigObj, chain) {
+    if (!rigObj || !chain) return 0;
+    const rs = rigStates[rigObj.id];
+    const sc = rs?.scale ?? rigObj.scale ?? 1;
+    const uB = rigObj.boneById[chain.upper], lB = rigObj.boneById[chain.lower], eB = rigObj.boneById[chain.end];
+    if (!uB || !lB || !eB) return 0;
+    const uP = PART_BY_ID[resolvePartId(rigObj, uB)], lP = PART_BY_ID[resolvePartId(rigObj, lB)];
+    if (!uP || !lP) return 0;
+    const a1 = uP.anchors?.[lB.attach], a2 = lP.anchors?.[eB.attach];
+    if (!a1 || !a2) return 0;
+    return (Math.hypot(a1[0] - uP.pivot[0], a1[1] - uP.pivot[1]) + Math.hypot(a2[0] - lP.pivot[0], a2[1] - lP.pivot[1])) * sc;
+  }
+
   function applyGaitToRig(rigObj, gait, sampleT, travelDir, phaseSpec = null) {
     if (!gait) return;
     const rs = rigStates[rigObj.id];
     const scaleRatio = rs.scale / (rigObj.scale ?? 1);
-    const freq = gait.freq ?? 1.0, stride = gait.stride ?? 34, lift = gait.lift ?? 16, bob = gait.bob ?? 5;
+    const refChain = gait.chains?.[0] ? rigObj.ik?.[gait.chains[0].ik] : null;
+    const useLegScale = Boolean(gait.strideScaleByLegLength || rigObj.gait?.strideScaleByLegLength);
+    const legL = useLegScale && refChain ? computeLegLength(rigObj, refChain) : 0;
+    const freq = gait.freq ?? 1.0;
+    const stride = legL > 0
+      ? (gait.stride != null ? gait.stride * (legL / 90) : legL * (gait.strideRatio ?? rigObj.gait?.strideRatio ?? 0.34) * 2)
+      : (gait.stride ?? 34);
+    const lift = legL > 0
+      ? (gait.lift != null ? gait.lift * (legL / 90) : legL * (gait.liftRatio ?? rigObj.gait?.liftRatio ?? 0.08))
+      : (gait.lift ?? 16);
+    const bob = gait.bob ?? 5;
     const stanceFrac = clamp(gait.stanceFrac ?? 0.6, 0.25, 0.85);
     const facing = rs.facing >= 0 ? 1 : -1;
 
     // Optional terrain-following rootY derived from groundCurve at rootX!
-    const refChain = gait.chains?.[0] ? rigObj.ik?.[gait.chains[0].ik] : null;
     const refRestEnd = refChain ? REST_WORLD[rigObj.id]?.[refChain.end] : null;
     let yBase = rs.rootY;
     if (gait.groundCurve && refRestEnd) {
@@ -2710,7 +2736,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
 
   function applyFollowThroughToRig(m, r, t) {
     const ftBones = r.bones.filter((b) => b.followThrough);
-    if (ftBones.length === 0) return;
+    const chainIds = Array.isArray(r.followThrough?.chain) && r.followThrough.chain.length > 1
+      ? r.followThrough.chain.slice(1).filter((id) => r.boneById[id])
+      : [];
+    if (ftBones.length === 0 && chainIds.length === 0) return;
     const rs = rigStates[r.id];
     const snap = {
       rootX: rs.rootX, rootY: rs.rootY, facing: rs.facing, breath: rs.breath,
@@ -2732,9 +2761,99 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       const velGain = ft.velGain ?? 0.16;
       deltas[b.id] = -vx * velGain + vy * (ft.vertGain ?? velGain * 0.35) + dParent * (ft.rotGain ?? 0.45);
     }
+    if (chainIds.length > 0) {
+      const baseLag = clamp(r.followThrough.phaseLag ?? 0.14, 0.02, 0.45);
+      const damp = clamp(r.followThrough.damping ?? 0.72, 0.05, 0.98);
+      chainIds.forEach((bId, idx) => {
+        const b = r.boneById[bId];
+        const lag = clamp(baseLag * (idx + 1) * 0.5, 0.02, 0.8);
+        evalSingleRigAt(m, r, t - lag);
+        const worldLag = computeWorld(r);
+        const pDegNow = b.parent && worldNow[b.parent] ? worldNow[b.parent].deg : snap.angles[b.id];
+        const pDegLag = b.parent && worldLag[b.parent] ? worldLag[b.parent].deg : rs.angles[b.id];
+        const dParent = wrapDeg180(pDegLag - pDegNow);
+        deltas[b.id] = (deltas[b.id] ?? 0) + dParent * (1 - damp) * 0.65;
+      });
+    }
     Object.assign(rs, snap);
-    for (const b of ftBones) {
-      rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + (deltas[b.id] ?? 0), b.limits.min, b.limits.max);
+    for (const bId of Object.keys(deltas)) {
+      const b = r.boneById[bId];
+      if (b) rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + deltas[b.id], b.limits.min, b.limits.max);
+    }
+  }
+
+  const activeDynamicProps = {};
+  function applyPhaseEvents(m, phaseIdx) {
+    for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
+    if (!m || !Array.isArray(m.phases)) return;
+    for (let i = 0; i <= phaseIdx; i++) {
+      const ph = m.phases[i];
+      const isCurrent = i === phaseIdx;
+      for (const ev of ph.events ?? []) {
+        const r = RIG_BY_ID[ev.rig];
+        const propPart = PART_BY_ID[ev.propPart];
+        if (!r || !propPart) continue;
+        const rs = rigStates[r.id];
+        const facing = rs.facing >= 0 ? 1 : -1;
+        const chain = ev.ikChain ? r.ik?.[ev.ikChain] : null;
+        const endBone = chain ? r.boneById[chain.end] : null;
+        if (ev.type === 'grip') {
+          if (isCurrent && chain && Array.isArray(ev.targetPos)) {
+            const targetLocalX = rs.rootX + (ev.targetPos[0] - rs.rootX) * facing;
+            solveIk(r, chain, { x: targetLocalX, y: ev.targetPos[1] });
+          }
+          if (endBone?.variantGroup && ev.handVariant) rs.variants[endBone.variantGroup] = ev.handVariant;
+          const world = computeWorld(r);
+          const hw = endBone ? world[endBone.id] : null;
+          const hPart = endBone ? PART_BY_ID[resolvePartId(r, endBone)] : null;
+          const hGrip = hPart?.anchors?.grip;
+          let gx = ev.targetPos?.[0] ?? rs.rootX, gy = ev.targetPos?.[1] ?? rs.rootY, deg = 0;
+          if (hw && hPart && hGrip) {
+            const rd = hw.deg * DEG, cs = Math.cos(rd), sn = Math.sin(rd);
+            const ldx = (hGrip[0] - hPart.pivot[0]) * rs.scale;
+            const ldy = (hGrip[1] - hPart.pivot[1]) * rs.scale;
+            const lx = hw.x + ldx * cs - ldy * sn;
+            gy = hw.y + ldx * sn + ldy * cs;
+            gx = rs.rootX + (lx - rs.rootX) * facing;
+            deg = hw.deg;
+          }
+          const pGrip = propPart.anchors?.grip ?? propPart.pivot;
+          const pdx = (pGrip[0] - propPart.pivot[0]) * rs.scale * facing;
+          const pdy = (pGrip[1] - propPart.pivot[1]) * rs.scale;
+          const prd = (deg * facing) * DEG, pcs = Math.cos(prd), psn = Math.sin(prd);
+          activeDynamicProps[ev.propPart] = {
+            propPart: ev.propPart,
+            sourceRig: r.id,
+            heldBy: { rig: r.id, bone: endBone?.id ?? null },
+            handVariant: endBone?.variantGroup ? rs.variants[endBone.variantGroup] : null,
+            x: gx - (pdx * pcs - pdy * psn),
+            y: gy - (pdx * psn + pdy * pcs),
+            gripX: gx,
+            gripY: gy,
+            deg,
+            scale: rs.scale,
+            facing,
+          };
+        } else if (ev.type === 'release') {
+          if (endBone?.variantGroup) rs.variants[endBone.variantGroup] = ev.handVariant ?? 'relaxed';
+          const bx = ev.targetPos?.[0] ?? rs.rootX;
+          const by = ev.targetPos?.[1] ?? rs.rootY;
+          const pBase = propPart.anchors?.base ?? propPart.pivot;
+          activeDynamicProps[ev.propPart] = {
+            propPart: ev.propPart,
+            sourceRig: r.id,
+            heldBy: null,
+            handVariant: endBone?.variantGroup ? rs.variants[endBone.variantGroup] : null,
+            x: bx - (pBase[0] - propPart.pivot[0]) * rs.scale,
+            y: by - (pBase[1] - propPart.pivot[1]) * rs.scale,
+            baseX: bx,
+            baseY: by,
+            deg: 0,
+            scale: rs.scale,
+            facing: 1,
+          };
+        }
+      }
     }
   }
 
@@ -2782,6 +2901,12 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
 
     rigSceneNodes.set(r.id, { rGroup, boneHolders, dynamicGroup });
   }
+
+  // Dedicated 3D scene graph group for Dynamic Parent props (grip/release cardstock meshes)
+  const dynamicPropsGroup = new Group();
+  dynamicPropsGroup.name = 'dynamic_props';
+  worldRoot.add(dynamicPropsGroup);
+  const dynamicPropHolders = new Map();
 
   function syncBonePartInstance(bEntry, partId, isFlipped, isBlinking, silhouetteMode, evalT = 0, restPose = false) {
     const built = partCache.get(partId);
@@ -3033,6 +3158,7 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
     const evalT = charFps > 0 ? Math.floor(t * charFps) / charFps : t;
 
     // 1. Evaluate motion or rest pose
+    for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
     if (restPose) {
       for (const r of RIGS) {
         const rs = rigStates[r.id];
@@ -3057,9 +3183,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
         if (m.type === 'cycle' && Array.isArray(m.phases) && m.phases.length > 0) {
           const period = m.period ?? 10;
           const u = (((evalT % period) + period) % period) / period;
-          let phase = m.phases[m.phases.length - 1], lt = 0;
-          for (const ph of m.phases) {
-            if (u >= ph.from && u <= ph.to) { phase = ph; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
+          let phase = m.phases[m.phases.length - 1], phaseIdx = m.phases.length - 1, lt = 0;
+          for (let i = 0; i < m.phases.length; i++) {
+            const ph = m.phases[i];
+            if (u >= ph.from && u <= ph.to) { phase = ph; phaseIdx = i; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
           }
           if (phase.rigs) for (const r of RIGS) applyPhaseToRig(r, phase.rigs[r.id], lt, evalT);
           else {
@@ -3067,6 +3194,7 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
             for (let i = 1; i < RIGS.length; i++) applyPhaseToRig(RIGS[i], null, lt, evalT);
           }
           for (const r of RIGS) { applyFollowThroughToRig(m, r, evalT); applyTremorToRig(r, evalT); }
+          applyPhaseEvents(m, phaseIdx);
         } else if (m.type === 'harmonic') {
           if (m.rigs) for (const r of RIGS) applyHarmonicToRig(r, m.rigs[r.id], evalT);
           else {
@@ -3171,6 +3299,55 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       worldSnapshots.push({ r, worldMap, rigBaseZ: rigBaseZ * explodeScale, facing });
     }
 
+    // 3b. Position all active 3D Dynamic Parent prop meshes (grip / release)
+    for (const dEntry of dynamicPropHolders.values()) dEntry.holder.visible = false;
+    const dynPropsSummary = {};
+    for (const [propId, dp] of Object.entries(activeDynamicProps)) {
+      if (!partCache.has(propId)) continue;
+      let dEntry = dynamicPropHolders.get(propId);
+      if (!dEntry) {
+        const holder = new Group();
+        holder.name = `dynamic_prop_${propId}`;
+        dynamicPropsGroup.add(holder);
+        dEntry = { holder, activePartId: null, activeFlip: null, normalClone: null, flipClone: null };
+        dynamicPropHolders.set(propId, dEntry);
+      }
+      const isFlipped = (dp.facing ?? 1) < 0;
+      const isVisible = !cropRig || !silhouette || dp.heldBy?.rig === cropRig;
+      dEntry.holder.visible = isVisible;
+      syncBonePartInstance(dEntry, propId, isFlipped, false, silhouette, evalT, restPose);
+
+      const heldSnap = dp.heldBy?.rig ? worldSnapshots.find((s) => s.r.id === dp.heldBy.rig) : null;
+      const srcSnap = !heldSnap && dp.sourceRig ? worldSnapshots.find((s) => s.r.id === dp.sourceRig) : null;
+      let dpZ = -0.25 * explodeScale + 0.08;
+      if (heldSnap) {
+        const endBone = dp.heldBy.bone ? heldSnap.r.boneById[dp.heldBy.bone] : null;
+        const endZ = endBone?.z ?? heldSnap.r.bones.length;
+        dpZ = heldSnap.rigBaseZ + (endZ + 1.5) * 0.016;
+      } else if (srcSnap) {
+        dpZ = srcSnap.rigBaseZ + 0.08;
+      }
+      const wx = pxToWX(dp.x);
+      const wy = pyToWY(dp.y);
+      const rotRad = (isFlipped ? (dp.deg ?? 0) : -(dp.deg ?? 0)) * DEG;
+      dEntry.holder.position.set(wx, wy, dpZ);
+      dEntry.holder.rotation.set(0, 0, rotRad);
+      dEntry.holder.scale.set(dp.scale ?? 1, dp.scale ?? 1, 1.0);
+
+      dynPropsSummary[propId] = {
+        visible: isVisible,
+        heldBy: dp.heldBy ? { rig: dp.heldBy.rig, bone: dp.heldBy.bone } : null,
+        handVariant: dp.handVariant ?? null,
+        wx: Number(wx.toFixed(4)),
+        wy: Number(wy.toFixed(4)),
+        wz: Number(dpZ.toFixed(4)),
+        rotZ: Number(rotRad.toFixed(4)),
+      };
+    }
+    if (typeof glCanvas?.setAttribute === 'function') {
+      glCanvas.setAttribute('data-dynamic-props-3d', JSON.stringify(dynPropsSummary));
+    }
+
     // Toggle wireframe if requested
     worldRoot.traverse((obj) => {
       if (obj.isMesh && obj.material && obj.material !== silhouetteInkMat) {
@@ -3251,6 +3428,8 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
     camera,
     RIGS,
     rigStates,
+    activeDynamicProps,
+    dynamicPropsGroup,
     evaluateAndRender,
     resize,
   };

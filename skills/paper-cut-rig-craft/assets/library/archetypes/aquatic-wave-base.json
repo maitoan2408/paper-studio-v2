@@ -1,0 +1,62 @@
+{
+  "id": "aquatic-wave-base",
+  "kind": "rig-archetype",
+  "family": "archetypes",
+  "sides": ["l", "r"],
+  "variants": {
+    "expression": ["neutral", "happy"]
+  },
+  "boneMapping": {
+    "pelvis": "pelvis",
+    "chest": "chest",
+    "head": "head",
+    "finPecL": "fin-pec.l",
+    "finPecR": "fin-pec.r",
+    "finDorsal": "fin-dorsal",
+    "tailBase": "tail1",
+    "tailMid": "tail2",
+    "tailTip": "tail3",
+    "tailFin": "tail-fin"
+  },
+  "bones": [
+    { "id": "pelvis", "parent": null, "attach": null, "part": "aq-body", "limits": { "min": -30, "max": 30 }, "rest": 0, "z": 0, "maxDegPerFrame": 14 },
+    { "id": "chest", "parent": "pelvis", "attach": "chest", "part": "aq-chest", "limits": { "min": -26, "max": 26 }, "rest": 0, "z": 1, "maxDegPerFrame": 14 },
+    {
+      "id": "head",
+      "parent": "chest",
+      "attach": "head",
+      "part": "aq-head-neutral",
+      "variantGroup": "expression",
+      "partsByVariant": {
+        "neutral": "aq-head-neutral",
+        "happy": "aq-head-happy"
+      },
+      "limits": { "min": -28, "max": 28 },
+      "rest": 0,
+      "z": 2,
+      "maxDegPerFrame": 15
+    },
+    { "id": "fin-pec.l", "parent": "chest", "attach": "fin.l", "part": "aq-fin-pec", "limits": { "min": -55, "max": 55 }, "rest": 12, "z": -1, "maxDegPerFrame": 20 },
+    { "id": "fin-pec.r", "parent": "chest", "attach": "fin.r", "part": "aq-fin-pec", "limits": { "min": -55, "max": 55 }, "rest": -10, "z": 2, "maxDegPerFrame": 20 },
+    { "id": "fin-dorsal", "parent": "pelvis", "attach": "dorsal", "part": "aq-fin-dorsal", "limits": { "min": -25, "max": 25 }, "rest": 0, "z": -1, "maxDegPerFrame": 16 },
+    { "id": "tail1", "parent": "pelvis", "attach": "tail", "part": "aq-tail1", "limits": { "min": -45, "max": 45 }, "rest": 4, "z": 0, "maxDegPerFrame": 18 },
+    { "id": "tail2", "parent": "tail1", "attach": "tip", "part": "aq-tail2", "limits": { "min": -50, "max": 50 }, "rest": 6, "z": 0, "maxDegPerFrame": 20 },
+    { "id": "tail3", "parent": "tail2", "attach": "tip", "part": "aq-tail3", "limits": { "min": -55, "max": 55 }, "rest": 8, "z": 0, "maxDegPerFrame": 22 },
+    { "id": "tail-fin", "parent": "tail3", "attach": "tip", "part": "aq-tail-fin", "limits": { "min": -60, "max": 60 }, "rest": 6, "z": 0, "maxDegPerFrame": 22 }
+  ],
+  "contacts": {
+    "belly": { "bone": "pelvis", "anchor": "belly" }
+  },
+  "ground": ["belly"],
+  "followThrough": {
+    "chain": ["pelvis", "tail1", "tail2", "tail3", "tail-fin"],
+    "phaseLag": 0.42,
+    "damping": 0.78
+  },
+  "partPaperFlex": {
+    "aq-tail-fin": { "mode": "tail_wave", "amp": 0.22, "freq": 2.8, "phase": -0.75 },
+    "aq-fin-dorsal": { "mode": "cloth_billow", "amp": 0.14, "freq": 2.6, "phase": -0.35 },
+    "aq-fin-pec": { "mode": "wing_cup", "amp": 0.12, "freq": 2.8, "phase": 0.2 }
+  },
+  "description": "Modular 10-bone Aquatic / S-wave swimming creature archetype aligned with paper-studio-v2 src/schema/rig.ts: 4-link cascading wave tail with phase-lagged followThrough, paired pectoral fins, default paperFlex tail_wave/cloth_billow, and canonical boneMapping."
+}

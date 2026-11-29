@@ -1,0 +1,42 @@
+{
+  "id": "place",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "cycle",
+  "name": "Dynamic Parent Place & Release",
+  "period": 3.6,
+  "requiredRoles": ["chest", "head", "armUpperR", "armLowerR", "handR"],
+  "optionalRoles": ["spine", "pelvis"],
+  "phases": [
+    {
+      "from": 0,
+      "to": 0.5,
+      "label": "Lower & Align",
+      "resetToRest": true,
+      "ease": "smooth",
+      "roleBones": {
+        "spine": [0, 8],
+        "chest": [0, 10],
+        "head": [0, 10]
+      }
+    },
+    {
+      "from": 0.5,
+      "to": 1.0,
+      "label": "Release & Settle",
+      "ease": "smooth",
+      "roleBones": {
+        "spine": [8, 0],
+        "chest": [10, 0],
+        "head": [10, 0]
+      },
+      "eventTemplate": {
+        "type": "release",
+        "ikChain": "arm.r",
+        "handVariant": "relaxed",
+        "maxWristDegPerFrame": 18
+      }
+    }
+  ],
+  "description": "Two-phase lower and release clip with Dynamic Parent event contract (grip -> relaxed, wrist <= 18 deg/frame)."
+}

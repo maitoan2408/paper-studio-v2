@@ -1,0 +1,22 @@
+{
+  "id": "idle-breath",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "harmonic",
+  "name": "Gentle Idle Breath",
+  "label": "Idle Breath",
+  "requiredRoles": ["pelvis", "chest", "head"],
+  "optionalRoles": ["spine", "armUpperL", "armUpperR"],
+  "template": {
+    "rootWaveY": { "freq": 1.4, "amp": 2.5, "phase": 0 },
+    "roleBase": { "pelvis": 0, "chest": 0, "head": 1 },
+    "roleWaves": {
+      "spine": { "freq": 1.4, "amp": 2.2, "phase": 0.2 },
+      "chest": { "freq": 1.4, "amp": 2.6, "phase": 0.35 },
+      "head": { "freq": 1.4, "amp": 3.4, "phase": 0.65 },
+      "armUpperL": { "freq": 1.4, "amp": 3.0, "phase": 0.5 },
+      "armUpperR": { "freq": 1.4, "amp": -3.0, "phase": 0.5 }
+    }
+  },
+  "description": "Calm storybook breathing loop retargeted via canonical boneMapping (pelvis/spine/chest/head + subtle arm settle)."
+}

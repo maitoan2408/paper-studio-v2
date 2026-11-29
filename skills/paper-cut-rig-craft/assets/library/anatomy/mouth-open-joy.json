@@ -1,0 +1,17 @@
+{
+  "id": "mouth-open-joy",
+  "family": "anatomy",
+  "category": "face",
+  "styles": ["storybook-gouache", "paper-popup", "paper-lightbox"],
+  "description": "Joyful open laughing mouth with curved upper lip rim, deep interior cavity, warm rosy tongue, and bright upper teeth crescent.",
+  "size": [34, 24],
+  "pivot": [17, 10],
+  "anchors": {},
+  "tokens": {
+    "CAVITY": "#6e2524",
+    "TONGUE": "#dc6d64",
+    "TEETH": "#fffdf7",
+    "LIP": "#a84439"
+  },
+  "svg": "<g><path d=\"M-10.5 -2.2 C-4 -3.8 4 -3.8 10.5 -2.2 C9.6 6.8 4.8 10.6 0 10.6 C-4.8 10.6 -9.6 6.8 -10.5 -2.2 Z\" fill=\"{{CAVITY}}\"/><path d=\"M-8.6 -1.8 C-3.2 -3 3.2 -3 8.6 -1.8 C7.8 1.2 4 2.1 0 2.1 C-4 2.1 -7.8 1.2 -8.6 -1.8 Z\" fill=\"{{TEETH}}\"/><path d=\"M-6.4 6.2 C-3.2 3.6 3.2 3.6 6.4 6.2 C4.2 9.4 -4.2 9.4 -6.4 6.2 Z\" fill=\"{{TONGUE}}\"/><path d=\"M-11 -2.4 C-4.2 -4.2 4.2 -4.2 11 -2.4\" fill=\"none\" stroke=\"{{LIP}}\" stroke-width=\"1.9\" stroke-linecap=\"round\"/><path d=\"M-7 10.2 Q0 12.2 7 10.2\" fill=\"none\" stroke=\"{{LIP}}\" stroke-width=\"1.2\" stroke-linecap=\"round\" opacity=\"0.65\"/></g>"
+}

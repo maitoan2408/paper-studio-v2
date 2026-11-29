@@ -1,0 +1,42 @@
+{
+  "id": "pick-up",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "cycle",
+  "name": "Dynamic Parent Pick-Up",
+  "period": 3.6,
+  "requiredRoles": ["chest", "head", "armUpperR", "armLowerR", "handR"],
+  "optionalRoles": ["spine", "pelvis"],
+  "phases": [
+    {
+      "from": 0,
+      "to": 0.45,
+      "label": "Reach & Open Hand",
+      "resetToRest": true,
+      "ease": "smooth",
+      "roleBones": {
+        "spine": [0, 8],
+        "chest": [0, 10],
+        "head": [0, 12]
+      }
+    },
+    {
+      "from": 0.45,
+      "to": 1.0,
+      "label": "Grip & Lift",
+      "ease": "smooth",
+      "roleBones": {
+        "spine": [8, 0],
+        "chest": [10, 0],
+        "head": [12, 2]
+      },
+      "eventTemplate": {
+        "type": "grip",
+        "ikChain": "arm.r",
+        "handVariant": "grip",
+        "maxWristDegPerFrame": 18
+      }
+    }
+  ],
+  "description": "Two-phase reach and grip clip with Dynamic Parent event contract (open -> grip, wrist <= 18 deg/frame)."
+}
