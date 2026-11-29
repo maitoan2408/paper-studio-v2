@@ -18,6 +18,8 @@ kịch bản → storyboard (có revision) → film.json → lấy mẫu từng 
 
 - Thêm nhân vật, đạo cụ, hành động, cảnh, phim **bằng dữ liệu**, không viết code riêng cho từng phim.
 
+- **Vật lý là năng lực chung của toàn cảnh.** Mục tiêu dài hạn của chủ dự án là để AI dựng được các hiện tượng vật lý cần cho phim. Nhân vật, vật thể và môi trường cùng tuân theo các quy luật đã mô hình hóa, kể cả khi nhiều hiện tượng diễn ra đồng thời hoặc nối tiếp nhau. Mỗi đợt phải nêu rõ quy luật nào đã kiểm chứng, trong điều kiện nào và phần nào còn mở.
+
 - Cùng input luôn ra cùng video (tất định, tua frame ngẫu nhiên được).
 
 - AI (nếu dùng) chỉ lập kế hoạch và gọi các bộ thực thi đã kiểm tra; không sinh code chạy lúc render.
@@ -233,7 +235,9 @@ Phạm vi chủ dự án duyệt (2026-11-20, lựa chọn B — vẫn dùng art
 
 #### Đề xuất mở rộng M3 — Nhân vật tương tác với thế giới vật lý
 
-**Đích sản phẩm.** Người dựng ra lệnh “Lan chạy qua cầu, nhảy qua khe, nhặt thùng rồi đặt lên kệ”. Engine chọn bước, điểm tựa và thời điểm chuyển động từ hình học cảnh, khả năng của rig và trạng thái vật. Khi đổi độ cong cầu, chiều rộng khe hoặc khối lượng thùng, cùng ý định phải tạo ra hành vi thích ứng hoặc báo cụ thể vì sao không thực hiện được. Đây là phạm vi đề xuất trên nền M3, chờ chủ dự án giao từng đợt. M1 vẫn là mốc mở chính thức.
+**Cảnh kiểm chứng đầu tiên cho chuỗi hành động.** Ví dụ, người dựng ra lệnh “Lan chạy qua cầu, nhảy qua khe, nhặt thùng rồi đặt lên kệ”. Engine chọn bước, điểm tựa và thời điểm chuyển động từ hình học cảnh, khả năng của rig và trạng thái vật. Khi đổi độ cong cầu, chiều rộng khe hoặc khối lượng thùng, cùng ý định phải tạo ra hành vi thích ứng hoặc báo cụ thể vì sao không thực hiện được. Đây là phạm vi đề xuất trên nền M3, chờ chủ dự án giao từng đợt. M1 vẫn là mốc mở chính thức.
+
+**Tiêu chí tổng quát hóa.** Sáu đợt dưới đây là bước đầu của mục tiêu vật lý toàn cảnh ở §1. Mỗi prompt triển khai cần gọi tên cơ chế dùng chung, thay đổi điều kiện đầu vào và kiểm cơ chế đó trong một tình huống khác. Chẳng hạn, cùng phép xác định điểm tựa phải giải thích được cả bàn chân trên cầu và chiếc thùng trên mặt nghiêng. Khi lập kế hoạch cho hiện tượng mới, ghi rõ cơ chế nào dùng lại được và mô hình nào cần bổ sung.
 
 **Phạm vi đầu tiên.** Phim cắt giấy 2,5D, vật rắn và tiếp xúc trong một mặt phẳng vật lý. Phân định các mặt phẳng tương tác bằng dữ liệu khi cảnh cần chiều sâu. Hai hình chồng nhau trên màn ảnh có thể thuộc hai mặt phẳng khác nhau. Mô phỏng chuyển động theo chiều sâu tự do, cầu biến dạng, bàn tay có từng đốt ngón và vật mềm là những bài toán riêng. Đợt cầu đầu tiên dùng cầu cong cứng.
 
