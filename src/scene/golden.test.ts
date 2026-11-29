@@ -35,7 +35,10 @@ const GOLDEN: Record<string, string> = {
   'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
   'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
   // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
-  'm3-jump-gap': 'b494cfaf26f098b5c992efe058b8245cbfc075cbae905a5f50a7c77967b3b1db',
+  // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p.
+  'm3-jump-gap': '2231e7436bc09eaa8942bfb1718faa09a5afae477be453fa37f332a2177d6ed2',
+  // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
+  'm3-heavy-carry': '554641f1eb28436c4af92c8571dbc8d4a7e90243c5ba637ab4355767209a18e6',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

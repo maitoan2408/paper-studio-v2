@@ -20,6 +20,7 @@ import type { Film } from '../schema/film.ts';
 import { clipFor } from './timeline.ts';
 import { dropPose } from '../physics/drop.ts';
 import { terrainOf } from '../core/terrain.ts';
+import { propOutlineArt } from './load.ts';
 
 export interface Holder {
   ci: number;
@@ -172,12 +173,15 @@ export function anchorOffset(film: Film, propId: string, anchor: string, frame: 
   return rotate([v[0] * p.scale, v[1] * p.scale], propAngle(film, propId, frame));
 }
 
-/** Đỉnh khung art của đạo cụ quanh pivot (thế giới, y-lên) theo scale và góc ở frame — đáy/bề ngang cho các kiểm tra mặt đỡ. */
+/** Đỉnh khung art (hoặc bao lồi nét vẽ SVG thật khi outlineCollider=true) quanh pivot (thế giới, y-lên) theo scale và góc. */
 function frameCorners(film: Film, propId: string, frame: number): V2[] {
   const p = film.data.props.find((x) => x.id === propId)!;
   const a = film.assets.get(p.asset)!;
   const ang = propAngle(film, propId, frame);
-  return ([[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]] as V2[]).map((c) => {
+  const pts: V2[] = p.outlineCollider
+    ? propOutlineArt(film, propId)
+    : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
+  return pts.map((c) => {
     const l = artToLocal(c, a.pivot);
     return rotate([l[0] * p.scale, l[1] * p.scale], ang);
   });

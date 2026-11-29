@@ -146,8 +146,38 @@ const FollowThroughSchema = z
   })
   .strict();
 
+const CounterbalanceBoneSchema = z
+  .object({
+    bone: BoneId,
+    /** Góc nghiêng đối trọng (độ) tại 100% tải trọng tay đang dùng. */
+    maxLoadDeg: z.number().finite().min(-45).max(45),
+  })
+  .strict();
+
+const CarrySpecSchema = z
+  .object({
+    /** Khối lượng tối đa mang bằng 1 tay (kg); nhân với character.strength. */
+    maxOneHandKg: z.number().finite().positive().max(200),
+    /** Khối lượng tối đa mang bằng 2 tay (kg); phải ≥ maxOneHandKg. */
+    maxTwoHandKg: z.number().finite().positive().max(500),
+    /** Độ hạ hông chịu tải tối đa (tỷ lệ theo L) tại 100% tải. */
+    loadSquatRatio: z.number().finite().min(0).max(0.25),
+    /** Thời gian trộn mượt khi nhận/trao/buông tải (giây). */
+    loadBlendSec: z.number().finite().min(0.05).max(1.5),
+    /** Tỷ lệ giảm tốc độ chạy/đi tối đa khi mang 100% tải (0..0.7). */
+    speedPenaltyRatio: z.number().finite().min(0).max(0.7).optional(),
+    counterbalanceBones: z.array(CounterbalanceBoneSchema),
+  })
+  .strict();
+
 const CharacterSchema = z
-  .object({ id: Id, skin: z.record(BoneId, SkinSchema), rest: z.record(BoneId, Angle) })
+  .object({
+    id: Id,
+    skin: z.record(BoneId, SkinSchema),
+    rest: z.record(BoneId, Angle),
+    /** Hệ số sức mạnh tương đối của nhân vật (mặc định 1.0) — nhân vào ngưỡng mang tải / đẩy. */
+    strength: z.number().finite().positive().max(10).optional(),
+  })
   .strict();
 
 const RigSchema = z
@@ -164,6 +194,8 @@ const RigSchema = z
     handTransition: HandTransitionSchema.optional(),
     followThrough: FollowThroughSchema.optional(),
     gait: GaitSchema.optional(),
+    /** Hợp đồng mang tải & đối trọng tư thế (M3 mở rộng đợt 4, tùy chọn). */
+    carry: CarrySpecSchema.optional(),
     characters: z.array(CharacterSchema).min(1),
   })
   .strict();
@@ -243,6 +275,14 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
   if (data.gait?.jump) {
     for (const pb of data.gait.jump.poseBones) {
       if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.jump.poseBones', `bone "${pb.bone}" does not exist`);
+    }
+  }
+  if (data.carry) {
+    if (data.carry.maxTwoHandKg < data.carry.maxOneHandKg) {
+      fail('RIG_SCHEMA', 'rig.carry.maxTwoHandKg', `maxTwoHandKg ${data.carry.maxTwoHandKg} must be ≥ maxOneHandKg ${data.carry.maxOneHandKg}`);
+    }
+    for (const cb of data.carry.counterbalanceBones) {
+      if (!bones.has(cb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.carry.counterbalanceBones', `bone "${cb.bone}" does not exist`);
     }
   }
   if (data.gait?.groundCurve) {

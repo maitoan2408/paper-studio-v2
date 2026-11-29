@@ -33,6 +33,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { DropSpec, Film } from '../schema/film.ts';
 import { contactWorld } from '../motion/character.ts';
 import { propAngle, propPivot, propTimeline } from '../motion/props.ts';
+import { propOutlineArt } from '../motion/load.ts';
 import { RAPIER, RAPIER_VERSION } from './rapier.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 
@@ -359,7 +360,12 @@ class WorldSim {
     world.timestep = 1 / (fps * SUBSTEPS);
     world.numSolverIterations = SOLVER_ITERATIONS;
     const ppm = this.ppm;
-    const surfaces = [...new Set(this.film.data.physics.map((d) => d.onto))].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
+    const surfIds = new Set(this.film.data.physics.map((d) => d.onto));
+    for (const d of this.film.data.physics) {
+      const pr = this.film.data.props.find((x) => x.id === d.prop);
+      if (pr?.on && (pr.outlineCollider || d.body.collider?.type === 'outline')) surfIds.add(pr.on);
+    }
+    const surfaces = [...surfIds].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
     for (const surface of surfaces) {
       // Mặt phẳng: khối tĩnh dày SLAB_PX như trước. Mặt cong: ĐƯỜNG GẤP KHÚC của chính mặt đó (src/core/terrain.ts — cùng
       // hình học với bàn chân và hình vẽ), trên một thân tĩnh ở gốc tọa độ.
@@ -478,7 +484,11 @@ function actorOf(film: Film, d: DropSpec): Actor {
   const hw = (asset.width * prop.scale) / 2, hh = (asset.height * prop.scale) / 2;
   const cLocal = artToLocal([asset.width / 2, asset.height / 2], asset.pivot);
   const c0: V2 = [cLocal[0] * prop.scale, cLocal[1] * prop.scale];
-  const collider = d.body.collider ?? { type: 'box' as const };
+  const rawCol = d.body.collider ?? (prop.outlineCollider ? { type: 'outline' as const } : { type: 'box' as const });
+  const collider: { type: 'box' } | { type: 'hull'; points: [number, number][] } =
+    rawCol.type === 'outline'
+      ? { type: 'hull', points: propOutlineArt(film, d.prop).map((p): [number, number] => [p[0], p[1]]) }
+      : rawCol;
   /** Đỉnh hình trong khung thân (px, quanh gốc thân). */
   const verts: V2[] = collider.type === 'box'
     ? [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]

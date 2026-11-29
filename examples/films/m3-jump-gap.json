@@ -44,7 +44,7 @@
         "x1": -115,
         "friction": 0.85,
         "plane": "main",
-        "look": { "fill": "#7d5334", "thickness": 220, "depth": 1 }
+        "look": { "fill": "#7d5334", "thickness": 420, "depth": 1 }
       },
       {
         "id": "right-ledge",
@@ -53,7 +53,7 @@
         "x1": 900,
         "friction": 0.85,
         "plane": "main",
-        "look": { "fill": "#6a472f", "thickness": 275, "depth": 1 }
+        "look": { "fill": "#6a472f", "thickness": 475, "depth": 1 }
       },
       {
         "id": "pit-floor",
@@ -62,7 +62,7 @@
         "x1": 900,
         "friction": 0.85,
         "plane": "main",
-        "look": { "fill": "#4a3222", "thickness": 140, "depth": 1.4 }
+        "look": { "fill": "#4a3222", "thickness": 340, "depth": 1.4 }
       }
     ],
     "obstacles": [

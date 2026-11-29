@@ -1,0 +1,221 @@
+/**
+ * Mang tải, đối trọng tư thế và va chạm vật cản khi bê đồ (M3 mở rộng — Đợt 4).
+ *
+ * Hàm thuần theo frame từ `propTimeline` và dữ liệu `rig.carry`:
+ *  - Kiểm quá tải sớm (`LOAD_OVERWEIGHT`): khối lượng đạo cụ > maxOneHandKg × strength (khi cầm 1 tay) hoặc
+ *    > maxTwoHandKg × strength (khi cầm 2 tay). Khi quá tải 1 tay nhưng trong tầm 2 tay → gợi ý dùng 2 tay.
+ *  - Tính hệ số tải trơn theo thời gian (lọc cửa sổ cosine bề rộng `loadBlendSec`) để nghiêng đối trọng
+ *    (`counterbalanceBones`) và nhún gối (`loadSquatRatio`) chuyển tiếp êm qua frame grip/handover/release.
+ *  - Kiểm vật đang cầm vướng vật cản tĩnh cùng mặt phẳng (`CARRY_OBSTRUCTED`).
+ *  - Trích đường bao lồi thật của SVG (`propOutlineArt`) cho `outlineCollider: true`.
+ */
+import { join } from 'node:path';
+import { fail } from '../core/errors.ts';
+import { convexHull } from '../core/hull.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
+import { artToLocal, rotate, type V2 } from '../core/space.ts';
+import type { Film } from '../schema/film.ts';
+import { propAngle, propPivot, propTimeline, segmentAt } from './props.ts';
+
+export interface CharacterLoad {
+  /** Hệ số tải trơn ∈ [0, 1] (0 = không mang vật có massKg, 1 = mang tối đa khả năng tay đang dùng). */
+  loadRatio: number;
+  /** Độ hạ hông chịu tải (px art, ≥ 0). */
+  squatArt: number;
+  /** Góc nghiêng đối trọng cộng thêm cho từng xương trong `rig.carry.counterbalanceBones`. */
+  boneOffsets: Map<string, number>;
+}
+
+const outlineCache = new Map<string, V2[]>();
+
+/** Bao lồi các điểm nét vẽ thật của asset SVG (tọa độ art, y-xuống), cache theo sha256. */
+export function propOutlineArt(film: Film, propId: string): V2[] {
+  const p = film.data.props.find((x) => x.id === propId)!;
+  const a = film.assets.get(p.asset)!;
+  const hit = outlineCache.get(a.sha256);
+  if (hit) return hit;
+  const pack = film.packs.get(a.packId)!;
+  const pts = svgOutlinePaths(join(pack.dir, a.file)).flat();
+  const hull = convexHull(pts);
+  outlineCache.set(a.sha256, hull);
+  return hull;
+}
+
+/** Kiểm giới hạn tải trọng của mọi lần cầm/trao/bê trong phim (fail closed LOAD_OVERWEIGHT). */
+export function checkCarryLoads(film: Film): void {
+  const tl = propTimeline(film);
+  for (const p of film.data.props) {
+    if (p.massKg === undefined) continue;
+    const segs = tl.get(p.id) ?? [];
+    for (const seg of segs) {
+      if (seg.holders.length === 0) continue;
+      const byChar = new Map<number, number>();
+      for (const h of seg.holders) byChar.set(h.ci, (byChar.get(h.ci) ?? 0) + 1);
+      const distinctHolders = byChar.size;
+      const share = p.massKg / distinctHolders;
+      for (const [ci, hands] of byChar) {
+        const c = film.data.characters[ci]!;
+        const rig = film.rigs.get(c.pack);
+        const carry = rig?.data.carry;
+        if (!carry) continue;
+        const strength = rig!.data.characters.find((x) => x.id === c.character)?.strength ?? 1;
+        const cap1 = carry.maxOneHandKg * strength;
+        const cap2 = carry.maxTwoHandKg * strength;
+        const cap = hands >= 2 ? cap2 : cap1;
+        if (share > cap + 1e-9) {
+          const hint =
+            hands === 1 && share <= cap2 + 1e-9
+              ? `; use two hands (up to ${cap2.toFixed(1)} kg) or reduce massKg`
+              : `; exceeds 2-hand limit (${cap2.toFixed(1)} kg)`;
+          fail(
+            'LOAD_OVERWEIGHT',
+            `film.props(${p.id}) frame ${seg.from}`,
+            `${c.id} cannot carry "${p.id}" (${share.toFixed(1)} kg) with ${hands} hand${hands > 1 ? 's' : ''} (max ${cap.toFixed(1)} kg)${hint}`,
+          );
+        }
+      }
+    }
+  }
+}
+
+/** Hệ số tải thô (chưa lọc mượt) của nhân vật ci ở frame fr ∈ [0, N-1]. */
+function rawLoadAt(film: Film, ci: number, fr: number): number {
+  const c = film.data.characters[ci]!;
+  const rig = film.rigs.get(c.pack);
+  const carry = rig?.data.carry;
+  if (!carry) return 0;
+  const strength = rig!.data.characters.find((x) => x.id === c.character)?.strength ?? 1;
+  const cap1 = carry.maxOneHandKg * strength;
+  const cap2 = carry.maxTwoHandKg * strength;
+  let totalRatio = 0;
+  for (const p of film.data.props) {
+    if (p.massKg === undefined) continue;
+    const seg = segmentAt(film, p.id, fr);
+    if (seg.holders.length === 0) continue;
+    let myHands = 0;
+    const chars = new Set<number>();
+    for (const h of seg.holders) {
+      chars.add(h.ci);
+      if (h.ci === ci) myHands++;
+    }
+    if (myHands === 0) continue;
+    const share = p.massKg / chars.size;
+    const cap = myHands >= 2 ? cap2 : cap1;
+    totalRatio += share / cap;
+  }
+  return Math.min(1, totalRatio);
+}
+
+const loadCurveCache = new WeakMap<Film, Map<number, Float64Array>>();
+
+/** Đường cong hệ số tải đã lọc mượt theo cửa sổ cosine `loadBlendSec` cho toàn phim — O(N), cache 1 lần mỗi film. */
+function smoothedLoadCurve(film: Film, ci: number): Float64Array {
+  let byChar = loadCurveCache.get(film);
+  if (!byChar) loadCurveCache.set(film, (byChar = new Map()));
+  const hit = byChar.get(ci);
+  if (hit) return hit;
+
+  const N = film.data.output.durationFrames;
+  const out = new Float64Array(N);
+  const c = film.data.characters[ci]!;
+  const carry = film.rigs.get(c.pack)?.data.carry;
+  if (!carry || !film.data.props.some((p) => p.massKg !== undefined)) {
+    byChar.set(ci, out);
+    return out;
+  }
+
+  const raw = new Float64Array(N);
+  let any = false;
+  for (let fr = 0; fr < N; fr++) {
+    const v = rawLoadAt(film, ci, fr);
+    raw[fr] = v;
+    if (v > 0) any = true;
+  }
+  if (!any) {
+    byChar.set(ci, out);
+    return out;
+  }
+
+  const fps = film.data.output.fps;
+  const half = Math.max(3, Math.round(0.5 * carry.loadBlendSec * fps));
+  for (let fr = 0; fr < N; fr++) {
+    let num = 0;
+    let den = 0;
+    for (let d = -half; d <= half; d++) {
+      const k = Math.max(0, Math.min(N - 1, fr + d));
+      const w = 0.5 * (1 + Math.cos((Math.PI * d) / (half + 1)));
+      num += w * raw[k]!;
+      den += w;
+    }
+    out[fr] = den > 0 ? num / den : 0;
+  }
+  byChar.set(ci, out);
+  return out;
+}
+
+/** Trạng thái đối trọng tư thế & hạ hông chịu tải của nhân vật ci ở frame (hàm thuần). */
+export function characterLoadAt(film: Film, ci: number, frame: number, legLength: number): CharacterLoad {
+  const boneOffsets = new Map<string, number>();
+  const c = film.data.characters[ci]!;
+  const carry = film.rigs.get(c.pack)?.data.carry;
+  if (!carry) return { loadRatio: 0, squatArt: 0, boneOffsets };
+  const curve = smoothedLoadCurve(film, ci);
+  const loadRatio = curve[Math.max(0, Math.min(curve.length - 1, frame))] ?? 0;
+  if (loadRatio <= 1e-6) return { loadRatio: 0, squatArt: 0, boneOffsets };
+
+  for (const cb of carry.counterbalanceBones) {
+    boneOffsets.set(cb.bone, cb.maxLoadDeg * loadRatio);
+  }
+  return {
+    loadRatio,
+    squatArt: carry.loadSquatRatio * legLength * loadRatio,
+    boneOffsets,
+  };
+}
+
+/** Kiểm mọi đạo cụ đang được cầm không xuyên vật cản tĩnh trên cùng mặt phẳng vật lý (fail closed CARRY_OBSTRUCTED). */
+export function checkCarryObstacles(
+  film: Film,
+  hand: (ci: number, contact: string, frame: number) => V2,
+  surfaceAt: (ci: number, frame: number) => string,
+): void {
+  const obstacles = film.data.stage.obstacles ?? [];
+  if (obstacles.length === 0) return;
+  const N = film.data.output.durationFrames;
+  for (const p of film.data.props) {
+    const a = film.assets.get(p.asset)!;
+    const basePts: V2[] = p.outlineCollider
+      ? propOutlineArt(film, p.id)
+      : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
+    for (let fr = 0; fr < N; fr++) {
+      const seg = segmentAt(film, p.id, fr);
+      if (seg.holders.length === 0) continue;
+      const owner = seg.holders[seg.holders.length - 1]!;
+      const surf = film.data.stage.surfaces.find((s) => s.id === surfaceAt(owner.ci, fr))!;
+      const plane = surf.plane ?? 'main';
+      const relevant = obstacles.filter((o) => (o.plane ?? 'main') === plane);
+      if (relevant.length === 0) continue;
+      const piv = propPivot(film, p.id, fr, (ci, ct) => hand(ci, ct, fr));
+      const ang = propAngle(film, p.id, fr);
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const q of basePts) {
+        const l = artToLocal(q, a.pivot);
+        const r = rotate([l[0] * p.scale, l[1] * p.scale], ang);
+        const wx = piv[0] + r[0], wy = piv[1] + r[1];
+        if (wx < minX) minX = wx;
+        if (wx > maxX) maxX = wx;
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+      }
+      for (const o of relevant) {
+        if (maxX > o.x0 && minX < o.x1 && maxY > o.y0 && minY < o.y1) {
+          fail(
+            'CARRY_OBSTRUCTED',
+            `film.props(${p.id}) frame ${fr}`,
+            `${film.data.characters[owner.ci]!.id} carries "${p.id}" [${minX.toFixed(1)}..${maxX.toFixed(1)}, ${minY.toFixed(1)}..${maxY.toFixed(1)}] into obstacle "${o.id}" [${o.x0}..${o.x1}, ${o.y0}..${o.y1}]`,
+          );
+        }
+      }
+    }
+  }
+}

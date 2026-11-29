@@ -493,5 +493,17 @@
         { "bone": "forearm.r", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 }
       ]
     }
+  },
+  "carry": {
+    "maxOneHandKg": 6.0,
+    "maxTwoHandKg": 15.0,
+    "loadSquatRatio": 0.065,
+    "loadBlendSec": 0.35,
+    "speedPenaltyRatio": 0.3,
+    "counterbalanceBones": [
+      { "bone": "pelvis", "maxLoadDeg": 3.5 },
+      { "bone": "torso", "maxLoadDeg": 8.0 },
+      { "bone": "head", "maxLoadDeg": -7.0 }
+    ]
   }
 }

@@ -17,6 +17,7 @@ import { activeItems, characterPose, keyValue } from './timeline.ts';
 import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
 import { groundOf, walkState, type WalkState } from './walk.ts';
+import { characterLoadAt } from './load.ts';
 import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX } from './footprint.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { join } from 'node:path';
@@ -125,6 +126,14 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   } else if (walk.step && gait.armSwingDeg > 0) {
     const a = gait.armSwingDeg * Math.sin(Math.PI * walk.stepPhase);
     for (const b of gait.swingBones) angles.set(b, angles.get(b)! + a);
+  }
+
+  // Đối trọng tư thế & tải trọng khi bê vật có khối lượng (Đợt 4 — hàm thuần, chỉ chạy khi rig có carry & film có massKg).
+  const load = characterLoadAt(film, ci, frame, legs[0]!.L);
+  if (load.loadRatio > 0) {
+    for (const [b, deg] of load.boneOffsets) {
+      angles.set(b, angles.get(b)! + deg);
+    }
   }
 
   // Pha bay đạn đạo / rơi mép (Đợt 3): hông tuân chính xác parabol trọng trường, hai chân co/vươn mượt trên không.
@@ -340,6 +349,7 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
       }
     });
   }
+  if (load.squatArt > 0) h -= load.squatArt;
   const hFinal = h + clip.root[1];
 
   let cur: PoseInput = pose;

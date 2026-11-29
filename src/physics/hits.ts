@@ -34,6 +34,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { characterState } from '../motion/character.ts';
 import { propTimeline } from '../motion/props.ts';
+import { propOutlineArt } from '../motion/load.ts';
 import { forwardKinematics } from '../rig/pose.ts';
 import { dropBake, SUBSTEPS, type DropPose } from './drop.ts';
 import { convexHull } from '../core/hull.ts';
@@ -69,7 +70,12 @@ export function propPolygon(film: Film, dropId: string, pivot: V2, angle: number
   const d = film.data.physics.find((x) => x.id === dropId)!;
   const prop = film.data.props.find((p) => p.id === d.prop)!;
   const a = film.assets.get(prop.asset)!;
-  const pts: V2[] = d.body.collider?.type === 'hull' ? convexHull(d.body.collider.points) : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
+  const pts: V2[] =
+    d.body.collider?.type === 'hull'
+      ? convexHull(d.body.collider.points)
+      : d.body.collider?.type === 'outline' || (d.body.collider === undefined && prop.outlineCollider)
+        ? propOutlineArt(film, d.prop)
+        : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
   return pts.map((p) => {
     const l = artToLocal(p, a.pivot);
     const r = rotate([l[0] * prop.scale, l[1] * prop.scale], angle);

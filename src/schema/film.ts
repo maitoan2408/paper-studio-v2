@@ -12,6 +12,7 @@ import { characterState, contactWorld } from '../motion/character.ts';
 import { rigLegLength, walkSegments } from '../motion/walk.ts';
 import { usesActive } from '../motion/timeline.ts';
 import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps, propTimeline } from '../motion/props.ts';
+import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
 import { validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
 import { checkFallingProps } from '../physics/hits.ts';
@@ -78,6 +79,10 @@ const Prop = z
   .object({
     id: Id, asset: Id, x: Finite, y: Finite, scale: z.number().finite().positive(), rotation: Finite, depth: Depth,
     on: Id.optional(), shadow: Shadow.optional(),
+    /** Khối lượng đạo cụ (kg, tùy chọn): điều khiển đối trọng tư thế, giới hạn mang 1/2 tay (Đợt 4) và đẩy/kéo (Đợt 5). */
+    massKg: z.number().finite().positive().max(1000).optional(),
+    /** Dùng đường bao nét vẽ SVG thật thay khung hộp art (khử khoảng hở lề SVG khi đặt & rơi). */
+    outlineCollider: z.boolean().optional(),
   })
   .strict();
 /**
@@ -86,12 +91,13 @@ const Prop = z
  * không thứ nguyên (Rapier). Va chạm đợt 1: chỉ mặt đỡ `onto` (khối tĩnh trên [x0, x1], mặt trên tại y của mặt đỡ).
  */
 /**
- * Hình va chạm của đạo cụ khi rơi (M3). Mặc định (bỏ trống) = `box`: khung art × scale — giống mọi phim trước đó.
- * `hull`: bao lồi của các điểm trong TỌA ĐỘ ART (px, gốc trên-trái, y xuống — như anchors), × scale của đạo cụ; dùng khi
- * khung art lệch xa hình thật (vd. đèn lồng: đáy hẹp, dây treo phía trên). Rapier tính khối tâm/mô-men từ chính hình này.
+ * Hình va chạm của đạo cụ khi rơi (M3). Mặc định (bỏ trống) = `box`: khung art × scale (hoặc `outline` nếu prop.outlineCollider).
+ * `hull`: bao lồi của các điểm trong TỌA ĐỘ ART (px, gốc trên-trái, y xuống — như anchors), × scale của đạo cụ.
+ * `outline`: tự động lấy bao lồi từ nét vẽ SVG thật của asset (src/core/outline.ts).
  */
 const Collider = z.union([
   z.object({ type: z.literal('box') }).strict(),
+  z.object({ type: z.literal('outline') }).strict(),
   z.object({ type: z.literal('hull'), points: z.array(z.tuple([Finite, Finite])).min(3).max(64) }).strict(),
 ]);
 export type ColliderSpec = z.output<typeof Collider>;
@@ -534,6 +540,7 @@ export function validateFilm(
 /** Các kiểm tra cần film đã dựng (chuyển động, đạo cụ, vật lý) — tách ra để validateFilm thu hồi world khi có lỗi. */
 function checkFilm(film: Film, f: Film['data'], N: number): Film {
   propTimeline(film); // phát lại grip/release: HAND_BUSY, PROP_FLOATING, ACTION_EVENT_ORDER… báo sớm
+  checkCarryLoads(film); // kiểm tải trọng 1/2 tay theo rig.carry & prop.massKg (LOAD_OVERWEIGHT)
   // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`) và nhảy (`jumps`).
   f.characters.forEach((c, ci) => {
     const hasDyn = f.walks.some((w) => w.character === c.id && w.speed !== undefined);
@@ -574,6 +581,11 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
   for (let fr = 0; fr < N; fr++) checkHeldAboveSurface(film, fr, (ci, contact) => contactWorld(film, ci, fr, contact));
   checkLiftClearance(film, (ci, contact, f) => contactWorld(film, ci, f, contact));
   checkProps(film, (ci, contact, fr) => contactWorld(film, ci, fr, contact));
+  checkCarryObstacles(
+    film,
+    (ci, contact, fr) => contactWorld(film, ci, fr, contact),
+    (ci, fr) => characterState(film, ci, fr).walk.surfaceId ?? film.data.characters[ci]!.on,
+  );
   // Thả tự do: bake ngay khi dựng film (fail closed: PHYSICS_NOT_AT_REST, PHYSICS_NO_LANDING, PHYSICS_RELEASE_TOO_EARLY…).
   for (const d of f.physics) dropBake(film, d.id);
   // Vật đang rơi trúng nhân vật (M3 việc 5) — theo collider + quỹ đạo bake và vùng cơ thể theo pose rig.

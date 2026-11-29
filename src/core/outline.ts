@@ -29,7 +29,20 @@ export function svgOutlinePaths(file: string): V2[][] {
       else if (cmd === 'L') { cur = [Number(toks[i]), Number(toks[i + 1])]; i += 2; }
       else if (cmd === 'H') { cur = [Number(toks[i]), cur[1]]; i += 1; }
       else if (cmd === 'V') { cur = [cur[0], Number(toks[i])]; i += 1; }
-      else return fail('OUTLINE_SVG', file, `path command "${cmd}" is not supported by the outline reader (use absolute M/L/H/V/Z)`);
+      else if (cmd === 'Q') {
+        const cx = Number(toks[i]), cy = Number(toks[i + 1]), ex = Number(toks[i + 2]), ey = Number(toks[i + 3]);
+        i += 4;
+        if (![cx, cy, ex, ey].every(Number.isFinite)) fail('OUTLINE_SVG', file, 'malformed Q coordinates');
+        if (!ring) fail('OUTLINE_SVG', file, 'drawing command before M');
+        const sx = cur[0], sy = cur[1];
+        for (let k = 1; k <= 4; k++) {
+          const u = k / 4, m1 = 1 - u;
+          cur = [m1 * m1 * sx + 2 * m1 * u * cx + u * u * ex, m1 * m1 * sy + 2 * m1 * u * cy + u * u * ey];
+          ring.push(cur);
+        }
+        continue;
+      }
+      else return fail('OUTLINE_SVG', file, `path command "${cmd}" is not supported by the outline reader (use absolute M/L/H/V/Q/Z)`);
       if (!Number.isFinite(cur[0]) || !Number.isFinite(cur[1])) fail('OUTLINE_SVG', file, 'malformed path coordinates');
       if (!ring) fail('OUTLINE_SVG', file, 'drawing command before M');
       if (ring.at(-1) !== cur) ring.push(cur);
