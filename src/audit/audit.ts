@@ -48,13 +48,13 @@ type Manifest = z.output<typeof ManifestSchema>;
 
 /** Kiểm bake vật lý (xem đầu file). Trả SHA bake đã xác minh, null nếu film không có physics. */
 export function verifyPhysicsBake(manifestPath: string, m: Manifest, film: Film): string | null {
-  const hasPhysics = film.data.physics.length > 0;
+  const hasPhysics = film.data.physics.length > 0 || (film.data.interactions?.length ?? 0) > 0;
   const ref = m.schemaVersion === 2 ? m.physics : null;
   if (!hasPhysics) {
     if (ref) fail('AUDIT_MANIFEST', `${manifestPath}.physics`, 'film has no physics but the manifest references a bake');
     return null;
   }
-  if (!ref) fail('AUDIT_BAKE_MISSING', `${manifestPath}.physics`, `film "${film.data.id}" has ${film.data.physics.length} drop(s); a schemaVersion 2 manifest with physics.bake is required (manifest v${m.schemaVersion}${m.schemaVersion === 2 ? ' has physics: null' : ''})`);
+  if (!ref) fail('AUDIT_BAKE_MISSING', `${manifestPath}.physics`, `film "${film.data.id}" has ${film.data.physics.length} drop(s) and ${film.data.interactions?.length ?? 0} interaction(s); a schemaVersion 2 manifest with physics.bake is required (manifest v${m.schemaVersion}${m.schemaVersion === 2 ? ' has physics: null' : ''})`);
   const file = join(dirname(manifestPath), ref.bake.file);
   let text: string;
   try {
