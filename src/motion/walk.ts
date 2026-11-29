@@ -43,7 +43,11 @@ export interface WalkState {
   /** Hệ số hướng nhìn ∈ [−1, 1]: dấu = hướng, |fx| < 1 = đang lật. */
   fx: number;
   /** Độ dời đã đi của mỗi chân (px thế giới DỌC CHIỀU DÀI MẶT ĐỠ, theo hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
-  step?: { lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment };
+  step?: {
+    lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment;
+    /** Chân đang bước: chỉ số, tiến độ inOutSine ∈ [0, 1] và độ dời (dọc mặt, đã nhân hướng) lúc nhấc / lúc đặt. */
+    swing: { leg: 0 | 1; e: number; from: number; to: number };
+  };
   /** Tiến độ bước liên tục (số bước đã đi, có phần lẻ) — cho đung đưa tay. */
   stepPhase: number;
 }
@@ -151,12 +155,14 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     const moving = i % 2 === 0 ? 0 : 1;
     const shift: [number, number] = [done[0]! * stride, done[1]! * stride];
     const lift: [number, number] = [0, 0];
-    shift[moving] += ease('inOutSine', u) * stride;
+    const e = ease('inOutSine', u);
+    const swing = { leg: moving as 0 | 1, e, from: done[moving]! * stride * s.dir, to: (done[moving]! + 1) * stride * s.dir };
+    shift[moving] += e * stride;
     lift[moving] = liftRatio * legLength * Math.sin(Math.PI * u) ** 2; // sin²: nhấc/hạ êm (đạo hàm 0 ở hai đầu)
     shift[0] *= s.dir;
     shift[1] *= s.dir;
     const rx = T.xAt(u0 + s.dir * D * ease('inOutSine', tau / s.steps));
-    return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s }, stepPhase: tau };
+    return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s, swing }, stepPhase: tau };
   }
   return { rootX, fx, stepPhase: 0 };
 }

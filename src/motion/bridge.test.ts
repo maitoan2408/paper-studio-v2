@@ -118,7 +118,7 @@ test('rejected: walking off the end of the bridge (WALK_OFF_SURFACE at the edge,
 
 test('rejected: a section too steep for the grip (WALK_TOO_STEEP: slope vs atan(friction))', () => {
   const load = variant('m3-bridge-low', (d) => { d.id = 'bridge-steep'; for (const s of d.stage.surfaces) if (s.arch) s.friction = 0.2; });
-  assert.throws(load, code('WALK_TOO_STEEP', /frame \d+ — ground under the foot at x=-?\d+\.\d slopes -?1[1-2]\.\d° > 11\.3° \(atan of friction 0\.2 on "bridge-(front|back)"\)/));
+  assert.throws(load, code('WALK_TOO_STEEP', /frame \d+ — the loaded sole at x=-?\d+\.\d stands on a -?1[1-2]\.\d° segment > 11\.3° \(atan of friction 0\.2 on "bridge-(front|back)"\)/));
 });
 
 test('rejected at schema: a curved surface without friction, an arch outside the surface, a prop resting on the arch', () => {

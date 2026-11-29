@@ -26,8 +26,11 @@ const GOLDEN: Record<string, string> = {
   // Hậu kiểm @a401f62: đặt lại chậu đang nằm −90° lên bàn — đáy khung đã xoay chạm mặt bàn (phim mới).
   'm3-pickup-place': '35d7d65a0e3fcad6e1926f005472bc4bd8f1072f7faec41d5fba899db0746e02',
   // M3 mở rộng đợt 1: Tam và Lan đi qua cầu cong cứng (rise 30 / 55, hai chiều) — phim mới, không đổi golden cũ.
-  'm3-bridge-low': '5f34cf40f0d6a1b59564fcffe75fb35cd25c8d98daeab0606a8cbf7bbb940044',
-  'm3-bridge-high': 'eb47ba952b7e38ceb834fcd8c1965875d77e0bd56678f08fc647affbbe2d0a24',
+  // Sửa sau hậu kiểm cbc4032 (đổi CÓ CHỦ Ý): bàn chân theo footprint nét giày, chỗ trụ cộng theo cung cả khi đứng, dốc
+  // chịu tải = đoạn thật dưới sole. high: cùng dữ liệu, chỉ chân/hông đổi (giày đứng trên đoạn phẳng 9–10° → 0°, f225
+  // −21,4° → −15,1°); low: thêm walk 290 → 320 frame (phim 360) vì pose mới làm bản cũ vượt 12°/frame.
+  'm3-bridge-low': '51ea8a4a87c79974f6e6d486f80a285fe4885a03effbfa9bb686c695b9134229',
+  'm3-bridge-high': '3dd2a1d5e00fb343e019daa7972308e22eedae410f3219350bc723825ddddbc4',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

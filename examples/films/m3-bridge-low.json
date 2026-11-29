@@ -5,7 +5,7 @@
     "width": 1920,
     "height": 1080,
     "fps": 24,
-    "durationFrames": 330
+    "durationFrames": 360
   },
   "packs": [
     {
@@ -178,7 +178,7 @@
         "ease": "inOutSine"
       },
       {
-        "frame": 329,
+        "frame": 359,
         "x": 0,
         "y": 250,
         "zoom": 1.12
@@ -190,7 +190,7 @@
       "character": "tam",
       "clip": "idle-breath",
       "start": 0,
-      "durationFrames": 330,
+      "durationFrames": 360,
       "bind": {},
       "repeat": 3
     },
@@ -198,7 +198,7 @@
       "character": "lan",
       "clip": "idle-breath",
       "start": 0,
-      "durationFrames": 330,
+      "durationFrames": 360,
       "bind": {},
       "repeat": 3
     }
@@ -207,13 +207,13 @@
     {
       "character": "tam",
       "start": 12,
-      "durationFrames": 290,
+      "durationFrames": 320,
       "toX": 300
     },
     {
       "character": "lan",
       "start": 12,
-      "durationFrames": 290,
+      "durationFrames": 320,
       "toX": -300
     }
   ],

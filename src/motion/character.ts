@@ -17,6 +17,9 @@ import { activeItems, characterPose, keyValue } from './timeline.ts';
 import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
 import { groundOf, walkState, type WalkState } from './walk.ts';
+import { footAngleOn } from './footprint.ts';
+import { svgOutlinePoints } from '../core/outline.ts';
+import { join } from 'node:path';
 
 export interface CharacterState {
   angles: Map<string, number>;
@@ -103,15 +106,24 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   // Vị trí sole mục tiêu (local x), độ nhấc (local y trên mặt đỡ) và mặt đỡ dưới bàn chân (src/core/terrain.ts):
   // ground = độ cao mặt tại x thế giới của sole so với surface.y (px art), angle = góc bàn chân theo độ dốc tại đó.
   // Mặt phẳng: ground = 0, angle = endWorldAngle của rig — đúng phép tính cũ.
+  // Tư thế FK của clip (trước IK chân): art bàn chân hiện dùng (variant) cho footprint.
+  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' });
   const target = legs.map((leg, k) => {
     let worldX: number, x: number, lift: number;
+    // Chỗ bàn chân = gốc + độ lệch nghỉ của sole, CỘNG THEO CHIỀU DÀI CUNG của mặt đỡ — cùng một quy tắc khi đứng và khi
+    // bước, nên bước cuối chuyển sang pose đứng (và pose đứng sang bước đầu) không dời chỗ trụ. Mặt phẳng: cung = x (như cũ).
     if (!walk.step) {
-      x = leg.restSole[0];
       lift = 0;
-      worldX = walk.rootX + walk.fx * c.scale * x;
+      if (T.flat) {
+        x = leg.restSole[0];
+        worldX = walk.rootX + walk.fx * c.scale * x;
+      } else {
+        worldX = T.xAt(T.arc(walk.rootX) + walk.fx * c.scale * leg.restSole[0]);
+        x = (worldX - walk.rootX) / (walk.fx * c.scale);
+      }
     } else {
-      const restWorldX = walk.step.seg.fromX + walk.step.seg.dir * c.scale * leg.restSole[0];
-      worldX = T.xAt(T.arc(restWorldX) + walk.step.shift[k]!); // dời dọc chiều dài mặt đỡ
+      const seg = walk.step.seg;
+      worldX = T.xAt(T.arc(seg.fromX) + seg.dir * c.scale * leg.restSole[0] + walk.step.shift[k]!);
       x = (worldX - walk.rootX) / (sign * c.scale);
       lift = walk.step.lift[k]!;
     }
@@ -127,13 +139,37 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
         : beyond ? ` (a gap of ${Math.abs((right ? beyond.x0 : beyond.x1) - edge).toFixed(1)} px to "${beyond.id}"; the character walks on "${surface.id}" only)` : '';
       fail('WALK_OFF_SURFACE', where, `foot at x=${worldX.toFixed(1)} is beyond the edge of "${surface.id}" [${T.x0}, ${T.x1}]${note}`);
     }
-    const slope = T.slopeDeg(worldX);
-    if (surface.friction !== undefined && Math.abs(slope) > (Math.atan(surface.friction) * 180) / Math.PI) {
-      fail('WALK_TOO_STEEP', where, `ground under the foot at x=${worldX.toFixed(1)} slopes ${slope.toFixed(1)}° > ${((Math.atan(surface.friction) * 180) / Math.PI).toFixed(1)}° (atan of friction ${surface.friction} on "${surface.id}")`);
+    // Dốc chịu tải THẬT: độ dốc của đoạn mặt đỡ ngay dưới anchor sole của chân đang trụ (không làm mượt, không phải góc
+    // tạo dáng của bàn chân). Chân đang nhấc không chịu tải.
+    const maxDeg = surface.friction === undefined ? Infinity : (Math.atan(surface.friction) * 180) / Math.PI;
+    if (lift <= 1e-9 && Math.abs(T.segmentDeg(worldX)) > maxDeg) {
+      fail('WALK_TOO_STEEP', where, `the loaded sole at x=${worldX.toFixed(1)} stands on a ${T.segmentDeg(worldX).toFixed(1)}° segment > ${maxDeg.toFixed(1)}° (atan of friction ${surface.friction} on "${surface.id}")`);
     }
     const ground = (T.height(worldX) - surface.y) / c.scale;
-    // góc thế giới → local nhân vật: lật gương đổi dấu góc
-    const angle = leg.flatAngle === undefined ? undefined : leg.flatAngle + sign * slope;
+    // Góc bàn chân: mặt phẳng — endWorldAngle của rig (như cũ). Mặt cong — theo FOOTPRINT nét giày (src/motion/footprint.ts),
+    // anchor sole nằm đúng trên mặt. Góc thế giới φ → local nhân vật: lật gương đổi dấu.
+    let angle = leg.flatAngle === undefined ? undefined : leg.flatAngle + sign * 0;
+    if (angle !== undefined && !T.flat) {
+      const bone = rig.data.ik![leg.chain]!.end;
+      const asset = clipParts!.find((p) => p.bone === bone)!.asset;
+      const sole = artToLocal(asset.anchors[rig.data.contacts[leg.contact]!.anchor]!, asset.pivot);
+      const sq = clip.squash.get(bone) ?? 1;
+      const outline = svgOutlinePoints(join(pack.dir, asset.file)).map((q): V2 => {
+        const l = artToLocal(q, asset.pivot);
+        return [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
+      });
+      const key = `${asset.sha256}|${c.scale}|${sign}|${sq}`, paper = Math.abs(walk.fx), base = sign * leg.flatAngle!;
+      const sw = walk.step?.swing;
+      let phi: number;
+      if (sw && sw.leg === k) {
+        // chân đang bước: góc đi êm từ góc lúc nhấc tới góc lúc đặt (cả hai theo footprint tại chỗ trụ), không bám từng
+        // gờ dưới chân giữa không trung
+        const seg = walk.step!.seg, at = (sh: number) => T.xAt(T.arc(seg.fromX) + seg.dir * c.scale * leg.restSole[0] + sh);
+        const a0 = footAngleOn(T, outline, key, paper, at(sw.from), base).phi, a1 = footAngleOn(T, outline, key, paper, at(sw.to), base).phi;
+        phi = a0 + (a1 - a0) * sw.e;
+      } else phi = footAngleOn(T, outline, key, paper, worldX, base).phi;
+      angle = sign * phi;
+    }
     const a2s = angle === undefined ? leg.ankleToSole : rotate(leg.soleInFoot, angle);
     return { x, lift, ground, angle, a2s };
   });
