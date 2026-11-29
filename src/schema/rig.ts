@@ -77,6 +77,36 @@ const DynamicsSchema = z
   })
   .strict();
 
+const JumpPoseBoneSchema = z
+  .object({
+    bone: BoneId,
+    crouchDeg: z.number().finite().min(-90).max(90),
+    takeoffDeg: z.number().finite().min(-90).max(90),
+    apexDeg: z.number().finite().min(-90).max(90),
+    landDeg: z.number().finite().min(-90).max(90),
+  })
+  .strict();
+
+const JumpSpecSchema = z
+  .object({
+    /** Vận tốc đứng giậm tối đa theo đơn vị √(g·L_world) — tự scale theo tỷ lệ nhân vật. */
+    maxLaunchVyRatio: z.number().finite().positive().max(3),
+    /** Vận tốc ngang nhảy tối đa theo đơn vị √(g·L_world). */
+    maxLaunchVxRatio: z.number().finite().positive().max(2.5),
+    /** Độ hạ hông lúc khuỵu lấy đà (tỷ lệ theo L). */
+    crouchRatio: z.number().finite().min(0.02).max(0.45),
+    /** Độ hạ hông hấp thụ lực tối đa khi tiếp đất (tỷ lệ theo L). */
+    landCompressionRatio: z.number().finite().min(0.02).max(0.45),
+    /** Thời lượng pha lấy đà và pha hấp thụ tiếp đất (giây). */
+    crouchSec: z.number().finite().min(0.08).max(1.0),
+    recoverSec: z.number().finite().min(0.08).max(1.5),
+    /** Độ co gối/nhấc chân giữa đỉnh bay (tỷ lệ theo L). */
+    tuckRatio: z.number().finite().min(0).max(0.45),
+    /** Tư thế thân/tay theo 4 giai đoạn nhảy — hoàn toàn từ dữ liệu xương. */
+    poseBones: z.array(JumpPoseBoneSchema),
+  })
+  .strict();
+
 /** Tham số dáng đi, tính theo tỷ lệ chiều dài chân (lấy từ art) — không có số đo tuyệt đối. */
 const GaitSchema = z
   .object({
@@ -91,6 +121,8 @@ const GaitSchema = z
     armSwingDeg: z.number().finite().min(0).max(45),
     /** Động lực học Đi → Chạy → Hãm (M3 mở rộng đợt 2, tùy chọn). */
     dynamics: DynamicsSchema.optional(),
+    /** Động lực học Nhảy đạn đạo & đáp (M3 mở rộng đợt 3, tùy chọn). */
+    jump: JumpSpecSchema.optional(),
     /** Trường mở rộng v5.1 (tùy chọn): bám đường cong sàn & retarget tỷ lệ chân. */
     lockToTravel: z.boolean().optional(),
     strideScaleByLegLength: z.boolean().optional(),
@@ -207,6 +239,11 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
     }
     for (const lb of dyn.leanBones) if (!bones.has(lb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.leanBones', `bone "${lb.bone}" does not exist`);
     for (const ls of dyn.limbSwing) if (!bones.has(ls.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.limbSwing', `bone "${ls.bone}" does not exist`);
+  }
+  if (data.gait?.jump) {
+    for (const pb of data.gait.jump.poseBones) {
+      if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.jump.poseBones', `bone "${pb.bone}" does not exist`);
+    }
   }
   if (data.gait?.groundCurve) {
     for (let i = 1; i < data.gait.groundCurve.length; i++) {

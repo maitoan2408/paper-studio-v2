@@ -38,14 +38,42 @@ const Layer = z
  * bám cho bước chân: dốc tối đa đi được = atan(friction)). `look` (tùy chọn) vẽ mặt từ cùng đường gấp khúc: dải dày
  * `thickness` px thế giới, màu `fill`, ở `depth`.
  */
+const HexColor = z.string().regex(/^#[0-9a-f]{6}$/);
+
 const Surface = z
   .object({
     id: Id, y: Finite, x0: Finite, x1: Finite,
     arch: z.object({ from: Finite, to: Finite, rise: Finite }).strict().optional(),
     friction: z.number().finite().positive().max(10).optional(),
-    look: z.object({ fill: z.string().regex(/^#[0-9a-f]{6}$/), thickness: z.number().finite().positive().max(1000), depth: Depth }).strict().optional(),
+    /** Mặt phẳng tương tác vật lý (mặc định 'main'): hai đối tượng khác mặt phẳng không va chạm nhau. */
+    plane: Id.optional(),
+    look: z.object({ fill: HexColor, thickness: z.number().finite().positive().max(1000), depth: Depth }).strict().optional(),
   })
   .strict();
+
+/** Vật cản tĩnh (trần, tường, bục chắn) dùng chung cho quét nhảy (Đợt 3) và va chạm Rapier (Đợt 4–5). */
+const Obstacle = z
+  .object({
+    id: Id,
+    x0: Finite,
+    x1: Finite,
+    y0: Finite,
+    y1: Finite,
+    plane: Id.optional(),
+    look: z.object({ fill: HexColor, depth: Depth }).strict().optional(),
+  })
+  .strict();
+export type ObstacleSpec = z.output<typeof Obstacle>;
+
+/** Bóng tiếp xúc động dưới chân nhân vật / đạo cụ trên mặt đỡ, co và mờ theo độ cao bay. */
+const ContactShadows = z
+  .object({
+    fill: HexColor.optional(),
+    opacity: z.number().finite().min(0.02).max(0.9).optional(),
+    radiusScale: z.number().finite().positive().max(3).optional(),
+  })
+  .strict();
+
 const Prop = z
   .object({
     id: Id, asset: Id, x: Finite, y: Finite, scale: z.number().finite().positive(), rotation: Finite, depth: Depth,
@@ -157,6 +185,22 @@ const Walk = z
   })
   .strict();
 
+/** Nhảy đạn đạo qua khe / bậc (M3 mở rộng đợt 3) — cùng chuỗi locomotion với walks & turns. */
+const Jump = z
+  .object({
+    character: Id,
+    start: Frame,
+    toSurface: Id,
+    toX: Finite,
+    /** Khoảng cao đỉnh bay trên max(y0, y1) (px thế giới, tùy chọn). */
+    apexClearance: z.number().finite().positive().max(2000).optional(),
+    /** strict (mặc định): đích bắt buộc phải đáp vững; allowEdgeFall: cho phép chạm mép mất trụ và rơi xuống fallOnto. */
+    mode: z.enum(['strict', 'allowEdgeFall']).optional(),
+    fallOnto: Id.optional(),
+  })
+  .strict();
+export type JumpSpec = z.output<typeof Jump>;
+
 const FilmSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -164,13 +208,21 @@ const FilmSchema = z
     output: z.object({ width: z.literal(1920), height: z.literal(1080), fps: z.literal(24), durationFrames: z.number().int().min(1).max(MAX_FRAMES) }).strict(),
     packs: z.array(z.object({ id: Id, version: Semver, manifestSha256: Sha256 }).strict()).min(1),
     world: WorldSpec.optional(),
-    stage: z.object({ layers: z.array(Layer), surfaces: z.array(Surface) }).strict(),
+    stage: z
+      .object({
+        layers: z.array(Layer),
+        surfaces: z.array(Surface),
+        obstacles: z.array(Obstacle).optional(),
+        contactShadows: ContactShadows.optional(),
+      })
+      .strict(),
     props: z.array(Prop),
     characters: z.array(Character),
     camera: z.object({ keys: z.array(CameraKey).min(1) }).strict(),
     timeline: z.array(TimelineItem),
     walks: z.array(Walk),
     turns: z.array(Turn).optional(),
+    jumps: z.array(Jump).optional(),
     points: z.record(Id, PointSpec).optional(),
     physics: z.array(Drop),
   })
@@ -240,7 +292,11 @@ export function validateFilm(
   const N = f.output.durationFrames;
 
   const dup = firstDuplicate([
-    ...f.stage.layers.map((x) => x.id), ...f.stage.surfaces.map((x) => x.id), ...f.props.map((x) => x.id), ...f.characters.map((x) => x.id),
+    ...f.stage.layers.map((x) => x.id),
+    ...f.stage.surfaces.map((x) => x.id),
+    ...(f.stage.obstacles ?? []).map((x) => x.id),
+    ...f.props.map((x) => x.id),
+    ...f.characters.map((x) => x.id),
   ]);
   if (dup) fail('FILM_DUP_ID', 'film', `id "${dup}" is used more than once`);
   const dupPack = firstDuplicate(f.packs.map((p) => p.id));
@@ -276,6 +332,10 @@ export function validateFilm(
       if (a.rise === 0) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].arch.rise`, 'rise 0 is a flat surface; omit arch');
       if (s.friction === undefined) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].friction`, 'a curved surface needs friction (walkable slope limit = atan(friction))');
     }
+  });
+  (f.stage.obstacles ?? []).forEach((o, i) => {
+    if (!(o.x0 < o.x1)) fail('FILM_SCHEMA', `film.stage.obstacles[${i}]`, `x0 ${o.x0} must be < x1 ${o.x1}`);
+    if (!(o.y0 < o.y1)) fail('FILM_SCHEMA', `film.stage.obstacles[${i}]`, `y0 ${o.y0} must be < y1 ${o.y1}`);
   });
   f.props.forEach((p, i) => {
     if (p.on === undefined) return;
@@ -332,6 +392,7 @@ export function validateFilm(
 
   // Đi bộ / chạy: nhân vật có thật, trong thời lượng, không chồng nhau, điểm đến nằm trên mặt đỡ của nhân vật.
   const walkBy = new Map<string, { start: number; end: number; i: number }[]>();
+  const hasJumps = (f.jumps?.length ?? 0) > 0;
   f.walks.forEach((w, i) => {
     const where = `film.walks[${i}]`;
     const c = chars.get(w.character);
@@ -342,12 +403,33 @@ export function validateFilm(
     if (w.durationFrames !== undefined && w.start + w.durationFrames > N) {
       fail('FILM_FRAME_RANGE', where, `ends at ${w.start + w.durationFrames} > durationFrames ${N}`);
     }
-    const s = surfaces.get(c.on)!;
-    if (w.toX < s.x0 || w.toX > s.x1) fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w.toX} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    if (!hasJumps) {
+      const s = surfaces.get(c.on)!;
+      if (w.toX < s.x0 || w.toX > s.x1) fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w.toX} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    }
     if (w.durationFrames !== undefined) {
       walkBy.set(w.character, [...(walkBy.get(w.character) ?? []), { start: w.start, end: w.start + w.durationFrames, i }]);
     }
   });
+
+  // Nhảy đạn đạo (M3 mở rộng đợt 3): tham chiếu hợp lệ; kiểm khả năng/vật cản/chồng lấn trong checkFilm qua walkSegments.
+  (f.jumps ?? []).forEach((j, k) => {
+    const where = `film.jumps[${k}]`;
+    if (!chars.has(j.character)) fail('FILM_UNKNOWN_REF', `${where}.character`, `character "${j.character}" does not exist`);
+    const s = surfaces.get(j.toSurface);
+    if (!s) fail('FILM_UNKNOWN_REF', `${where}.toSurface`, `surface "${j.toSurface}" does not exist`);
+    if (j.fallOnto !== undefined && !surfaces.has(j.fallOnto)) {
+      fail('FILM_UNKNOWN_REF', `${where}.fallOnto`, `surface "${j.fallOnto}" does not exist`);
+    }
+    if (j.mode === 'allowEdgeFall' && !j.fallOnto) {
+      fail('FILM_SCHEMA', `${where}.fallOnto`, 'mode "allowEdgeFall" requires fallOnto surface');
+    }
+    if ((j.mode ?? 'strict') === 'strict' && (j.toX < s.x0 || j.toX > s.x1)) {
+      fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${j.toX} outside target surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    }
+    if (j.start >= N) fail('FILM_FRAME_RANGE', where, `start ${j.start} >= durationFrames ${N}`);
+  });
+
   // Quay tại chỗ: cùng chuỗi locomotion với đi bộ — không chồng nhau trên cùng nhân vật.
   (f.turns ?? []).forEach((t, k) => {
     const where = `film.turns[${k}]`;
@@ -452,16 +534,18 @@ export function validateFilm(
 /** Các kiểm tra cần film đã dựng (chuyển động, đạo cụ, vật lý) — tách ra để validateFilm thu hồi world khi có lỗi. */
 function checkFilm(film: Film, f: Film['data'], N: number): Film {
   propTimeline(film); // phát lại grip/release: HAND_BUSY, PROP_FLOATING, ACTION_EVENT_ORDER… báo sớm
-  // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`, thời lượng suy từ vật lý).
+  // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`) và nhảy (`jumps`).
   f.characters.forEach((c, ci) => {
-    if (!f.walks.some((w) => w.character === c.id && w.speed !== undefined)) return;
+    const hasDyn = f.walks.some((w) => w.character === c.id && w.speed !== undefined);
+    const hasJump = (f.jumps ?? []).some((j) => j.character === c.id);
+    if (!hasDyn && !hasJump) return;
     const segs = walkSegments(film, ci, rigLegLength(film, ci));
     segs.forEach((seg) => {
-      if (seg.end > N) fail('FILM_FRAME_RANGE', `film.walks(${c.id}@${seg.start})`, `ends at ${seg.end} > durationFrames ${N}`);
+      if (seg.end > N) fail('FILM_FRAME_RANGE', `film.locomotion(${c.id}@${seg.start})`, `ends at ${seg.end} > durationFrames ${N}`);
     });
     for (let j = 1; j < segs.length; j++) {
       if (segs[j]!.start < segs[j - 1]!.end) {
-        fail('FILM_TIMELINE_OVERLAP', `film.walks(${c.id}@${segs[j]!.start})`, `overlaps previous locomotion ending at ${segs[j - 1]!.end}`);
+        fail('FILM_TIMELINE_OVERLAP', `film.locomotion(${c.id}@${segs[j]!.start})`, `overlaps previous locomotion ending at ${segs[j - 1]!.end}`);
       }
     }
   });

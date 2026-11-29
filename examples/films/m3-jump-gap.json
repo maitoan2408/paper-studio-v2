@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "id": "m3-jump-gap",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 240
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "xuong-giay",
+      "version": "0.1.0",
+      "manifestSha256": "0ef8e15bef43a97781d4557cae5316b0dce74e816837bfd8f17614a5612c6d16"
+    }
+  ],
+  "world": {
+    "gravity": 9.81,
+    "pxPerMeter": 140
+  },
+  "stage": {
+    "layers": [
+      { "id": "sky", "asset": "sky", "x": 0, "y": -260, "scale": 1.15, "rotation": 0, "depth": 20 },
+      { "id": "sun", "asset": "sun", "x": -380, "y": 540, "scale": 1, "rotation": 0, "depth": 15 },
+      { "id": "hills-far", "asset": "hills-far", "x": -100, "y": -40, "scale": 1.05, "rotation": 0, "depth": 8, "shadow": { "dx": 5, "dy": -6, "blur": 10, "opacity": 0.25 } },
+      { "id": "hills-mid", "asset": "hills-mid", "x": 150, "y": -50, "scale": 1.05, "rotation": 0, "depth": 4, "shadow": { "dx": 6, "dy": -8, "blur": 12, "opacity": 0.3 } },
+      { "id": "hills-near", "asset": "hills-near", "x": -80, "y": -60, "scale": 1.05, "rotation": 0, "depth": 2, "shadow": { "dx": 7, "dy": -9, "blur": 12, "opacity": 0.35 } }
+    ],
+    "contactShadows": {
+      "fill": "#1a1410",
+      "opacity": 0.32,
+      "radiusScale": 1
+    },
+    "surfaces": [
+      {
+        "id": "left-bank",
+        "y": 0,
+        "x0": -900,
+        "x1": -115,
+        "friction": 0.85,
+        "plane": "main",
+        "look": { "fill": "#7d5334", "thickness": 220, "depth": 1 }
+      },
+      {
+        "id": "right-ledge",
+        "y": 55,
+        "x0": 105,
+        "x1": 900,
+        "friction": 0.85,
+        "plane": "main",
+        "look": { "fill": "#6a472f", "thickness": 275, "depth": 1 }
+      },
+      {
+        "id": "pit-floor",
+        "y": -95,
+        "x0": -900,
+        "x1": 900,
+        "friction": 0.85,
+        "plane": "main",
+        "look": { "fill": "#4a3222", "thickness": 140, "depth": 1.4 }
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "arch-beam",
+        "x0": -160,
+        "x1": 160,
+        "y0": 640,
+        "y1": 675,
+        "plane": "main",
+        "look": { "fill": "#5b3b26", "depth": 1 }
+      }
+    ]
+  },
+  "props": [
+    { "id": "plant-1", "asset": "plant", "x": -620, "y": 0, "scale": 1, "rotation": 0, "depth": 1, "on": "left-bank", "shadow": { "dx": 8, "dy": -6, "blur": 10, "opacity": 0.35 } },
+    { "id": "lantern-1", "asset": "lantern", "x": 580, "y": 55, "scale": 1, "rotation": 0, "depth": 1, "on": "right-ledge", "shadow": { "dx": 7, "dy": -5, "blur": 8, "opacity": 0.35 } }
+  ],
+  "characters": [
+    { "id": "tam", "pack": "xuong-giay", "rig": "biped-demo", "character": "tam", "x": -480, "scale": 1.3, "depth": 1, "facing": "right", "on": "left-bank" },
+    { "id": "lan", "pack": "xuong-giay", "rig": "biped-demo", "character": "lan", "x": -340, "scale": 1.08, "depth": 1.25, "facing": "right", "on": "left-bank" }
+  ],
+  "camera": {
+    "keys": [
+      { "frame": 0, "x": -80, "y": 210, "zoom": 0.94, "ease": "inOutSine" },
+      { "frame": 110, "x": 40, "y": 215, "zoom": 0.98, "ease": "inOutSine" },
+      { "frame": 239, "x": 110, "y": 200, "zoom": 1.0 }
+    ]
+  },
+  "timeline": [
+    { "character": "tam", "clip": "idle-breath", "start": 200, "durationFrames": 40, "bind": {}, "blendIn": 8, "layer": 0 },
+    { "character": "lan", "clip": "idle-breath", "start": 168, "durationFrames": 72, "bind": {}, "blendIn": 8, "layer": 0 }
+  ],
+  "walks": [
+    { "character": "tam", "start": 6, "toX": -185, "speed": 124 },
+    { "character": "lan", "start": 14, "toX": -175, "speed": 132 },
+    { "character": "tam", "start": 136, "toX": 350, "speed": 108 }
+  ],
+  "jumps": [
+    { "character": "tam", "start": 84, "toSurface": "right-ledge", "toX": 185 },
+    { "character": "lan", "start": 74, "toSurface": "right-ledge", "toX": 103, "mode": "allowEdgeFall", "fallOnto": "pit-floor" }
+  ],
+  "turns": [
+    { "character": "tam", "start": 212, "face": { "character": "lan" } },
+    { "character": "lan", "start": 160, "face": { "character": "tam" } }
+  ],
+  "physics": []
+}

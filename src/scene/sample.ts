@@ -61,6 +61,8 @@ export interface Shape {
   id: string;
   before: number;
   fill: string;
+  /** Độ mờ [0..1]; vắng mặt = 1 (giữ nguyên hash các phim cũ). */
+  opacity?: number;
   points: V2[];
 }
 
@@ -69,7 +71,7 @@ export interface SceneFrame {
   width: number;
   height: number;
   camera: Camera;
-  /** Chỉ có khi film có mặt đỡ được vẽ (`look`) — phim cũ không có trường này. */
+  /** Chỉ có khi film có mặt đỡ/vật cản được vẽ (`look`) hoặc bóng tiếp xúc (`contactShadows`) — phim cũ không có trường này. */
   shapes?: Shape[];
   /** Thứ tự vẽ: xa → gần. */
   sprites: Sprite[];
@@ -196,11 +198,80 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     shapes.push({ id: sf.id, before: sprites.length, fill: lk.fill, points: ring.map((p): V2 => { const q = project(p[0], p[1], lk.depth); return [q.sx, q.sy]; }) });
     return [];
   };
+  /** Vật cản tĩnh có `look`: hình chữ nhật đúng theo collider [x0..x1, y0..y1] ở look.depth. */
+  const obstacleShape = (oi: number): Sprite[] => {
+    const o = film.data.stage.obstacles![oi]!;
+    const lk = o.look!;
+    const ring: V2[] = [[o.x0, o.y0], [o.x1, o.y0], [o.x1, o.y1], [o.x0, o.y1]];
+    shapes.push({ id: `obstacle:${o.id}`, before: sprites.length, fill: lk.fill, points: ring.map((p): V2 => { const q = project(p[0], p[1], lk.depth); return [q.sx, q.sy]; }) });
+    return [];
+  };
+  /** Bóng tiếp xúc động dưới nhân vật: tìm mặt đỡ cao nhất nằm ngay dưới chân trên cùng mặt phẳng vật lý, co/mờ theo độ cao bay. */
+  const contactShadowFor = (ci: number): void => {
+    const cs = film.data.stage.contactShadows;
+    if (!cs) return;
+    const c = film.data.characters[ci]!;
+    const st = characterState(film, ci, frame);
+    const activeSurf = film.data.stage.surfaces.find((s) => s.id === (st.walk.surfaceId ?? c.on))!;
+    const plane = activeSurf.plane ?? 'main';
+    const rig = film.rigs.get(c.pack);
+    const groundContacts = rig?.data.ground ?? [];
+    const soles = groundContacts.map((g) => contactWorld(film, ci, frame, g, st));
+    const footX = soles.length ? soles.reduce((acc, p) => acc + p[0], 0) / soles.length : st.root[0];
+    const footMinY = soles.length ? Math.min(...soles.map((p) => p[1])) : st.root[1];
+
+    // Tìm mặt đỡ cao nhất trên cùng plane bao hàm footX và có cao độ ≤ footMinY + 12 px.
+    let bestY = -Infinity;
+    let bestSurf: (typeof film.data.stage.surfaces)[number] | null = null;
+    for (const s of film.data.stage.surfaces) {
+      if ((s.plane ?? 'main') !== plane) continue;
+      if (footX < s.x0 || footX > s.x1) continue;
+      const y = terrainOf(s).height(footX);
+      if (y <= footMinY + 12 && y > bestY) {
+        bestY = y;
+        bestSurf = s;
+      }
+    }
+    if (!bestSurf) return; // ngay trên khe rỗng không có mặt đỡ bên dưới
+    const airH = Math.max(0, footMinY - bestY);
+    const baseRx = (soles.length === 2 ? Math.max(26 * c.scale, Math.abs(soles[0]![0] - soles[1]![0]) * 0.65 + 22 * c.scale) : 34 * c.scale) * (cs.radiusScale ?? 1);
+    const atten = 1 / (1 + airH / Math.max(80, 140 * c.scale));
+    const opacity = (cs.opacity ?? 0.28) * atten;
+    if (opacity < 0.015) return;
+    const rx = baseRx * (0.45 + 0.55 * atten);
+    const ry = Math.max(3, 7.5 * c.scale * (0.5 + 0.5 * atten));
+    const NSEG = 16;
+    const pts: V2[] = [];
+    for (let k = 0; k < NSEG; k++) {
+      const th = (2 * Math.PI * k) / NSEG;
+      const q = project(footX + rx * Math.cos(th), bestY + ry * Math.sin(th), c.depth);
+      pts.push([q.sx, q.sy]);
+    }
+    shapes.push({
+      id: `shadow:${c.id}`,
+      before: sprites.length,
+      fill: cs.fill ?? '#1a1410',
+      opacity: Number(opacity.toFixed(4)),
+      points: pts,
+    });
+  };
+
   const entries: { depth: number; kind: number; index: number; make: () => Sprite[] }[] = [
     ...film.data.stage.layers.map((it, index) => ({ depth: it.depth, kind: 0, index, make: () => flat(it, false) })),
     ...film.data.stage.surfaces.flatMap((it, si) => (it.look ? [{ depth: it.look.depth, kind: 0, index: film.data.stage.layers.length + si, make: () => surfaceShape(si) }] : [])),
+    ...(film.data.stage.obstacles ?? []).flatMap((it, oi) =>
+      it.look ? [{ depth: it.look.depth, kind: 0, index: film.data.stage.layers.length + film.data.stage.surfaces.length + oi, make: () => obstacleShape(oi) }] : [],
+    ),
     ...film.data.props.map((it, index) => ({ depth: it.depth, kind: 1, index, make: () => (heldBy(it.id) || segmentAt(film, it.id, frame).releasedBy ? [] : flat(it, true)) })),
-    ...film.data.characters.map((it, index) => ({ depth: it.depth, kind: 2, index, make: () => puppet(index) })),
+    ...film.data.characters.map((it, index) => ({
+      depth: it.depth,
+      kind: 2,
+      index,
+      make: () => {
+        contactShadowFor(index);
+        return puppet(index);
+      },
+    })),
   ];
   // Xa trước; cùng depth: layer → prop → nhân vật; rồi theo thứ tự trong file. Sắp ổn định, tất định.
   entries.sort((a, b) => b.depth - a.depth || a.kind - b.kind || a.index - b.index);

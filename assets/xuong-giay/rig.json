@@ -474,6 +474,24 @@
           "phaseLag": 0.38
         }
       ]
+    },
+    "jump": {
+      "maxLaunchVyRatio": 1.45,
+      "maxLaunchVxRatio": 1.15,
+      "crouchRatio": 0.085,
+      "landCompressionRatio": 0.095,
+      "crouchSec": 0.6,
+      "recoverSec": 0.65,
+      "tuckRatio": 0.085,
+      "poseBones": [
+        { "bone": "pelvis", "crouchDeg": -4, "takeoffDeg": 2, "apexDeg": -3, "landDeg": -5 },
+        { "bone": "torso", "crouchDeg": -10, "takeoffDeg": 5, "apexDeg": -6, "landDeg": -10 },
+        { "bone": "head", "crouchDeg": 10, "takeoffDeg": -4, "apexDeg": 6, "landDeg": 10 },
+        { "bone": "upper-arm.l", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
+        { "bone": "upper-arm.r", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
+        { "bone": "forearm.l", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 },
+        { "bone": "forearm.r", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 }
+      ]
     }
   }
 }

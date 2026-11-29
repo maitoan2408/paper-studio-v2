@@ -79,15 +79,14 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const pack = film.packs.get(c.pack)!;
-  const surface = film.data.stage.surfaces.find((s) => s.id === c.on)!;
-  const T = groundOf(film, ci);
   const clip = characterPose(film, ci, frame);
   const angles = new Map(clip.angles);
 
   if (!rig.data.gait) {
+    const T0 = groundOf(film, ci);
     const sign = c.facing === 'right' ? 1 : -1;
     const walk: WalkState = { rootX: c.x, fx: sign, stepPhase: 0 };
-    const root: V2 = [c.x + sign * clip.root[0] * c.scale, T.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
+    const root: V2 = [c.x + sign * clip.root[0] * c.scale, T0.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
     applyReach(film, ci, frame, angles, clip.variants, root, sign, c.scale, ignorePoints);
     return { angles, variants: clip.variants, squash: clip.squash, root, fx: sign, scale: c.scale, walk };
   }
@@ -95,10 +94,17 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   const gait = rig.data.gait;
   const legs = legsOf(rig, pack, c.character);
   const walk = walkState(film, ci, frame, legs[0]!.L, gait.liftRatio, gait.swingRatio);
+  const activeSurfaceId = walk.surfaceId ?? c.on;
+  const surface = film.data.stage.surfaces.find((s) => s.id === activeSurfaceId)!;
+  const T = groundOf(film, ci, activeSurfaceId);
   const sign = walk.fx >= 0 ? 1 : -1;
 
-  // Động lực học thân & tay (M3 mở rộng đợt 2) hoặc đung đưa tay cơ bản (cộng vào clip).
-  if (walk.dynamic && gait.dynamics) {
+  // Động lực học thân & tay (Đợt 2), nhảy đạn đạo (Đợt 3), hoặc đung đưa tay cơ bản (cộng vào clip).
+  if (walk.jump) {
+    for (const [b, deg] of walk.jump.boneOffsets) {
+      angles.set(b, angles.get(b)! + deg);
+    }
+  } else if (walk.dynamic && gait.dynamics) {
     const dyn = gait.dynamics;
     const dm = walk.dynamic;
     for (const lb of dyn.leanBones) {
@@ -119,6 +125,43 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   } else if (walk.step && gait.armSwingDeg > 0) {
     const a = gait.armSwingDeg * Math.sin(Math.PI * walk.stepPhase);
     for (const b of gait.swingBones) angles.set(b, angles.get(b)! + a);
+  }
+
+  // Pha bay đạn đạo / rơi mép (Đợt 3): hông tuân chính xác parabol trọng trường, hai chân co/vươn mượt trên không.
+  if (walk.jump?.airborne) {
+    const jp = walk.jump;
+    const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
+    const parts = forwardKinematics(rig, pack, c.character, pose);
+    const restH = Math.min(
+      ...legs.map((leg) => {
+        const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
+        const dx = leg.restSole[0] - leg.ankleToSole[0] - hip[0];
+        const R = gait.reachRatio * leg.L;
+        return Math.sqrt(Math.max(1e-6, R * R - dx * dx)) - leg.ankleToSole[1] - hip[1];
+      }),
+    );
+    let cur: PoseInput = pose;
+    legs.forEach((leg, k) => {
+      const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
+      const off = jp.airFootLocal?.[k] ?? [0, 0];
+      let fx = leg.restSole[0] + off[0];
+      let fy = -restH + off[1];
+      const ax = fx - leg.ankleToSole[0] - hip[0];
+      const ay = fy - leg.ankleToSole[1] - hip[1];
+      const dist = Math.hypot(ax, ay);
+      const maxR = gait.reachRatio * leg.L;
+      if (dist > maxR) {
+        const scaleR = maxR / dist;
+        fx = hip[0] + ax * scaleR + leg.ankleToSole[0];
+        fy = hip[1] + ay * scaleR + leg.ankleToSole[1];
+      }
+      const solved = solveChain(rig, pack, c.character, cur, leg.chain, [fx, fy], 1, false, leg.flatAngle);
+      for (const [b, v] of solved) angles.set(b, v);
+      cur = { angle: (b) => angles.get(b)!, variant: pose.variant };
+    });
+    const root: V2 = [jp.rootX + walk.fx * clip.root[0] * c.scale, jp.hipWorldY! + clip.root[1] * c.scale];
+    applyReach(film, ci, frame, angles, clip.variants, root, walk.fx, c.scale, ignorePoints);
+    return { angles, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
   }
 
   // Vị trí sole mục tiêu (local x), độ nhấc (local y trên mặt đỡ) và mặt đỡ dưới bàn chân (src/core/terrain.ts):
@@ -220,7 +263,9 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   });
 
   let h = Math.min(hMax[0]!, hMax[1]!);
-  if (walk.dynamic && gait.dynamics) {
+  if (walk.jump && !walk.jump.airborne) {
+    h -= walk.jump.hipDrop;
+  } else if (walk.dynamic && gait.dynamics) {
     const hip0 = parts.find((p) => p.bone === rig.data.ik![legs[0]!.chain]!.upper)!.pos;
     const hip1 = parts.find((p) => p.bone === rig.data.ik![legs[1]!.chain]!.upper)!.pos;
     // Chân đàn hồi khi chạy (compliant spring-mass leg): tầm duỗi hiệu dụng giảm nhẹ theo speedNorm để gối luôn có độ chùng

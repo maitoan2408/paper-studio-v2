@@ -170,7 +170,8 @@ async function init(): Promise<void> {
         // Color('#rrggbb') hiểu là sRGB và tự đổi sang không gian làm việc tuyến tính (giống texture sRGB của sprite).
         // transparent: true (opacity 1) để nằm CÙNG danh sách vẽ với sprite (đều trong suốt) — three vẽ mọi vật opaque
         // trước rồi mới tới vật trong suốt, nên một mesh opaque sẽ bị sprite nền vẽ đè bất kể renderOrder.
-        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(h.fill), transparent: true, opacity: 1, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+        const op = h.opacity ?? 1;
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(h.fill), transparent: true, opacity: op, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
         m.renderOrder = order++;
         m.userData = { shape: h.id, before: h.before, fill: h.fill, n: h.points.length };
         scene.add(m);
@@ -230,10 +231,17 @@ async function init(): Promise<void> {
     if (shapeMeshes.length === 0) return { frame, sprites };
     const shapes = shapeMeshes.map((m) => {
       const pos = m.geometry.getAttribute('position');
+      const mat = m.material as THREE.MeshBasicMaterial;
       const n = m.userData.n as number;
       const points: [number, number][] = [];
       for (let i = 0; i < n; i++) points.push([pos.getX(i), pos.getY(i)]);
-      return { id: m.userData.shape as string, before: m.userData.before as number, fill: m.userData.fill as string, points };
+      return {
+        id: m.userData.shape as string,
+        before: m.userData.before as number,
+        fill: m.userData.fill as string,
+        ...(mat.opacity < 1 ? { opacity: mat.opacity } : {}),
+        points,
+      };
     });
     return { frame, sprites, shapes };
   };

@@ -34,6 +34,8 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 2: Đi → Chạy → Phanh (pha bay, nghiêng thân theo v/a, tay vung đối bên + trễ pha, quãng hãm ma sát) — phim mới, không đổi golden cũ.
   'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
   'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
+  // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
+  'm3-jump-gap': 'b494cfaf26f098b5c992efe058b8245cbfc075cbae905a5f50a7c77967b3b1db',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
