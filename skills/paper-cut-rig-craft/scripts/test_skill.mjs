@@ -3043,6 +3043,129 @@ try {
     assert.ok(verify.json?.counts?.motions >= 6);
     assert.ok(verify.json?.counts?.strands >= 3);
   });
+
+  test('v5.2 3D Dynamic Parent Mesh (sculpted3d): renders gripped & released 3D cardstock prop meshes in dynamicPropsGroup and stays stateless in WebGL2 Chrome', () => {
+    const engineSrc = readFileSync(join(SKILL_DIR, 'assets', 'sculpted-paper-engine.js'), 'utf8');
+    assert.ok(engineSrc.includes('dynamicPropsGroup'), 'sculpted-paper-engine.js must create dynamicPropsGroup in worldRoot');
+    assert.ok(engineSrc.includes('dynamicPropHolders'), 'sculpted-paper-engine.js must track 3D holders in dynamicPropHolders');
+
+    const bp = makeV52BipedTwoCharBlueprint('sculpted3d');
+    bp.style = 'shadowbox-moonlit';
+    bp.scene.layers3d = [{ id: 'bg-strata', reliefRef: 'strata-mountain-mist', z: -2.4 }];
+    bp.motions = [
+      {
+        id: 'pick-and-place',
+        name: 'Pick and Place 3D',
+        type: 'cycle',
+        period: 4,
+        phases: [
+          {
+            from: 0,
+            to: 0.5,
+            label: 'Grip Lantern',
+            rigs: {
+              'short-artisan': { bones: { 'torso': 6, 'head': 4 } },
+              'tall-traveler': { bones: { 'torso': -4 } },
+            },
+            events: [
+              {
+                type: 'grip',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'grip',
+                maxWristDegPerFrame: 18,
+                targetPos: [324, 332],
+              },
+            ],
+          },
+          {
+            from: 0.5,
+            to: 1.0,
+            label: 'Place Lantern',
+            rigs: {
+              'short-artisan': { bones: { 'torso': 0, 'head': 0 } },
+              'tall-traveler': { bones: { 'torso': 0 } },
+            },
+            events: [
+              {
+                type: 'release',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'relaxed',
+                maxWristDegPerFrame: 18,
+                targetPos: [344, 345],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const pSpec = join(workDir, 'v52-3d-dynparent.json');
+    const pHtml = join(workDir, 'v52-3d-dynparent.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `3D dynamic parent compile failed: ${c.stdout}`);
+
+    const chromeBin = ['google-chrome', 'google-chrome-stable', 'chromium', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(
+      (b) => spawnSync(b, ['--version'], { encoding: 'utf8' }).status === 0,
+    );
+    assert.ok(chromeBin, 'headless Chrome required for 3D Dynamic Parent mesh verification');
+
+    const dumpDynamicProps = (query) => {
+      const url = `file://${pHtml}?stageOnly=1&pause=1&${query}`;
+      const r = spawnSync(
+        chromeBin,
+        [
+          '--headless=new',
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-webgl',
+          '--ignore-gpu-blocklist',
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          '--window-size=640,360',
+          '--virtual-time-budget=1200',
+          '--dump-dom',
+          url,
+        ],
+        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 60000 },
+      );
+      assert.equal(r.status, 0, `Chrome dump-dom failed (${query}): ${r.stderr}`);
+      const m = r.stdout.match(/data-dynamic-props-3d="([^"]*)"/);
+      assert.ok(m, `missing data-dynamic-props-3d attribute on glCanvas (${query})`);
+      return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    };
+
+    // 1) Grip phase (t=1.2s): 3D mesh visible & attached to short-artisan hand.r
+    const gripState = dumpDynamicProps('preset=pick-and-place&t=1.2');
+    assert.ok(gripState['lantern-prop'], 'lantern-prop 3D mesh missing during grip phase');
+    assert.equal(gripState['lantern-prop'].visible, true, 'lantern-prop 3D mesh must be visible during grip');
+    assert.equal(gripState['lantern-prop'].heldBy?.rig, 'short-artisan');
+    assert.equal(gripState['lantern-prop'].heldBy?.bone, 'hand.r');
+    assert.equal(gripState['lantern-prop'].handVariant, 'grip');
+    assert.ok(Number.isFinite(gripState['lantern-prop'].wx) && Number.isFinite(gripState['lantern-prop'].wy) && Number.isFinite(gripState['lantern-prop'].wz));
+
+    // 2) Release phase (t=3.2s): 3D mesh visible, heldBy === null, placed at targetPos [344, 345], handVariant === relaxed
+    const relState = dumpDynamicProps('preset=pick-and-place&t=3.2');
+    assert.ok(relState['lantern-prop'], 'lantern-prop 3D mesh missing during release phase');
+    assert.equal(relState['lantern-prop'].visible, true, 'lantern-prop 3D mesh must stay visible when released');
+    assert.equal(relState['lantern-prop'].heldBy, null, 'lantern-prop must be released (heldBy === null)');
+    assert.equal(relState['lantern-prop'].handVariant, 'relaxed');
+    assert.ok(
+      Math.hypot(relState['lantern-prop'].wx - gripState['lantern-prop'].wx, relState['lantern-prop'].wy - gripState['lantern-prop'].wy) > 0.05,
+      'released 3D prop mesh must move from hand grip position to released targetPos',
+    );
+
+    // 3) Seek backward from t=3.2s -> t=1.2s: 3D mesh transform must match direct t=1.2s identically (stateless!)
+    const seekState = dumpDynamicProps('preset=pick-and-place&seekFrom=3.2&t=1.2');
+    assert.deepEqual(seekState, gripState, '3D Dynamic Parent mesh must be 100% stateless on backward seek');
+
+    // 4) Rest pose: no active dynamic prop mesh leaked
+    const restState = dumpDynamicProps('preset=pick-and-place&rest=1');
+    assert.equal(Object.keys(restState).length, 0, 'restPose must clear activeDynamicProps with zero stale 3D prop mesh');
+  });
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

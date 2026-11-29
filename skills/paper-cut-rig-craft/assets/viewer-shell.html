@@ -1023,6 +1023,7 @@
       if (!m) return;
       const evalT = quantizeCharTime(t);
       state.vfx.glow = null; state.vfx.burst = null; state.vfx.particles = null;
+      for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
       if (m.type === 'cycle' && Array.isArray(m.phases) && m.phases.length > 0) {
         const period = m.period ?? 10;
         const u = ((evalT % period) + period) % period / period;

@@ -312,6 +312,10 @@
     if (qs.get('wireframe') === '1') { ui.wireframe = true; document.getElementById('chkWire').checked = true; }
     if (qs.has('cropRig')) ui.cropRig = qs.get('cropRig');
     if (qs.has('cropPad') && Number.isFinite(Number(qs.get('cropPad')))) ui.cropPad = Number(qs.get('cropPad'));
+    if (qs.has('preset') && qs.get('preset')) {
+      ui.presetId = qs.get('preset');
+      selPreset.value = ui.presetId;
+    }
     if (qs.has('t') && Number.isFinite(Number(qs.get('t')))) ui.time = Number(qs.get('t'));
     if (qs.has('tiltX') && Number.isFinite(Number(qs.get('tiltX')))) ui.tiltXDeg = Number(qs.get('tiltX'));
     if (qs.has('tiltY') && Number.isFinite(Number(qs.get('tiltY')))) ui.tiltYDeg = Number(qs.get('tiltY'));
