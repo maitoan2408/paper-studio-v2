@@ -1,0 +1,16 @@
+{
+  "id": "paper-gold-foil",
+  "kind": "pbr-paper",
+  "family": "materials",
+  "gsm": 280,
+  "cardstock": {
+    "thickness": 0.08,
+    "bevel": 0.016,
+    "edgeColor": "#f5d27a",
+    "roughness": 0.36,
+    "normalScale": 0.42,
+    "translucency": 0.04
+  },
+  "styles": ["lightbox-led", "shadowbox-moonlit", "daylight-sculpted"],
+  "description": "Burnished 280gsm metallic gold-leaf foil cardstock with crisp gilded cut rim and subtle brushed sheen for crests, lanterns, and royal trim."
+}

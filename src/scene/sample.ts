@@ -14,8 +14,9 @@ import { ease } from '../motion/easing.ts';
 import type { Film } from '../schema/film.ts';
 import type { Asset } from '../schema/art-pack.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
-import { propPivot, segmentAt } from '../motion/props.ts';
+import { propAngle, propPivot, segmentAt } from '../motion/props.ts';
 import { forwardKinematics } from '../rig/pose.ts';
+import { terrainOf } from '../core/terrain.ts';
 
 export interface Camera {
   x: number;
@@ -52,11 +53,24 @@ export interface Sprite {
   shadow?: { dx: number; dy: number; blur: number; opacity: number };
 }
 
+/**
+ * Hình phẳng tô màu (không art) — mặt đỡ có `look` (src/core/terrain.ts): dải dày `thickness` dưới chính đường gấp khúc
+ * của mặt. Điểm ở không gian màn hình. Vẽ ngay TRƯỚC sprite thứ `before` (= sprites.length: sau mọi sprite).
+ */
+export interface Shape {
+  id: string;
+  before: number;
+  fill: string;
+  points: V2[];
+}
+
 export interface SceneFrame {
   frame: number;
   width: number;
   height: number;
   camera: Camera;
+  /** Chỉ có khi film có mặt đỡ được vẽ (`look`) — phim cũ không có trường này. */
+  shapes?: Shape[];
   /** Thứ tự vẽ: xa → gần. */
   sprites: Sprite[];
 }
@@ -109,7 +123,8 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
       ...base(item.id, asset),
       x: sx,
       y: sy,
-      rot: item.rotation === 0 ? 0 : -item.rotation, // ngược chiều kim đồng hồ (thế giới) → theo chiều (màn hình)
+      // ngược chiều kim đồng hồ (thế giới) → theo chiều (màn hình). Đạo cụ đang rơi: góc mô phỏng (physics/drop.ts).
+      rot: (() => { const a = isProp ? propAngle(film, item.id, frame) : item.rotation; return a === 0 ? 0 : -a; })(),
       scale: item.scale * zoomL,
       scaleX: item.scale * zoomL,
     };
@@ -143,7 +158,10 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     // (đồ đè lên thân/cánh tay nhưng nằm dưới bàn tay), chiếu ở depth của người cầm để bám tay khi parallax.
     const held = new Map<string, Sprite[]>();
     for (const p of film.data.props) {
-      const h = heldBy(p.id);
+      // Đang cầm → trong lượt của người cầm. Đang/đã rơi tự do → giữ đúng chỗ đó trong lượt của người vừa buông
+      // (vật rơi từ mặt phẳng trước thân, không "nhảy" ra sau chân lúc buông).
+      const seg = segmentAt(film, p.id, frame);
+      const h = heldBy(p.id) ?? seg.releasedBy;
       if (!h || h.ci !== ci) continue;
       const bone = rig.data.contacts[h.contact]!.bone;
       held.set(bone, [...(held.get(bone) ?? []), ...flat(p, true, c.depth)]);
@@ -167,16 +185,28 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
       });
   };
 
+  const shapes: Shape[] = [];
+  const sprites: Sprite[] = [];
+  /** Mặt đỡ có `look`: dải từ đường gấp khúc của mặt xuống `thickness`, chiếu ở depth của look; cùng lượt với layer. */
+  const surfaceShape = (si: number): Sprite[] => {
+    const sf = film.data.stage.surfaces[si]!;
+    const lk = sf.look!;
+    const top = terrainOf(sf).points;
+    const ring = [...top, ...top.slice().reverse().map((p): V2 => [p[0], p[1] - lk.thickness])];
+    shapes.push({ id: sf.id, before: sprites.length, fill: lk.fill, points: ring.map((p): V2 => { const q = project(p[0], p[1], lk.depth); return [q.sx, q.sy]; }) });
+    return [];
+  };
   const entries: { depth: number; kind: number; index: number; make: () => Sprite[] }[] = [
     ...film.data.stage.layers.map((it, index) => ({ depth: it.depth, kind: 0, index, make: () => flat(it, false) })),
-    ...film.data.props.map((it, index) => ({ depth: it.depth, kind: 1, index, make: () => (heldBy(it.id) ? [] : flat(it, true)) })),
+    ...film.data.stage.surfaces.flatMap((it, si) => (it.look ? [{ depth: it.look.depth, kind: 0, index: film.data.stage.layers.length + si, make: () => surfaceShape(si) }] : [])),
+    ...film.data.props.map((it, index) => ({ depth: it.depth, kind: 1, index, make: () => (heldBy(it.id) || segmentAt(film, it.id, frame).releasedBy ? [] : flat(it, true)) })),
     ...film.data.characters.map((it, index) => ({ depth: it.depth, kind: 2, index, make: () => puppet(index) })),
   ];
   // Xa trước; cùng depth: layer → prop → nhân vật; rồi theo thứ tự trong file. Sắp ổn định, tất định.
   entries.sort((a, b) => b.depth - a.depth || a.kind - b.kind || a.index - b.index);
-  const sprites = entries.flatMap((e) => e.make());
+  for (const e of entries) sprites.push(...e.make());
 
-  return { frame, width: W, height: H, camera: cam, sprites };
+  return { frame, width: W, height: H, camera: cam, ...(shapes.length ? { shapes } : {}), sprites };
 }
 
 /** Điểm art (px SVG) của sprite → px màn hình. Định nghĩa phép biến đổi mà renderer phải tuân theo. */

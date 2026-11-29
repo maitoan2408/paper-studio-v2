@@ -1,0 +1,20 @@
+{
+  "id": "hair-bob-layered",
+  "family": "garments",
+  "category": "head",
+  "styles": ["storybook-gouache", "paper-popup", "paper-lightbox"],
+  "description": "Layered paper-cut bob haircut with parted front bangs, curved side locks, specular sheen ribbon, and tucked nape shadow.",
+  "size": [68, 56],
+  "pivot": [34, 30],
+  "anchors": {
+    "crown": [34, 6],
+    "ribbon": [46, 12]
+  },
+  "tokens": {
+    "HAIR_MAIN": "#3b2620",
+    "HAIR_DARK": "#221411",
+    "HAIR_SHEEN": "#785143",
+    "PIN": "#e3a749"
+  },
+  "svg": "<g filter=\"url(#paperBevelSoft)\"><path d=\"M-28 18 C-32 -8 -20 -26 0 -26 C20 -26 32 -8 28 18 C24 22 18 20 17 12 L15 -6 C6 -12 -6 -12 -15 -6 L-17 12 C-18 20 -24 22 -28 18 Z\" fill=\"{{HAIR_DARK}}\"/><path d=\"M-25 14 C-28 -10 -18 -24 0 -24 C18 -24 28 -10 25 14 C21 15 19 8 18 -3 C10 -10 2 -12 -4 -8 C-10 -12 -17 -8 -18 -2 C-19 8 -21 15 -25 14 Z\" fill=\"{{HAIR_MAIN}}\"/><path d=\"M-18 -14 C-10 -20 10 -20 18 -14 C10 -16 -10 -16 -18 -14 Z\" fill=\"{{HAIR_SHEEN}}\" opacity=\"0.78\"/><path d=\"M-22 2 C-22 -8 -16 -16 -8 -18 M22 2 C22 -8 16 -16 8 -18\" fill=\"none\" stroke=\"{{HAIR_SHEEN}}\" stroke-width=\"1.5\" stroke-linecap=\"round\" opacity=\"0.65\"/><rect x=\"10\" y=\"-15\" width=\"8\" height=\"3.2\" rx=\"1.6\" transform=\"rotate(22 14 -13.4)\" fill=\"{{PIN}}\"/></g>"
+}

@@ -1,0 +1,81 @@
+{
+  "id": "arch-pavilion-lightbox",
+  "kind": "procedural-3d",
+  "family": "reliefs3d",
+  "layerKind": "architecture",
+  "styles": ["lightbox-led", "shadowbox-moonlit", "daylight-sculpted"],
+  "defaults": {
+    "parts": [
+      {
+        "shape": "rect",
+        "w": 3.4,
+        "h": 1.65,
+        "x": 0,
+        "y": -1.35,
+        "z": 0,
+        "color": "#2a2028",
+        "edgeColor": "#f7e0b2",
+        "thickness": 0.16,
+        "bevel": 0.02,
+        "translucency": 0.22,
+        "holeArches": [
+          [-0.95, -0.78, 0.56, 1.05],
+          [0, -0.78, 0.68, 1.18],
+          [0.95, -0.78, 0.56, 1.05]
+        ]
+      },
+      {
+        "shape": "pagoda_roof",
+        "w": 4.2,
+        "h": 0.72,
+        "x": 0,
+        "y": -0.45,
+        "z": 0.06,
+        "color": "#3d2932",
+        "edgeColor": "#fff2d1",
+        "thickness": 0.2,
+        "bevel": 0.024
+      },
+      {
+        "shape": "rect",
+        "w": 2.0,
+        "h": 0.95,
+        "x": 0,
+        "y": 0.45,
+        "z": -0.02,
+        "color": "#2f242c",
+        "edgeColor": "#f7e0b2",
+        "thickness": 0.14,
+        "bevel": 0.018,
+        "holeArches": [
+          [-0.45, -0.42, 0.42, 0.68],
+          [0.45, -0.42, 0.42, 0.68]
+        ]
+      },
+      {
+        "shape": "pagoda_roof",
+        "w": 2.8,
+        "h": 0.6,
+        "x": 0,
+        "y": 1.02,
+        "z": 0.04,
+        "color": "#452e38",
+        "edgeColor": "#fff2d1",
+        "thickness": 0.18,
+        "bevel": 0.022
+      },
+      {
+        "shape": "cone",
+        "radius": 0.16,
+        "height": 0.52,
+        "sides": 8,
+        "x": 0,
+        "y": 1.78,
+        "z": 0.04,
+        "color": "#e8be66",
+        "edgeColor": "#fff6da"
+      }
+    ]
+  },
+  "description": "Two-tier heritage lantern pavilion with arched lightbox openings, curved pagoda eaves with carved rafters, and gilded spire."
+}

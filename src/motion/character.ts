@@ -14,9 +14,12 @@ import type { ArtPack } from '../schema/art-pack.ts';
 import { contactPoint, forwardKinematics, restPose, standingHeight, type PoseInput } from '../rig/pose.ts';
 import { solveChain } from './ik.ts';
 import { activeItems, characterPose, keyValue } from './timeline.ts';
-import { anchorOffset, segmentAt } from './props.ts';
+import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
-import { walkState, type WalkState } from './walk.ts';
+import { groundOf, walkState, type WalkState } from './walk.ts';
+import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX } from './footprint.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
+import { join } from 'node:path';
 
 export interface CharacterState {
   angles: Map<string, number>;
@@ -37,6 +40,10 @@ interface LegInfo {
   restSole: V2;
   /** Vector cổ chân → sole khi bàn chân ở endWorldAngle (local). */
   ankleToSole: V2;
+  /** Vector cổ chân → sole trong khung bàn chân CHƯA xoay (để xoay theo độ dốc mặt đỡ). */
+  soleInFoot: V2;
+  /** Góc thế giới (local) của bàn chân trên mặt phẳng: endWorldAngle của chuỗi IK (undefined = bàn chân theo FK). */
+  flatAngle?: number;
   /** Chiều dài hông→cổ chân (px art). */
   L: number;
 }
@@ -59,6 +66,8 @@ export function legsOf(rig: Rig, pack: ArtPack, characterId: string): LegInfo[] 
       contact: ch.contact,
       restSole: contactPoint(rig, rest, ch.contact),
       ankleToSole: rotate(artToLocal(en.asset.anchors[c.anchor]!, en.asset.pivot), ch.endWorldAngle ?? 0),
+      soleInFoot: artToLocal(en.asset.anchors[c.anchor]!, en.asset.pivot),
+      ...(ch.endWorldAngle !== undefined ? { flatAngle: ch.endWorldAngle } : {}),
       L,
     };
   });
@@ -71,13 +80,14 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   const rig = film.rigs.get(c.pack)!;
   const pack = film.packs.get(c.pack)!;
   const surface = film.data.stage.surfaces.find((s) => s.id === c.on)!;
+  const T = groundOf(film, ci);
   const clip = characterPose(film, ci, frame);
   const angles = new Map(clip.angles);
 
   if (!rig.data.gait) {
     const sign = c.facing === 'right' ? 1 : -1;
     const walk: WalkState = { rootX: c.x, fx: sign, stepPhase: 0 };
-    const root: V2 = [c.x + sign * clip.root[0] * c.scale, surface.y + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
+    const root: V2 = [c.x + sign * clip.root[0] * c.scale, T.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
     applyReach(film, ci, frame, angles, clip.variants, root, sign, c.scale, ignorePoints);
     return { angles, variants: clip.variants, squash: clip.squash, root, fx: sign, scale: c.scale, walk };
   }
@@ -93,12 +103,84 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
     for (const b of gait.swingBones) angles.set(b, angles.get(b)! + a);
   }
 
-  // Vị trí sole mục tiêu (local x) và độ nhấc (local y trên mặt đỡ).
+  // Vị trí sole mục tiêu (local x), độ nhấc (local y trên mặt đỡ) và mặt đỡ dưới bàn chân (src/core/terrain.ts):
+  // ground = độ cao mặt tại x thế giới của sole so với surface.y (px art), angle = góc bàn chân theo độ dốc tại đó.
+  // Mặt phẳng: ground = 0, angle = endWorldAngle của rig — đúng phép tính cũ.
+  // Tư thế FK của clip (trước IK chân): art bàn chân hiện dùng (variant) cho footprint.
+  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' });
   const target = legs.map((leg, k) => {
-    if (!walk.step) return { x: leg.restSole[0], lift: 0 };
-    const restWorldX = walk.step.seg.fromX + walk.step.seg.dir * c.scale * leg.restSole[0];
-    const worldX = restWorldX + walk.step.shift[k]!;
-    return { x: (worldX - walk.rootX) / (sign * c.scale), lift: walk.step.lift[k]! };
+    let worldX: number, x: number, lift: number;
+    // Chỗ bàn chân = gốc + độ lệch nghỉ của sole, CỘNG THEO CHIỀU DÀI CUNG của mặt đỡ — cùng một quy tắc khi đứng và khi
+    // bước, nên bước cuối chuyển sang pose đứng (và pose đứng sang bước đầu) không dời chỗ trụ. Mặt phẳng: cung = x (như cũ).
+    if (!walk.step) {
+      lift = 0;
+      if (T.flat) {
+        x = leg.restSole[0];
+        worldX = walk.rootX + walk.fx * c.scale * x;
+      } else {
+        worldX = T.xAt(T.arc(walk.rootX) + walk.fx * c.scale * leg.restSole[0]);
+        x = (worldX - walk.rootX) / (walk.fx * c.scale);
+      }
+    } else {
+      const seg = walk.step.seg;
+      worldX = T.xAt(T.arc(seg.fromX) + seg.dir * c.scale * leg.restSole[0] + walk.step.shift[k]!);
+      x = (worldX - walk.rootX) / (sign * c.scale);
+      lift = walk.step.lift[k]!;
+    }
+    const where = `${c.id}.${leg.chain} frame ${frame}`;
+    if (worldX < T.x0 || worldX > T.x1) {
+      // mặt khác ngay tại x đó, hoặc gần nhất phía bên kia mép (một khe): nhân vật chỉ đi trên mặt `on` của mình
+      const right = worldX > T.x1, edge = right ? T.x1 : T.x0;
+      const others = film.data.stage.surfaces.filter((s) => s.id !== surface.id);
+      const covering = others.filter((s) => worldX >= s.x0 && worldX <= s.x1).map((s) => `"${s.id}"`);
+      const beyond = others.filter((s) => (right ? s.x0 > edge : s.x1 < edge)).sort((p, q) => (right ? p.x0 - q.x0 : q.x1 - p.x1))[0];
+      const note = covering.length
+        ? ` (the character walks on "${surface.id}" only; ${covering.join(', ')} ${covering.length > 1 ? 'are separate surfaces' : 'is a separate surface'})`
+        : beyond ? ` (a gap of ${Math.abs((right ? beyond.x0 : beyond.x1) - edge).toFixed(1)} px to "${beyond.id}"; the character walks on "${surface.id}" only)` : '';
+      fail('WALK_OFF_SURFACE', where, `foot at x=${worldX.toFixed(1)} is beyond the edge of "${surface.id}" [${T.x0}, ${T.x1}]${note}`);
+    }
+    // Dốc chịu tải THẬT: độ dốc của đoạn mặt đỡ ngay dưới anchor sole của chân đang trụ (không làm mượt, không phải góc
+    // tạo dáng của bàn chân). Chân đang nhấc không chịu tải.
+    const maxDeg = surface.friction === undefined ? Infinity : (Math.atan(surface.friction) * 180) / Math.PI;
+    if (lift <= 1e-9 && Math.abs(T.segmentDeg(worldX)) > maxDeg) {
+      fail('WALK_TOO_STEEP', where, `the loaded sole at x=${worldX.toFixed(1)} stands on a ${T.segmentDeg(worldX).toFixed(1)}° segment > ${maxDeg.toFixed(1)}° (atan of friction ${surface.friction} on "${surface.id}")`);
+    }
+    const ground = (T.height(worldX) - surface.y) / c.scale;
+    // Góc bàn chân: mặt phẳng — endWorldAngle của rig (như cũ). Mặt cong — theo FOOTPRINT nét giày (src/motion/footprint.ts),
+    // anchor sole nằm đúng trên mặt. Góc thế giới φ → local nhân vật: lật gương đổi dấu.
+    let angle = leg.flatAngle === undefined ? undefined : leg.flatAngle + sign * 0;
+    if (angle !== undefined && !T.flat) {
+      const bone = rig.data.ik![leg.chain]!.end;
+      const asset = clipParts!.find((p) => p.bone === bone)!.asset;
+      const sole = artToLocal(asset.anchors[rig.data.contacts[leg.contact]!.anchor]!, asset.pivot);
+      const sq = clip.squash.get(bone) ?? 1;
+      const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) => ring.map((q): V2 => {
+        const l = artToLocal(q, asset.pivot);
+        return [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
+      }));
+      const key = `${asset.sha256}|${c.scale}|${sign}|${sq}`, paper = Math.abs(walk.fx), base = sign * leg.flatAngle!;
+      const sw = walk.step?.swing;
+      let phi: number;
+      if (sw && sw.leg === k) {
+        // chân đang bước: góc đi êm từ góc lúc nhấc tới góc lúc đặt (cả hai theo footprint tại chỗ trụ), không bám từng
+        // gờ dưới chân giữa không trung
+        const seg = walk.step!.seg, at = (sh: number) => T.xAt(T.arc(seg.fromX) + seg.dir * c.scale * leg.restSole[0] + sh);
+        const a0 = footAngleOn(T, outline, key, paper, at(sw.from), base).phi, a1 = footAngleOn(T, outline, key, paper, at(sw.to), base).phi;
+        phi = a0 + (a1 - a0) * sw.e;
+      } else phi = footAngleOn(T, outline, key, paper, worldX, base).phi;
+      angle = sign * phi;
+      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền + tol] so với mặt ở góc tốt nhất; nếu không có góc
+      // nào thỏa (vd. gờ hẹp sát anchor) — dừng, không vẽ giày cắt vào mặt.
+      if (lift <= 1e-9) {
+        const r = footAngleOn(T, outline, key, paper, worldX, base), flat0 = baseClearance(outline, base);
+        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > flat0 + FOOT_GAP_TOL_PX) {
+          const sinks = r.gap < 0;
+          fail('FOOT_PENETRATION', where, `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${(flat0 + FOOT_GAP_TOL_PX).toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'}`);
+        }
+      }
+    }
+    const a2s = angle === undefined ? leg.ankleToSole : rotate(leg.soleInFoot, angle);
+    return { x, lift, ground, angle, a2s };
   });
 
   // Hông theo pose hiện tại (pelvis có thể bị clip xoay).
@@ -107,18 +189,18 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   let h = Infinity;
   legs.forEach((leg, k) => {
     const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
-    const ax = target[k]!.x - leg.ankleToSole[0];
+    const ax = target[k]!.x - target[k]!.a2s[0];
     const dx = ax - hip[0];
     const R = gait.reachRatio * leg.L;
     if (Math.abs(dx) >= R) fail('IK_UNREACHABLE', `${c.id}.${leg.chain} frame ${frame}`, `foot is ${(Math.abs(dx) - R).toFixed(1)} px beyond reach; shorten the stride`);
     // cổ chân y = −h + lift − ankleToSole.y; cần (cổ chân y − hip y) ≥ −√(R² − dx²)
-    h = Math.min(h, Math.sqrt(R * R - dx * dx) + target[k]!.lift - leg.ankleToSole[1] - hip[1]);
+    h = Math.min(h, Math.sqrt(R * R - dx * dx) + target[k]!.lift - target[k]!.a2s[1] - hip[1] + target[k]!.ground);
   });
   const hFinal = h + clip.root[1];
 
   let cur: PoseInput = pose;
   legs.forEach((leg, k) => {
-    const solved = solveChain(rig, pack, c.character, cur, leg.chain, [target[k]!.x, -hFinal + target[k]!.lift], 1);
+    const solved = solveChain(rig, pack, c.character, cur, leg.chain, [target[k]!.x, -hFinal + target[k]!.ground + target[k]!.lift], 1, false, target[k]!.angle);
     for (const [b, v] of solved) angles.set(b, v);
     cur = { angle: (b) => angles.get(b)!, variant: pose.variant };
   });
@@ -138,7 +220,7 @@ function applyReach(film: Film, ci: number, frame: number, angles: Map<string, n
   const pack = film.packs.get(c.pack)!;
   // Gom theo chuỗi tay: đích = trung bình có trọng số (tay đi THẲNG giữa các đích), trọng số FK→IK = 1 − Π(1 − wᵢ);
   // giải IK MỘT lần cho mỗi chuỗi. Một kênh duy nhất ⇒ đúng như trộn FK↔IK thông thường.
-  const byChain = new Map<string, { flip: boolean; where: string; targets: { local: V2; w: number }[] }>();
+  const byChain = new Map<string, { flip: boolean; where: string; targets: { local: V2; w: number; label?: string }[] }>();
   for (const a of activeItems(film, ci, frame)) {
     for (const ch of a.clip.channels) {
       if (ch.prop !== 'reach') continue;
@@ -161,6 +243,7 @@ function applyReach(film: Film, ci: number, frame: number, angles: Map<string, n
       byChain.set(chainName, entry);
       let target: V2 | undefined; // đích thế giới (y-lên)
       let local: V2 | undefined; // hoặc đích local trực tiếp (bám thân — dùng được cả khi đang lật)
+      let label: string | undefined; // đích là anchor đạo cụ: nêu trong lỗi IK (vd. nhặt lại vật nằm ngoài tầm tay)
       const tg = ch.target;
       // offset.x đối xứng gương khi @active = r (như giá trị xoay của xương @active — timeline.ts).
       const ox = (a.side === 'r' ? -1 : 1) * ('offset' in tg ? (tg.offset?.x ?? 0) : 0);
@@ -181,32 +264,34 @@ function applyReach(film: Film, ci: number, frame: number, angles: Map<string, n
       } else {
         const propId = a.item.bind.roles?.[tg.role];
         if (!propId) fail('ACTION_PRECONDITION', `${where}.bind.roles.${tg.role}`, 'role is not bound to a prop');
-        const off = anchorOffset(film, propId, tg.anchor);
+        const off = anchorOffset(film, propId, tg.anchor, frame);
         let pivot: V2;
         if (tg.at === 'place') {
           const pl = a.item.bind.place;
           if (!pl) fail('ACTION_PRECONDITION', `${where}.bind.place`, 'reach "at: place" needs bind.place');
           const s = film.data.stage.surfaces.find((x) => x.id === pl.surface);
           if (!s) fail('FILM_UNKNOWN_REF', `${where}.bind.place`, `surface "${pl.surface}" does not exist`);
-          pivot = [pl.x, s.y];
+          pivot = placePivot(film, propId, pl, frame, `${where}.bind.place`); // cùng hình học với chỗ nằm sau lần thả
         } else {
           const seg = segmentAt(film, propId, frame);
           const others = seg.holders.filter((h) => !(h.ci === ci && h.contact === contact));
           if (others.length > 0) fail('PROP_TARGET_HELD', where, `reach target "${propId}" is held by someone else; reach a point instead`);
-          // Đang do chính tay này cầm: đích là chỗ đồ nằm TRƯỚC khi cầm (rời tay khỏi chỗ nhặt mượt mà).
+          // Đang do chính tay này cầm: đích là chỗ đồ nằm TRƯỚC khi cầm (rời tay khỏi chỗ nhặt mượt mà) — gồm pose bake
+          // ở frame trước grip nếu nhặt lại sau rơi tự do.
           const mine = seg.holders.find((h) => h.ci === ci && h.contact === contact);
-          pivot = mine ? segmentAt(film, propId, mine.since - 1).rest : seg.rest;
+          pivot = restPivot(film, propId, mine ? mine.since - 1 : frame);
         }
         // clear = dời VỀ PHÍA NGƯỜI một phần bề ngang của chính đạo cụ (px thế giới, suy ra từ art × scale; gương khi r).
         const pr = film.data.props.find((x) => x.id === propId)!;
         const clearX = (a.side === 'r' ? 1 : -1) * (tg.clear ?? 0) * film.assets.get(pr.asset)!.width * pr.scale;
         target = [pivot[0] + off[0] + fx * (scale * ox + clearX), pivot[1] + off[1] + scale * oy];
+        label = `"${propId}" anchor "${tg.anchor}" at (${(pivot[0] + off[0]).toFixed(1)}, ${(pivot[1] + off[1]).toFixed(1)})`;
       }
       if (!local) {
         if (Math.abs(fx) < 1) fail('ACTION_PRECONDITION', where, `${c.id} reaches a world target while turning`);
         local = [(target![0] - root[0]) / (fx * scale), (target![1] - root[1]) / scale];
       }
-      entry.targets.push({ local, w: weight });
+      entry.targets.push({ local, w: weight, ...(label ? { label } : {}) });
     }
   }
   for (const [chainName, e] of byChain) {
@@ -218,7 +303,8 @@ function applyReach(film: Film, ci: number, frame: number, angles: Map<string, n
     try {
       solved = solveChain(rig, pack, c.character, pose, chainName, target, W, e.flip);
     } catch (err) {
-      if (err instanceof StudioError) fail(err.code, e.where, `${err.path}: ${err.detail}`);
+      const labels = [...new Set(e.targets.flatMap((t) => (t.label ? [t.label] : [])))];
+      if (err instanceof StudioError) fail(err.code, e.where, `${err.path}: ${err.detail}${labels.length ? `; reaching ${labels.join(', ')}` : ''}`);
       throw err;
     }
     for (const [b, v] of solved) angles.set(b, v);

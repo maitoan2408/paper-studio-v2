@@ -1,0 +1,40 @@
+{
+  "id": "walk",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "cycle",
+  "name": "Proportional IK Walk",
+  "period": 4,
+  "requiredRoles": ["pelvis", "chest", "head", "legUpperL", "legLowerL", "footL", "legUpperR", "legLowerR", "footR"],
+  "optionalRoles": ["spine", "armUpperL", "armUpperR"],
+  "phases": [
+    {
+      "from": 0,
+      "to": 1,
+      "label": "Stride",
+      "resetToRest": true,
+      "ease": "linear",
+      "roleBones": { "pelvis": 0, "chest": [1, 1] },
+      "gait": {
+        "freq": 1.0,
+        "strideRatio": 0.34,
+        "liftRatio": 0.08,
+        "bob": 4.2,
+        "stanceFrac": 0.62,
+        "lockToTravel": true,
+        "strideScaleByLegLength": true,
+        "spineRole": "chest",
+        "headRole": "head",
+        "swingRoles": [
+          { "role": "armUpperL", "phase": 0.0, "amp": 16 },
+          { "role": "armUpperR", "phase": 0.5, "amp": 16 }
+        ],
+        "chains": [
+          { "ik": "leg.l", "phase": 0.0, "footRole": "footL", "toeOff": 12, "heelStrike": -8 },
+          { "ik": "leg.r", "phase": 0.5, "footRole": "footR", "toeOff": 12, "heelStrike": -8 }
+        ]
+      }
+    }
+  ],
+  "description": "Analytic 2-bone IK ground-locked walk retargeted across any biped proportion via strideScaleByLegLength and boneMapping."
+}

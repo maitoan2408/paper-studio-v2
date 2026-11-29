@@ -11,11 +11,20 @@
  *     n = max(2, 2·ceil(D / (strideRatio·L))) với L = chiều dài chân (hông→cổ chân, từ art).
  *  Gốc x đi mượt theo inOutSine trên toàn bộ phần bước (không khựng theo từng bước); tầm với chân được
  *  kiểm ở character.ts. Hướng nhìn sau lần đi = hướng đi, giữ tới lần đi kế tiếp.
+ *  Mặt đỡ cong (src/core/terrain.ts): D, sải bước và độ dời của chân/gốc tính theo CHIỀU DÀI CUNG của mặt mà nhân vật
+ *  đứng (`on`), rồi đổi về x bằng chính đường gấp khúc của mặt. Mặt phẳng: chiều dài cung = x (giữ nguyên phép tính cũ).
  */
 import { fail } from '../core/errors.ts';
 import { ease } from './easing.ts';
 import type { Film } from '../schema/film.ts';
-import { segmentAt } from './props.ts';
+import { restPivot, segmentAt } from './props.ts';
+import { terrainOf, type Terrain } from '../core/terrain.ts';
+
+/** Mặt đỡ (hình học) mà nhân vật ci đứng/đi trên đó. */
+export function groundOf(film: Film, ci: number): Terrain {
+  const c = film.data.characters[ci]!;
+  return terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
+}
 
 export interface WalkSegment {
   start: number;
@@ -33,8 +42,12 @@ export interface WalkState {
   rootX: number;
   /** Hệ số hướng nhìn ∈ [−1, 1]: dấu = hướng, |fx| < 1 = đang lật. */
   fx: number;
-  /** Độ dời đã đi của mỗi chân (px thế giới, dọc hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
-  step?: { lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment };
+  /** Độ dời đã đi của mỗi chân (px thế giới DỌC CHIỀU DÀI MẶT ĐỠ, theo hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
+  step?: {
+    lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment;
+    /** Chân đang bước: chỉ số, tiến độ inOutSine ∈ [0, 1] và độ dời (dọc mặt, đã nhân hướng) lúc nhấc / lúc đặt. */
+    swing: { leg: 0 | 1; e: number; from: number; to: number };
+  };
   /** Tiến độ bước liên tục (số bước đã đi, có phần lẻ) — cho đung đưa tay. */
   stepPhase: number;
 }
@@ -64,7 +77,7 @@ function faceSign(film: Film, ci: number, face: NonNullable<Film['data']['turns'
     const seg = segmentAt(film, face.prop, frame);
     const holder = seg.holders[seg.holders.length - 1];
     if (holder && holder.ci === ci) fail('ACTION_PRECONDITION', `film.turns(${film.data.characters[ci]!.id}@${frame}).face`, `cannot turn to face "${face.prop}" while holding it`);
-    tx = holder ? walkOnlyX(film, holder.ci, frame) : seg.rest[0];
+    tx = holder ? walkOnlyX(film, holder.ci, frame) : restPivot(film, face.prop, frame)[0];
   }
   return tx === x ? current : tx > x ? 1 : -1;
 }
@@ -72,8 +85,11 @@ function faceSign(film: Film, ci: number, face: NonNullable<Film['data']['turns'
 /**
  * Chuỗi locomotion của nhân vật: các lần đi (`film.walks`) và quay tại chỗ (`film.turns`) theo thời gian.
  * Quay: không đổi x; lật như tờ giấy trong durationFrames (mặc định gait.turnFrames) nếu đổi hướng, không thì giữ nguyên.
+ * `upTo`: chỉ dựng các sự kiện bắt đầu ≤ upTo (mỗi đoạn chỉ phụ thuộc các đoạn TRƯỚC nó ⇒ các đoạn trả về y hệt bản đầy
+ * đủ). Cần cho quay mặt về một đạo cụ đã thả (face.prop): tư thế ở frame f không được đòi pose đạo cụ ở frame > f
+ * (thế giới vật lý chung tính tăng dần — src/physics/drop.ts).
  */
-export function walkSegments(film: Film, ci: number, legLength: number): WalkSegment[] {
+export function walkSegments(film: Film, ci: number, legLength: number, upTo = Infinity): WalkSegment[] {
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const gait = rig.data.gait;
@@ -85,9 +101,10 @@ export function walkSegments(film: Film, ci: number, legLength: number): WalkSeg
   const events = [
     ...walks.map((w) => ({ start: w.start, walk: w, turn: undefined })),
     ...turns.map((t) => ({ start: t.start, walk: undefined, turn: t })),
-  ].sort((a, b) => a.start - b.start);
+  ].sort((a, b) => a.start - b.start).filter((e) => e.start <= upTo);
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
+  const T = groundOf(film, ci);
   return events.map(({ walk: w, turn: t }) => {
     if (t) {
       const dir = faceSign(film, ci, t.face, x, t.start, sign);
@@ -96,7 +113,7 @@ export function walkSegments(film: Film, ci: number, legLength: number): WalkSeg
       sign = dir;
       return seg;
     }
-    const D = Math.abs(w!.toX - x);
+    const D = Math.abs(T.arc(w!.toX) - T.arc(x)); // quãng đường dọc mặt đỡ (phẳng: |toX − x|)
     if (D === 0) fail('FILM_SCHEMA', `film.walks(${c.id}@${w!.start})`, 'toX equals the current position');
     const dir: 1 | -1 = w!.toX > x ? 1 : -1;
     const turnFrames = dir !== sign ? gait!.turnFrames : 0;
@@ -113,7 +130,7 @@ export function walkSegments(film: Film, ci: number, legLength: number): WalkSeg
 
 export function walkState(film: Film, ci: number, frame: number, legLength: number, liftRatio: number, swingRatio: number): WalkState {
   const c = film.data.characters[ci]!;
-  const segs = walkSegments(film, ci, legLength);
+  const segs = walkSegments(film, ci, legLength, frame); // chỉ các đoạn đã bắt đầu — đoạn sau không ảnh hưởng frame này
   let rootX = c.x;
   let fx: number = c.facing === 'right' ? 1 : -1;
   for (const s of segs) {
@@ -126,7 +143,9 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     const k = frame - s.start;
     if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0 };
     if (s.steps === 0) return { rootX: s.fromX, fx: s.dir, stepPhase: 0 }; // quay tại chỗ đã xong / không cần lật
-    const D = Math.abs(s.toX - s.fromX);
+    const T = groundOf(film, ci);
+    const u0 = T.arc(s.fromX);
+    const D = Math.abs(T.arc(s.toX) - u0);
     const stride = (2 * D) / s.steps;
     const tau = ((k - s.turnFrames) / (s.end - s.start - s.turnFrames - 1)) * s.steps; // ∈ [0, steps]; frame cuối = đủ bước
     const i = Math.min(Math.floor(tau), s.steps - 1);
@@ -136,12 +155,14 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     const moving = i % 2 === 0 ? 0 : 1;
     const shift: [number, number] = [done[0]! * stride, done[1]! * stride];
     const lift: [number, number] = [0, 0];
-    shift[moving] += ease('inOutSine', u) * stride;
+    const e = ease('inOutSine', u);
+    const swing = { leg: moving as 0 | 1, e, from: done[moving]! * stride * s.dir, to: (done[moving]! + 1) * stride * s.dir };
+    shift[moving] += e * stride;
     lift[moving] = liftRatio * legLength * Math.sin(Math.PI * u) ** 2; // sin²: nhấc/hạ êm (đạo hàm 0 ở hai đầu)
     shift[0] *= s.dir;
     shift[1] *= s.dir;
-    const rx = s.fromX + s.dir * D * ease('inOutSine', tau / s.steps);
-    return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s }, stepPhase: tau };
+    const rx = T.xAt(u0 + s.dir * D * ease('inOutSine', tau / s.steps));
+    return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s, swing }, stepPhase: tau };
   }
   return { rootX, fx, stepPhase: 0 };
 }

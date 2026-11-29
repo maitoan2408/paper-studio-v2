@@ -1,0 +1,23 @@
+{
+  "id": "frame-lantern-proscenium",
+  "kind": "procedural-3d",
+  "family": "reliefs3d",
+  "layerKind": "box_frame",
+  "styles": ["lightbox-led", "shadowbox-moonlit", "daylight-sculpted"],
+  "defaults": {
+    "frameShape": "pagoda_lantern_window",
+    "outerWidth": 24,
+    "outerHeight": 15,
+    "depth": 4.2,
+    "apertureRx": 6.25,
+    "apertureRy": 3.95,
+    "apertureCy": 0,
+    "plies": 3,
+    "plyStep": 0.24,
+    "plyZGap": 0.24,
+    "plyColors": ["#24181e", "#38252d", "#4f343d"],
+    "rimHighlightColor": "#ffe9be",
+    "frameCastShadow": true
+  },
+  "description": "3-ply heritage lobed lantern shadow-box proscenium frame with deep stepped plies and warm cream rim catchlights."
+}

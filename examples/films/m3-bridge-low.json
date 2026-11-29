@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "id": "m3-bridge-low",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 360
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "demo-cast",
+      "version": "0.1.0",
+      "manifestSha256": "08f7ca7e35b1539605ec9f0005bf4b85603b06f80ffac6536d3d7a5c450109d0"
+    }
+  ],
+  "stage": {
+    "layers": [
+      {
+        "id": "sky",
+        "asset": "sky",
+        "x": 0,
+        "y": -260,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 20
+      },
+      {
+        "id": "sun",
+        "asset": "sun",
+        "x": -400,
+        "y": 560,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 15
+      },
+      {
+        "id": "hills-far",
+        "asset": "hills-far",
+        "x": -100,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 8,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 10,
+          "opacity": 0.25
+        }
+      },
+      {
+        "id": "hills-mid",
+        "asset": "hills-mid",
+        "x": 150,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 4,
+        "shadow": {
+          "dx": 6,
+          "dy": -8,
+          "blur": 12,
+          "opacity": 0.3
+        }
+      },
+      {
+        "id": "hills-near",
+        "asset": "hills-near",
+        "x": -80,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 2,
+        "shadow": {
+          "dx": 7,
+          "dy": -9,
+          "blur": 12,
+          "opacity": 0.35
+        }
+      },
+      {
+        "id": "ground",
+        "asset": "ground",
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 1,
+        "shadow": {
+          "dx": 0,
+          "dy": -10,
+          "blur": 14,
+          "opacity": 0.3
+        }
+      }
+    ],
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1300,
+        "x1": 1300
+      },
+      {
+        "id": "bridge-front",
+        "y": 0,
+        "x0": -900,
+        "x1": 900,
+        "arch": {
+          "from": -220,
+          "to": 220,
+          "rise": 30
+        },
+        "friction": 0.8,
+        "look": {
+          "fill": "#8b5a36",
+          "thickness": 18,
+          "depth": 1
+        }
+      },
+      {
+        "id": "bridge-back",
+        "y": 0,
+        "x0": -900,
+        "x1": 900,
+        "arch": {
+          "from": -220,
+          "to": 220,
+          "rise": 30
+        },
+        "friction": 0.8,
+        "look": {
+          "fill": "#6e4a35",
+          "thickness": 14,
+          "depth": 1.25
+        }
+      }
+    ]
+  },
+  "props": [],
+  "characters": [
+    {
+      "id": "tam",
+      "pack": "demo-cast",
+      "rig": "biped-demo",
+      "character": "tam",
+      "x": -300,
+      "scale": 1.4,
+      "depth": 1,
+      "facing": "right",
+      "on": "bridge-front"
+    },
+    {
+      "id": "lan",
+      "pack": "demo-cast",
+      "rig": "biped-demo",
+      "character": "lan",
+      "x": 300,
+      "scale": 1.1,
+      "depth": 1.25,
+      "facing": "left",
+      "on": "bridge-back"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": 0,
+        "y": 250,
+        "zoom": 1.1,
+        "ease": "inOutSine"
+      },
+      {
+        "frame": 359,
+        "x": 0,
+        "y": 250,
+        "zoom": 1.12
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "character": "tam",
+      "clip": "idle-breath",
+      "start": 0,
+      "durationFrames": 360,
+      "bind": {},
+      "repeat": 3
+    },
+    {
+      "character": "lan",
+      "clip": "idle-breath",
+      "start": 0,
+      "durationFrames": 360,
+      "bind": {},
+      "repeat": 3
+    }
+  ],
+  "walks": [
+    {
+      "character": "tam",
+      "start": 12,
+      "durationFrames": 320,
+      "toX": 300
+    },
+    {
+      "character": "lan",
+      "start": 12,
+      "durationFrames": 320,
+      "toX": -300
+    }
+  ],
+  "physics": []
+}
