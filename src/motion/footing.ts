@@ -8,15 +8,17 @@
  *  - normal: khoảng cách có dấu từ anchor `sole` (art của xương bàn chân, đặt bằng sprite) tới đường gấp khúc của mặt,
  *    theo pháp tuyến của đoạn gần nhất (dương = trên mặt); báo |normal| lớn nhất và frame;
  *  - slip: tổng |Δ chiều dài cung| của hình chiếu anchor lên mặt giữa các frame liên tiếp của pha;
- *  - gap (đế nhìn thấy): khoảng hở theo phương đứng giữa đường viền giày vẽ ra (đỉnh path SVG của art, src/core/outline.ts)
- *    và mặt ngay dưới mỗi đỉnh; báo nhỏ nhất (âm = lún) và lớn nhất của giá trị nhỏ nhất theo frame, cùng frame.
+ *  - gap (đế nhìn thấy): khoảng hở theo phương đứng giữa nét giày vẽ ra và mặt, xét TOÀN BỘ CẠNH của từng vòng khép kín
+ *    (src/core/outline.ts). Thuật toán KHÁC solver (src/motion/footprint.ts ringClearance): duyệt từng CẶP (cạnh giày,
+ *    đoạn mặt), trên khoảng x chồng nhau hiệu hai đường thẳng là tuyến tính ⇒ cực tiểu ở hai đầu khoảng. Báo nhỏ nhất
+ *    (âm = lún) và lớn nhất của giá trị nhỏ nhất theo frame, cùng frame và x.
  * Đơn vị: px thế giới; `screenPerWorld` để quy ra px ảnh 1080p.
  */
 import { join } from 'node:path';
 import { fail } from '../core/errors.ts';
 import type { V2 } from '../core/space.ts';
 import { terrainOf } from '../core/terrain.ts';
-import { svgOutlinePoints } from '../core/outline.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
 import type { Film } from '../schema/film.ts';
 import { cameraAt, sampleFrame, spriteToScreen, type SceneFrame } from '../scene/sample.ts';
 import { legsOf } from './character.ts';
@@ -35,6 +37,8 @@ export interface StancePhase {
   maxStepSlipFrame: number;
   gapMin: number;
   gapMinFrame: number;
+  /** x thế giới của điểm hở nhỏ nhất. */
+  gapMinX: number;
   gapMax: number;
   gapMaxFrame: number;
   legPx: number;
@@ -55,6 +59,31 @@ export function projectOnPolyline(points: V2[], p: V2): { normal: number; arc: n
   return { normal: best.normal, arc: best.arc };
 }
 
+/**
+ * Khoảng hở nhỏ nhất theo phương đứng giữa các vòng khép kín (thế giới) và đường gấp khúc `points` của mặt — theo cặp
+ * (cạnh, đoạn mặt); cạnh đứng: điểm thấp hơn. Trả {gap, at} (Infinity nếu không chồng).
+ */
+export function pairwiseClearance(points: V2[], rings: V2[][]): { gap: number; at: number } {
+  let best = { gap: Infinity, at: NaN };
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const P = ring[i]!, Q = ring[(i + 1) % ring.length]!;
+      const lo = Math.min(P[0], Q[0]), hi = Math.max(P[0], Q[0]);
+      const shoeY = (x: number) => (hi === lo ? Math.min(P[1], Q[1]) : P[1] + ((x - P[0]) / (Q[0] - P[0])) * (Q[1] - P[1]));
+      for (let j = 0; j + 1 < points.length; j++) {
+        const A = points[j]!, B = points[j + 1]!;
+        const a = Math.max(lo, A[0]), b = Math.min(hi, B[0]);
+        if (a > b) continue;
+        for (const x of [a, b]) {
+          const g = shoeY(x) - (A[1] + ((x - A[0]) / (B[0] - A[0])) * (B[1] - A[1]));
+          if (g < best.gap) best = { gap: g, at: x };
+        }
+      }
+    }
+  }
+  return best;
+}
+
 /** Màn hình → thế giới cho một depth (đảo phép chiếu của src/scene/sample.ts). */
 export function screenToWorld(film: Film, frame: number, depth: number, s: V2): V2 {
   const { width: W, height: H } = film.data.output;
@@ -64,7 +93,7 @@ export function screenToWorld(film: Film, frame: number, depth: number, s: V2): 
 }
 
 /** Anchor sole và đường viền giày (thế giới) của chân `contact` lấy từ sprite trong SceneFrame. */
-export function footFromFrame(film: Film, sf: SceneFrame, ci: number, contact: string): { sole: V2; outline: V2[]; zoom: number } {
+export function footFromFrame(film: Film, sf: SceneFrame, ci: number, contact: string): { sole: V2; outline: V2[][]; zoom: number } {
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const ct = rig.data.contacts[contact]!;
@@ -73,7 +102,7 @@ export function footFromFrame(film: Film, sf: SceneFrame, ci: number, contact: s
   const pack = film.packs.get(c.pack)!;
   const asset = [...pack.assets.values()].find((a) => a.sha256 === sp.assetSha256)!;
   const toW = (q: V2) => screenToWorld(film, sf.frame, c.depth, spriteToScreen(sp, q));
-  return { sole: toW(asset.anchors[ct.anchor]!), outline: svgOutlinePoints(join(pack.dir, asset.file)).map(toW), zoom: sp.scale / c.scale };
+  return { sole: toW(asset.anchors[ct.anchor]!), outline: svgOutlinePaths(join(pack.dir, asset.file)).map((r) => r.map(toW)), zoom: sp.scale / c.scale };
 }
 
 /** Các pha trụ của mọi chân chạm đất của nhân vật ci trong [from, to). */
@@ -97,16 +126,16 @@ export function stancePhases(film: Film, ci: number, from = 0, to = film.data.ou
       if (!planted) { if (cur) out.push(cur); cur = null; continue; }
       const ft = footFromFrame(film, frameAt(fr), ci, leg.contact);
       const pr = projectOnPolyline(T.points, ft.sole);
-      const gap = Math.min(...ft.outline.filter((q) => q[0] >= T.x0 && q[0] <= T.x1).map((q) => q[1] - T.height(q[0])));
+      const { gap, at } = pairwiseClearance(T.points, ft.outline);
       if (!cur) {
-        cur = { character: c.id, contact: leg.contact, from: fr, to: fr, maxNormal: Math.abs(pr.normal), maxNormalFrame: fr, slip: 0, maxStepSlip: 0, maxStepSlipFrame: fr, gapMin: gap, gapMinFrame: fr, gapMax: gap, gapMaxFrame: fr, legPx: leg.L * c.scale, screenPerWorld: ft.zoom };
+        cur = { character: c.id, contact: leg.contact, from: fr, to: fr, maxNormal: Math.abs(pr.normal), maxNormalFrame: fr, slip: 0, maxStepSlip: 0, maxStepSlipFrame: fr, gapMin: gap, gapMinFrame: fr, gapMinX: at, gapMax: gap, gapMaxFrame: fr, legPx: leg.L * c.scale, screenPerWorld: ft.zoom };
       } else {
         const ds = Math.abs(pr.arc - lastArc);
         cur.to = fr;
         cur.slip += ds;
         if (ds > cur.maxStepSlip) { cur.maxStepSlip = ds; cur.maxStepSlipFrame = fr; }
         if (Math.abs(pr.normal) > cur.maxNormal) { cur.maxNormal = Math.abs(pr.normal); cur.maxNormalFrame = fr; }
-        if (gap < cur.gapMin) { cur.gapMin = gap; cur.gapMinFrame = fr; }
+        if (gap < cur.gapMin) { cur.gapMin = gap; cur.gapMinFrame = fr; cur.gapMinX = at; }
         if (gap > cur.gapMax) { cur.gapMax = gap; cur.gapMaxFrame = fr; }
       }
       lastArc = pr.arc;

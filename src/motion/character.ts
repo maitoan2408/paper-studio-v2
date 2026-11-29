@@ -17,8 +17,8 @@ import { activeItems, characterPose, keyValue } from './timeline.ts';
 import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
 import { groundOf, walkState, type WalkState } from './walk.ts';
-import { footAngleOn } from './footprint.ts';
-import { svgOutlinePoints } from '../core/outline.ts';
+import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX } from './footprint.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
 import { join } from 'node:path';
 
 export interface CharacterState {
@@ -154,10 +154,10 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
       const asset = clipParts!.find((p) => p.bone === bone)!.asset;
       const sole = artToLocal(asset.anchors[rig.data.contacts[leg.contact]!.anchor]!, asset.pivot);
       const sq = clip.squash.get(bone) ?? 1;
-      const outline = svgOutlinePoints(join(pack.dir, asset.file)).map((q): V2 => {
+      const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) => ring.map((q): V2 => {
         const l = artToLocal(q, asset.pivot);
         return [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
-      });
+      }));
       const key = `${asset.sha256}|${c.scale}|${sign}|${sq}`, paper = Math.abs(walk.fx), base = sign * leg.flatAngle!;
       const sw = walk.step?.swing;
       let phi: number;
@@ -169,6 +169,15 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
         phi = a0 + (a1 - a0) * sw.e;
       } else phi = footAngleOn(T, outline, key, paper, worldX, base).phi;
       angle = sign * phi;
+      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền + tol] so với mặt ở góc tốt nhất; nếu không có góc
+      // nào thỏa (vd. gờ hẹp sát anchor) — dừng, không vẽ giày cắt vào mặt.
+      if (lift <= 1e-9) {
+        const r = footAngleOn(T, outline, key, paper, worldX, base), flat0 = baseClearance(outline, base);
+        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > flat0 + FOOT_GAP_TOL_PX) {
+          const sinks = r.gap < 0;
+          fail('FOOT_PENETRATION', where, `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${(flat0 + FOOT_GAP_TOL_PX).toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'}`);
+        }
+      }
     }
     const a2s = angle === undefined ? leg.ankleToSole : rotate(leg.soleInFoot, angle);
     return { x, lift, ground, angle, a2s };
