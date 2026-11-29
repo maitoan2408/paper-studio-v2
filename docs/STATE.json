@@ -87,7 +87,7 @@
     },
     "M3": {
       "status": "NOT_RUN",
-      "head": "cbc403254de97ad9871c1291d0b0267f890b278d",
+      "head": "3ef888549a3191d583a3e7f29445ef1ca86d092f",
       "updated": "2026-11-29",
       "checks": {
         "firstImpact": "PASS_TECHNICAL",
@@ -125,9 +125,9 @@
         "bridgeWalking": "BLOCKED",
         "bridgeCrossingAnchors": "PASS_TECHNICAL",
         "bridgeDropSupport": "PASS_TECHNICAL",
-        "bridgeStopOnSlope": "BLOCKED",
-        "bridgeFlatApproachSlope": "BLOCKED",
-        "bridgeArchResolution": "BLOCKED",
+        "bridgeStopOnSlope": "PASS_TECHNICAL",
+        "bridgeFlatApproachSlope": "PASS_TECHNICAL",
+        "bridgeArchResolution": "PASS_TECHNICAL",
         "bridgeVisibleSole": "BLOCKED",
         "bridgeRenderRegression": "PASS_TECHNICAL"
       },
@@ -204,7 +204,14 @@
         "bridgeFlatApproachSlope BLOCKED. Từ m3-bridge-high đặt walks=[] và friction của bridge-front=0,1. Ở f0 sole.l Tam tại x=246,24 trên đoạn nằm ngang [220,900]. Hai điểm hai bên sole cùng cao độ 0, dốc thật 0°. loadFilm báo WALK_TOO_STEEP −10,3° so với giới hạn 5,7°. Slope nội suy góc tại đỉnh sang cả đoạn phẳng dài. Cần phân biệt góc tạo dáng và dốc chịu tải thực, giữ ca dốc thật bị chặn.",
         "bridgeArchResolution BLOCKED. Từ m3-bridge-low chỉ đổi arch của bridge-front thành {from:0,to:4,rise:2}. loadFilm hợp lệ, các đỉnh trên đoạn cong chỉ gồm (0,0) và (4,0), height(2)=0 thay vì vòm cao 2 px. Yêu cầu giữ được đỉnh của vòm hoặc từ chối cấu hình không thể biểu diễn. Kiểm cả rise âm và kích thước sát ranh chia đoạn.",
         "bridgeVisibleSole BLOCKED. Trên high ở f225, sole.l Tam ở (−212,079; 3,109) nhưng đỉnh đường bao giày thấp hơn mặt 2,5400 px thế giới. Phép đo độc lập từ sprite và đỉnh mặt cầu trên SceneFrame ra 2,8144 px ở ảnh 1080p. Trong biến thể rise 55, Tam scale 1,5; Lan 1,15; walk 300 frame của test, lún nặng hơn: Tam sole.r 3,8868 px ở f289, Lan sole.r 1,5562 px ở f281. Đo và giải theo đế giày chịu tải, so hình sạch và hình đánh dấu. Chủ dự án duyệt thị giác. Giữ M1 mở chính thức, đợt 2 chờ giao.",
-        "CI verify push 46234852892 và PR 46234857037 thành công. Render https://github.com/maitoan2408/paper-studio-v2/actions/runs/46234857034 hoàn tất trên merge ref 829591c0a4f52454ba9a894422679186ea7f9265, renderer 8/8, audit 13 phim (minPSNR 41,20 dB), check:bake 26/26. Codex so theo tên phim toàn bộ 13 SHA SceneFrame và 7 SHA bake cục bộ với log CI; khớp đủ 64 ký tự. Artifact 15300314241. Codex render và audit cục bộ trọn hai phim: low 330 frame/41,58 dB và high 320 frame/41,66 dB. Đã xem ảnh trích f40/150/225, cận giày f225 và f291–292 của ca dừng; chuẩn bị clip sạch và chậm có chú thích. Duyệt chuyển động thuộc chủ dự án."
+        "CI verify push 46234852892 và PR 46234857037 thành công. Render https://github.com/maitoan2408/paper-studio-v2/actions/runs/46234857034 hoàn tất trên merge ref 829591c0a4f52454ba9a894422679186ea7f9265, renderer 8/8, audit 13 phim (minPSNR 41,20 dB), check:bake 26/26. Codex so theo tên phim toàn bộ 13 SHA SceneFrame và 7 SHA bake cục bộ với log CI; khớp đủ 64 ký tự. Artifact 15300314241. Codex render và audit cục bộ trọn hai phim: low 330 frame/41,58 dB và high 320 frame/41,66 dB. Đã xem ảnh trích f40/150/225, cận giày f225 và f291–292 của ca dừng; chuẩn bị clip sạch và chậm có chú thích. Duyệt chuyển động thuộc chủ dự án.",
+        "Hậu kiểm 3ef888549a3191d583a3e7f29445ef1ca86d092f (cha 3be3211). PR sau đó tiến tới 549afa8 do nhập PR #11 về skill và test schema. Các module đi cầu, dữ liệu phim và golden trùng SHA bàn giao. Cùng bridge-blockers.test.ts với footing.ts/outline.ts của bản sửa: cbc4032 đạt 1/9, bản sửa 9/9. Verify 422/422 trên 3ef8885, 423/423 trên 549afa8. Validate exit 0 trên 13 phim với 8 WARN cũ.",
+        "bridgeStopOnSlope PASS_TECHNICAL. Đo anchor qua SceneFrame và độ dài cung cho phim high, toX=200. Từ f291 sang f292, Tam sole.l/sole.r chuyển từ 3,540079/1,477135 px trên cbc4032 về dưới 1e−8 px; trượt tích lũy lớn nhất cả pha của Tam 7,54e−8 px trở xuống. Test đối chứng đích 180, đi từ giữa dốc theo hai hướng và mặt phẳng đạt.",
+        "bridgeFlatApproachSlope và bridgeArchResolution PASS_TECHNICAL. High, walks=[], bridge-front.friction=0,1: Tam x=300 hợp lệ, giày ngang ở f0. Cùng cảnh đổi Tam x=150, WALK_TOO_STEEP chặn dốc thật −14,2° so với 5,7°. Vòm [0,4] cao 2 giữ đỉnh y=2. Đối chiếu vòm giải tích qua 35 cấu hình độ rộng và rise âm/dương, sai số lấy mẫu lớn nhất 0,04694 px (giới hạn 0,05). Cả fixture chậu rơi trên cầu và ca chậu nghỉ trong máng cong đều đạt.",
+        "bridgeVisibleSole: các lỗi gốc đã sửa. So từng sprite/đường mặt cầu trên hai phiên bản với cạnh SVG của asset demo-cast. High, Tam sole.l f225: −2,5400 → +0,7393 px. Biến thể rise 55, scale Tam/Lan 1,5/1,15, walk 300: sole.r Tam f289 −3,8868 → +0,0175 px. Min theo các pha của hai phim high/low ở trong ngưỡng. Hình đường cầu high khớp cả 320 frame; low kéo dài phim từ 330 lên 360 frame (walk 290 → 320).",
+        "bridgeVisibleSole và bridgeWalking vẫn BLOCKED. Fixture từ m3-bridge-high, walks=[] và bridge-front.arch={from:242,to:246,rise:4}. Ở f0 Tam sole.l, loadFilm cho qua. Kiểm các đỉnh path báo +1,40 px nhưng tại x=244, giữa hai đỉnh liên tiếp của cạnh giày, khe hở thực −2,513846 px (giới hạn −0,5; tương đương −2,7652 px ở 1080p). Giữ vị trí, giảm rise về 2 còn −0,513846 px. Đối chứng giữ rise 4, dịch vòm sang [−2,2], hở +1,40 px. Phép hậu kiểm dùng hình chiếu sprite và đoạn mặt cầu trong SceneFrame, xét giao của từng cạnh khép kín với đường dọc qua mỗi đỉnh mặt. Cả footAngleOn và stancePhases hiện chỉ lấy đỉnh giày. Sửa phép giải và QA toàn cạnh; nếu tư thế thực sự bất khả thi, cần báo lý do tại hành động. Đã render và so ảnh f225, f289, f291–292 và ca gờ f0. Đợt 2 chờ chủ dự án.",
+        "CI của SHA bàn giao: verify push 46244587903 và PR 46244592293 thành công. Run https://github.com/maitoan2408/paper-studio-v2/actions/runs/46244592289 trên merge ref 2a57cf43d6d4e892fe550d2da48fd6e7ebe79797: check:renderer 8/8, audit 13 phim, minPSNR 41,20 dB, check:bake 26/26. Codex so đủ 64 ký tự, theo tên phim: 13 SHA SceneFrame và 7 SHA bake cục bộ khớp log; so run 46234857034 thì 11 SceneFrame ngoài cầu và 7 bake khớp. Hai golden cầu mới: high 3dd2a1d5e00fb343e019daa7972308e22eedae410f3219350bc723825ddddbc4; low 51ea8a4a87c79974f6e6d486f80a285fe4885a03effbfa9bb686c695b9134229. Artifact 15304019576.",
+        "Chi phí tham khảo cùng máy trên m3-bridge-high 320 frame, loadFilm + sampleAll, không gồm render. Bỏ lượt đầu, trung vị 3 lượt sau là 6,56 ms/giây phim tại cbc4032 và 10,10 ms/giây phim tại 3ef8885 (xấp xỉ 1,54 lần)."
       ]
     },
     "M4": {
