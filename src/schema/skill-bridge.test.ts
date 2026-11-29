@@ -235,3 +235,98 @@ test('Skill v5.1 → Film Engine Bridge Negative (fail-closed): tampered scene3d
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Skill v5.2 → Film Engine Bridge: compiled avian-winged-base and aquatic-wave-base packs load cleanly via loadArtPack + validateRig', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paper-studio-bridge-v52-'));
+  try {
+    // 1. Avian (2 rigs, 2+ variants, motionRef: fly)
+    const avianSpec = join(dir, 'avian.json');
+    const avianPackDir = join(dir, 'avian-pack');
+    writeFileSync(
+      avianSpec,
+      JSON.stringify({
+        meta: { packId: 'bridge-avian-v1', version: '1.0.0', title: 'Bridge Avian', seed: 88 },
+        style: 'shadowbox-moonlit',
+        scene: {
+          width: 960,
+          height: 540,
+          bgColor: '#0b1326',
+          defsSvg: '',
+          skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0b1326"/>',
+          layers3d: [{ id: 'bg-clouds', reliefRef: 'clouds-billowing-canopy', z: -2.0 }],
+        },
+        parts: [
+          makePart('a-body', 'body', 56, 40, 28, 20, { chest: [44, 16], tail: [8, 24], 'hip.l': [24, 34], 'hip.r': [34, 34] }, 'paper-cotton-300gsm'),
+          makePart('a-chest', 'body', 44, 38, 16, 22, { neck: [32, 10], 'wing.l': [22, 14], 'wing.r': [28, 16] }),
+          makePart('a-neck', 'body', 24, 28, 12, 22, { head: [14, 6] }),
+          makePart('a-head-neutral', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+          makePart('a-head-happy', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+          makePart('a-head-wonder', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+          makePart('a-crest', 'head', 22, 16, 16, 12),
+          makePart('a-wing-u', 'limb', 58, 30, 8, 15, { elbow: [50, 14] }),
+          makePart('a-wing-l', 'limb', 64, 28, 8, 14),
+          makePart('a-leg-u', 'limb', 14, 26, 7, 4, { ankle: [7, 22] }),
+          makePart('a-talon', 'foot', 20, 12, 8, 4, { sole: [12, 10] }),
+          makePart('a-tail', 'tail', 52, 22, 44, 11),
+        ],
+        rigs: [
+          { id: 'swallow-small', archetypeRef: 'avian-winged-base', rootPos: { x: 340, y: 240 }, scale: 0.85, facing: 1 },
+          { id: 'crane-tall', archetypeRef: 'avian-winged-base', rootPos: { x: 610, y: 210 }, scale: 1.15, facing: -1 },
+        ],
+        motions: [{ motionRef: 'fly' }],
+      }),
+    );
+    execFileSync(process.execPath, [COMPILE_SCRIPT, '--spec', avianSpec, '--out-pack', avianPackDir], { stdio: 'pipe' });
+    execFileSync(process.execPath, [VALIDATE_SKILL_PACK, avianPackDir], { stdio: 'pipe' });
+    const avPack = loadArtPack(avianPackDir);
+    assert.equal(avPack.assets.get('a-wing-l')?.cardstock?.paperFlex?.mode, 'wing_cup');
+    const avRig = validateRig(JSON.parse(readFileSync(join(avianPackDir, 'rig.json'), 'utf8')), avPack);
+    assert.equal(avRig.data.id, 'swallow-small');
+    assert.equal(avRig.data.boneMapping?.wingUpperL, 'wing-u.l');
+
+    // 2. Aquatic (2 rigs, 2 variants, cascading followThrough)
+    const aquaticSpec = join(dir, 'aquatic.json');
+    const aquaticPackDir = join(dir, 'aquatic-pack');
+    writeFileSync(
+      aquaticSpec,
+      JSON.stringify({
+        meta: { packId: 'bridge-aquatic-v1', version: '1.0.0', title: 'Bridge Aquatic', seed: 99 },
+        style: 'daylight-sculpted',
+        scene: {
+          width: 960,
+          height: 540,
+          bgColor: '#0e293b',
+          defsSvg: '',
+          skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0e293b"/>',
+          layers3d: [{ id: 'bg-strata', reliefRef: 'strata-mountain-mist', z: -2.2 }],
+        },
+        parts: [
+          makePart('aq-body', 'body', 56, 36, 28, 18, { chest: [48, 18], tail: [8, 18], dorsal: [28, 4], belly: [28, 32] }, 'paper-cotton-300gsm'),
+          makePart('aq-chest', 'body', 44, 34, 14, 17, { head: [38, 16], 'fin.l': [24, 24], 'fin.r': [28, 26] }),
+          makePart('aq-head-neutral', 'head', 42, 32, 12, 16),
+          makePart('aq-head-happy', 'head', 42, 32, 12, 16),
+          makePart('aq-fin-pec', 'limb', 32, 18, 26, 6),
+          makePart('aq-fin-dorsal', 'limb', 40, 22, 20, 18),
+          makePart('aq-tail1', 'tail', 36, 28, 30, 14, { tip: [6, 14] }),
+          makePart('aq-tail2', 'tail', 30, 22, 24, 11, { tip: [6, 11] }),
+          makePart('aq-tail3', 'tail', 24, 16, 18, 8, { tip: [4, 8] }),
+          makePart('aq-tail-fin', 'tail', 36, 36, 32, 18),
+        ],
+        rigs: [
+          { id: 'koi-small', archetypeRef: 'aquatic-wave-base', rootPos: { x: 320, y: 290 }, scale: 0.85, facing: 1 },
+          { id: 'koi-elder', archetypeRef: 'aquatic-wave-base', rootPos: { x: 640, y: 260 }, scale: 1.15, facing: -1 },
+        ],
+        motions: [{ motionRef: 'idle-breath' }],
+      }),
+    );
+    execFileSync(process.execPath, [COMPILE_SCRIPT, '--spec', aquaticSpec, '--out-pack', aquaticPackDir], { stdio: 'pipe' });
+    execFileSync(process.execPath, [VALIDATE_SKILL_PACK, aquaticPackDir], { stdio: 'pipe' });
+    const aqPack = loadArtPack(aquaticPackDir);
+    assert.equal(aqPack.assets.get('aq-tail-fin')?.cardstock?.paperFlex?.mode, 'tail_wave');
+    const aqRig = validateRig(JSON.parse(readFileSync(join(aquaticPackDir, 'rig.json'), 'utf8')), aqPack);
+    assert.equal(aqRig.data.id, 'koi-small');
+    assert.deepEqual(aqRig.data.followThrough?.chain, ['pelvis', 'tail1', 'tail2', 'tail3', 'tail-fin']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

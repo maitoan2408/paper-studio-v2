@@ -2818,6 +2818,231 @@ try {
     evalMotion(1.2);
     assert.deepEqual(JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop'])), heldSnap, 'dynamic parent must be 100% stateless on backward seek');
   });
+
+  // ---------------------------------------------------------------------------
+  // v5.2 Đợt 2 TDD SUITE — Avian & Aquatic Archetypes + Soft-Drape strandRef
+  // ---------------------------------------------------------------------------
+  test('v5.2 New Rig Archetypes (avian-winged-base & aquatic-wave-base): verified SHA-256, compile with motionRef & partPaperFlex across >=2 rigs and >=2 variants', () => {
+    const idx = JSON.parse(readFileSync(join(SKILL_DIR, 'assets', 'library', 'index.json'), 'utf8'));
+    const archIds = new Set((idx.archetypes ?? []).map((a) => a.id));
+    for (const req of ['biped-storybook-base', 'quadruped-fable-base', 'avian-winged-base', 'aquatic-wave-base']) {
+      assert.ok(archIds.has(req), `missing rig archetype "${req}" in index.json`);
+    }
+
+    const mkPart = (id, cat, w, h, px, py, anchors = {}, materialRef = 'paper-cotton-300gsm') => ({
+      id,
+      category: cat,
+      size: [w, h],
+      pivot: [px, py],
+      anchors,
+      materialRef,
+      svg: `<g><rect x="${-px + 2}" y="${-py + 2}" width="${w - 4}" height="${h - 4}" rx="8" fill="#d97706"/><path d="M${-px + 5} ${-py + 6} Q0 ${-py + 2} ${w - px - 5} ${-py + 6}" stroke="#fff7ed" stroke-width="1.4" fill="none"/></g>`,
+    });
+
+    // 1) Avian blueprint: 2 birds of different scales + 2 variants + motionRef: "fly" + partPaperFlex wing_cup
+    const avianBp = {
+      meta: { packId: 'v52-avian-flock', version: '1.0.0', title: 'Avian Archetype Test', seed: 521 },
+      style: 'shadowbox-moonlit',
+      scene: {
+        width: 960,
+        height: 540,
+        bgColor: '#0b1326',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0b1326"/>',
+        layers3d: [{ id: 'bg-clouds', reliefRef: 'clouds-billowing-canopy', z: -2.2 }],
+      },
+      parts: [
+        mkPart('a-body', 'body', 56, 40, 28, 20, { chest: [44, 16], tail: [8, 24], 'hip.l': [24, 34], 'hip.r': [34, 34] }),
+        mkPart('a-chest', 'body', 44, 38, 16, 22, { neck: [32, 10], 'wing.l': [22, 14], 'wing.r': [28, 16] }),
+        mkPart('a-neck', 'body', 24, 28, 12, 22, { head: [14, 6] }),
+        mkPart('a-head-neutral', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-head-happy', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-head-wonder', 'head', 42, 34, 14, 20, { crest: [14, 6] }),
+        mkPart('a-crest', 'head', 22, 16, 16, 12),
+        mkPart('a-wing-u', 'limb', 58, 30, 8, 15, { elbow: [50, 14] }),
+        mkPart('a-wing-l', 'limb', 64, 28, 8, 14),
+        mkPart('a-leg-u', 'limb', 14, 26, 7, 4, { ankle: [7, 22] }),
+        mkPart('a-talon', 'foot', 20, 12, 8, 4, { sole: [12, 10] }),
+        mkPart('a-tail', 'tail', 52, 22, 44, 11),
+      ],
+      rigs: [
+        { id: 'swallow-small', archetypeRef: 'avian-winged-base', rootPos: { x: 340, y: 240 }, scale: 0.85, facing: 1 },
+        { id: 'crane-tall', archetypeRef: 'avian-winged-base', rootPos: { x: 610, y: 210 }, scale: 1.15, facing: -1, defaultVariants: { expression: 'happy' } },
+      ],
+      motions: [{ motionRef: 'fly' }, { motionRef: 'idle-breath' }],
+    };
+    const avSpec = join(workDir, 'v52-avian.json');
+    const avPack = join(workDir, 'v52-avian-pack');
+    const avHtml = join(workDir, 'v52-avian.html');
+    writeFileSync(avSpec, JSON.stringify(avianBp));
+    const cAv = runNode(COMPILE_SCRIPT, ['--spec', avSpec, '--out-pack', avPack, '--out-html', avHtml]);
+    assert.equal(cAv.status, 0, `avian compile failed: ${cAv.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [avPack]).status, 0, 'avian validate_pack failed');
+    const avMan = JSON.parse(readFileSync(join(avPack, 'manifest.json'), 'utf8'));
+    const wingAsset = avMan.assets.find((a) => a.id === 'a-wing-l');
+    assert.equal(wingAsset?.cardstock?.paperFlex?.mode, 'wing_cup', 'avian wing part must inherit paperFlex mode=wing_cup');
+
+    // 2) Aquatic blueprint: 2 fish of different scales + variants + motionRef: "idle-breath" + tail_wave paperFlex
+    const aqBp = {
+      meta: { packId: 'v52-aquatic-school', version: '1.0.0', title: 'Aquatic Archetype Test', seed: 522 },
+      style: 'daylight-sculpted',
+      scene: {
+        width: 960,
+        height: 540,
+        bgColor: '#0e293b',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#0e293b"/>',
+        layers3d: [{ id: 'bg-strata', reliefRef: 'strata-mountain-mist', z: -2.4 }],
+      },
+      parts: [
+        mkPart('aq-body', 'body', 56, 36, 28, 18, { chest: [48, 18], tail: [8, 18], dorsal: [28, 4], belly: [28, 32] }),
+        mkPart('aq-chest', 'body', 44, 34, 14, 17, { head: [38, 16], 'fin.l': [24, 24], 'fin.r': [28, 26] }),
+        mkPart('aq-head-neutral', 'head', 42, 32, 12, 16),
+        mkPart('aq-head-happy', 'head', 42, 32, 12, 16),
+        mkPart('aq-fin-pec', 'limb', 32, 18, 26, 6),
+        mkPart('aq-fin-dorsal', 'limb', 40, 22, 20, 18),
+        mkPart('aq-tail1', 'tail', 36, 28, 30, 14, { tip: [6, 14] }),
+        mkPart('aq-tail2', 'tail', 30, 22, 24, 11, { tip: [6, 11] }),
+        mkPart('aq-tail3', 'tail', 24, 16, 18, 8, { tip: [4, 8] }),
+        mkPart('aq-tail-fin', 'tail', 36, 36, 32, 18),
+      ],
+      rigs: [
+        { id: 'koi-small', archetypeRef: 'aquatic-wave-base', rootPos: { x: 320, y: 290 }, scale: 0.85, facing: 1 },
+        { id: 'koi-elder', archetypeRef: 'aquatic-wave-base', rootPos: { x: 640, y: 260 }, scale: 1.15, facing: -1, defaultVariants: { expression: 'happy' } },
+      ],
+      motions: [{ motionRef: 'idle-breath' }],
+    };
+    const aqSpec = join(workDir, 'v52-aquatic.json');
+    const aqPack = join(workDir, 'v52-aquatic-pack');
+    const aqHtml = join(workDir, 'v52-aquatic.html');
+    writeFileSync(aqSpec, JSON.stringify(aqBp));
+    const cAq = runNode(COMPILE_SCRIPT, ['--spec', aqSpec, '--out-pack', aqPack, '--out-html', aqHtml]);
+    assert.equal(cAq.status, 0, `aquatic compile failed: ${cAq.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [aqPack]).status, 0, 'aquatic validate_pack failed');
+    const aqMan = JSON.parse(readFileSync(join(aqPack, 'manifest.json'), 'utf8'));
+    const tailFinAsset = aqMan.assets.find((a) => a.id === 'aq-tail-fin');
+    assert.equal(tailFinAsset?.cardstock?.paperFlex?.mode, 'tail_wave', 'aquatic tail fin must inherit paperFlex mode=tail_wave');
+  });
+
+  test('v5.2 Soft-Drape Strands Library (strandRef): 3 verified presets auto-bind via boneMapping across >=2 rigs; unknown ref fails closed', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const cliList = runNode(LIB_CLI, ['list', '--kind', 'strand-preset', '--json']);
+    assert.equal(cliList.status, 0, `library_cli list strand-preset failed: ${cliList.stderr}`);
+    const ids = new Set((cliList.json?.components ?? []).map((x) => x.id));
+    for (const req of ['strand-hair-flowing', 'strand-scarf-ribbon', 'strand-cape-drape']) {
+      assert.ok(ids.has(req), `missing strand preset "${req}"`);
+    }
+
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    // Auto-bind bone via boneMapping (no explicit bone field!) + local overrides across 2 rigs
+    bp.rigs[0].strands = [
+      { id: 'hair_main', strandRef: 'strand-hair-flowing', fill: '#2c1e1a' },
+      { id: 'scarf_tail', strandRef: { id: 'strand-scarf-ribbon', overrides: { fill: '#b91c1c' } } },
+    ];
+    bp.rigs[1].strands = [
+      { id: 'traveler_cape', strandRef: 'strand-cape-drape', fill: '#1e3a5f', length: 78 },
+    ];
+    const pSpec = join(workDir, 'v52-strands.json');
+    const pHtml = join(workDir, 'v52-strands.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `strandRef compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    const stub = createDomStub();
+    const ctx = vm.createContext(stub);
+    vm.runInContext(`${match[1]}\nthis.__TEST__ = { evalMotion, renderAll };`, ctx);
+    ctx.__TEST__.evalMotion(0.6);
+    ctx.__TEST__.renderAll(0.6, 0, 0);
+    const heroesHtml = stub.document.getElementById('layerHeroes').innerHTML;
+    assert.ok(heroesHtml.includes('data-strand="hair_main"'), 'strand-hair-flowing must render in SVG');
+    assert.ok(heroesHtml.includes('data-strand="scarf_tail"'), 'strand-scarf-ribbon must render in SVG');
+    assert.ok(heroesHtml.includes('data-strand="traveler_cape"'), 'strand-cape-drape must render in SVG');
+
+    // Negative 1: unknown strandRef -> BP_STRAND_NOT_FOUND
+    const bpBad = makeV52BipedTwoCharBlueprint('svg2d');
+    bpBad.rigs[0].strands = [{ id: 'bad_s', strandRef: 'strand-nonexistent' }];
+    const pBad = join(workDir, 'v52-strands-bad.json');
+    writeFileSync(pBad, JSON.stringify(bpBad));
+    const cBad = runNode(COMPILE_SCRIPT, ['--spec', pBad, '--check']);
+    assert.equal(cBad.status, 1);
+    assert.ok(cBad.json?.errors?.some((e) => e.code === 'BP_STRAND_NOT_FOUND'), `expected BP_STRAND_NOT_FOUND, got ${cBad.stdout}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // v5.2 Đợt 3 TDD SUITE — Expanded Craft Library (Expressions, Hair/Hats, PBR, 3D Reliefs)
+  // ---------------------------------------------------------------------------
+  test('v5.2 Expanded Craft Library: +10 2D SVGs (6 faces + 4 hair/hats), +3 PBR materials, +3 3D reliefs pass verify & compile across >=2 rigs and >=2 variants', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const idx = JSON.parse(readFileSync(join(SKILL_DIR, 'assets', 'library', 'index.json'), 'utf8'));
+    const compIds = new Set((idx.components ?? []).map((c) => c.id));
+    const newSvgs = [
+      'mouth-gentle-smile',
+      'mouth-open-joy',
+      'mouth-surprised-o',
+      'brow-soft-arch',
+      'brow-determined',
+      'eye-blink-closed',
+      'hair-bob-layered',
+      'hair-bun-ribbon',
+      'hat-straw-wide',
+      'hat-wizard-folded',
+    ];
+    for (const id of newSvgs) assert.ok(compIds.has(id), `missing new 2D SVG component "${id}" in index.json`);
+    assert.ok(idx.components.length >= 44, `expected >= 44 library SVG components, got ${idx.components.length}`);
+
+    const matIds = new Set((idx.materials ?? []).map((m) => m.id));
+    for (const id of ['paper-gold-foil', 'paper-vellum-frosted', 'paper-velvet-night']) {
+      assert.ok(matIds.has(id), `missing new PBR material "${id}" in index.json`);
+    }
+    const relIds = new Set((idx.reliefs3d ?? []).map((r) => r.id));
+    for (const id of ['arch-pavilion-lightbox', 'water-ripple-strata', 'frame-lantern-proscenium']) {
+      assert.ok(relIds.has(id), `missing new 3D relief preset "${id}" in index.json`);
+    }
+
+    // Compile a sculpted3d multi-rig + multi-variant blueprint using the new library items via kitRef + materialRef + reliefRef
+    const bp = makeV52BipedTwoCharBlueprint('sculpted3d');
+    bp.style = 'lightbox-led';
+    bp.scene.layers3d = [
+      { id: 'bg-water', reliefRef: 'water-ripple-strata', z: -2.2 },
+      { id: 'mid-pavilion', reliefRef: 'arch-pavilion-lightbox', z: -1.3 },
+      { id: 'fg-frame', reliefRef: 'frame-lantern-proscenium', z: 1.2 },
+    ];
+    // Bind new expression & hat components via kitRef + new PBR materials via materialRef
+    const faceNeutral = bp.parts.find((p) => p.id === 'face-neutral');
+    const faceHappy = bp.parts.find((p) => p.id === 'face-happy');
+    const faceWonder = bp.parts.find((p) => p.id === 'face-wonder');
+    faceNeutral.kitRef = { id: 'mouth-gentle-smile', tokens: { LIP: '#b85442' } };
+    delete faceNeutral.svg;
+    faceNeutral.materialRef = 'paper-vellum-frosted';
+    faceHappy.kitRef = { id: 'mouth-open-joy', tokens: { LIP: '#c94a3d' } };
+    delete faceHappy.svg;
+    faceHappy.materialRef = 'paper-gold-foil';
+    faceWonder.kitRef = { id: 'mouth-surprised-o', tokens: { LIP: '#a84239' } };
+    delete faceWonder.svg;
+    faceWonder.materialRef = 'paper-velvet-night';
+
+    bp.parts.push({ id: 'hat-a', category: 'head', kitRef: { id: 'hat-straw-wide' }, materialRef: 'paper-gold-foil' });
+    bp.parts.push({ id: 'hair-a', category: 'head', kitRef: { id: 'hair-bob-layered' }, materialRef: 'paper-velvet-night' });
+
+    const pSpec = join(workDir, 'v52-expanded-lib.json');
+    const pPack = join(workDir, 'v52-expanded-lib-pack');
+    const pHtml = join(workDir, 'v52-expanded-lib.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-pack', pPack, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `expanded library compile failed: ${c.stdout}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [pPack]).status, 0, 'expanded library validate_pack failed');
+
+    const verify = runNode(LIB_CLI, ['verify', '--json']);
+    assert.equal(verify.status, 0, `library_cli verify failed: ${verify.stderr}`);
+    assert.ok(verify.json?.counts?.svg2dLibrary >= 44);
+    assert.ok(verify.json?.counts?.pbrMaterials >= 7);
+    assert.ok(verify.json?.counts?.reliefs3d >= 8);
+    assert.ok(verify.json?.counts?.archetypes >= 4);
+    assert.ok(verify.json?.counts?.motions >= 6);
+    assert.ok(verify.json?.counts?.strands >= 3);
+  });
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

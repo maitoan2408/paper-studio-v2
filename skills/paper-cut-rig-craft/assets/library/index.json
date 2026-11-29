@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "5.2.0",
-  "count": 34,
+  "count": 44,
   "families": [
     "anatomy",
     "garments",
@@ -10,6 +10,131 @@
     "frames"
   ],
   "components": [
+    {
+      "id": "brow-determined",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/brow-determined.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "BROW",
+        "HIGHLIGHT",
+        "CREASE"
+      ],
+      "primitives": 4,
+      "craftScore": 47,
+      "sha256": "cd0cd04abeff53d5d241a026a829ed0d3a9453100852d7f3bd6af444c1118d8a",
+      "description": "Crisp angled determined eyebrow pair with folded paper ridge, center furrow crease, and warm edge rim."
+    },
+    {
+      "id": "brow-soft-arch",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/brow-soft-arch.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "BROW",
+        "HIGHLIGHT",
+        "SHADOW"
+      ],
+      "primitives": 4,
+      "craftScore": 59,
+      "sha256": "66db124400992b39c927089762871a4422a705abc998e8bd6ef7c1debb569173",
+      "description": "Gentle arched paper-cut eyebrow pair with tapered tips, subtle top paper highlight, and soft brow-bone shadow."
+    },
+    {
+      "id": "ear-pointed-fable",
+      "family": "anatomy",
+      "category": "head",
+      "file": "anatomy/ear-pointed-fable.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "OUTER",
+        "INNER",
+        "DARK",
+        "TUFT"
+      ],
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "06630e3be7e028d5866b556c30a1846ac85004b23bb8d98be3054ba7e87306f0",
+      "description": "Pointed fable/fox/hare ear with curved outer ridge, soft velvet inner hollow, and tufted base fur."
+    },
+    {
+      "id": "eye-blink-closed",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/eye-blink-closed.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "LASH",
+        "LID",
+        "BLUSH",
+        "BROW"
+      ],
+      "primitives": 5,
+      "craftScore": 59,
+      "sha256": "61b1cf6c578dd81e780df6883efe7328c0d495588f5e917839be8bdfdf4a29d0",
+      "description": "Peaceful closed/blinking downward eyelid arc with upper lid shadow fold, delicate curved lash ticks, and rosy cheek glow."
+    },
+    {
+      "id": "eye-happy-arc",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/eye-happy-arc.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "LASH",
+        "BROW",
+        "BLUSH",
+        "LID"
+      ],
+      "primitives": 5,
+      "craftScore": 59,
+      "sha256": "769c1ad2179ebff480c15f0a30cdb5d422fa5f552ff4524890183b5d8c8e7085",
+      "description": "Joyful smiling curved eye arc with subtle cheek blush, double upper lash ticks, and soft eyelid crease."
+    },
+    {
+      "id": "eye-wide-wonder",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/eye-wide-wonder.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "SCLERA",
+        "IRIS",
+        "IRIS_LIGHT",
+        "LASH",
+        "BROW"
+      ],
+      "primitives": 8,
+      "craftScore": 76,
+      "sha256": "7709751dfda23fafa9ff0e98dc1b5ab1a0d2f4e69a3abee9d050bb0be4732ff0",
+      "description": "Luminous wide-open wonder eye with dual star catchlights, deep iris ring, upper lash arch, and raised brow."
+    },
     {
       "id": "head-front-storybook",
       "family": "anatomy",
@@ -63,47 +188,88 @@
       "description": "Classic paper-cut side-profile head (faces +x) with clear nose bridge, chin silhouette, tucked chignon bun, and blinking profile eye."
     },
     {
-      "id": "eye-happy-arc",
+      "id": "hoof-ungulate",
       "family": "anatomy",
-      "category": "face",
-      "file": "anatomy/eye-happy-arc.json",
+      "category": "limb",
+      "file": "anatomy/hoof-ungulate.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "LASH",
-        "BROW",
-        "BLUSH",
-        "LID"
+        "FUR",
+        "FUR_DARK",
+        "HOOF",
+        "HOOF_RIM"
+      ],
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "efec28b5e4c128a1b3090ad557ff0bfe93e159671f36f7b49b7e0cbe505845a6",
+      "description": "Sculpted deer/foal split hoof with fetlock tuft, bevel highlight, and grounded flat sole."
+    },
+    {
+      "id": "mouth-gentle-smile",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/mouth-gentle-smile.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "LIP",
+        "LIP_LIGHT",
+        "DIMPLE",
+        "SHADOW"
+      ],
+      "primitives": 4,
+      "craftScore": 59,
+      "sha256": "0ce233b659b7a7ebef3cdd535dc6d3da994eafb9189c2ba67b913ab08d3410bd",
+      "description": "Warm closed paper-cut smile with softly curved lip arc, corner dimple ticks, rosy lip tint, and subtle under-lip shadow."
+    },
+    {
+      "id": "mouth-open-joy",
+      "family": "anatomy",
+      "category": "face",
+      "file": "anatomy/mouth-open-joy.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "CAVITY",
+        "TONGUE",
+        "TEETH",
+        "LIP"
       ],
       "primitives": 5,
       "craftScore": 59,
-      "sha256": "769c1ad2179ebff480c15f0a30cdb5d422fa5f552ff4524890183b5d8c8e7085",
-      "description": "Joyful smiling curved eye arc with subtle cheek blush, double upper lash ticks, and soft eyelid crease."
+      "sha256": "ae2627807095220d61a765ab248e851292855d034f418ea29dc90fd01bb0953e",
+      "description": "Joyful open laughing mouth with curved upper lip rim, deep interior cavity, warm rosy tongue, and bright upper teeth crescent."
     },
     {
-      "id": "eye-wide-wonder",
+      "id": "mouth-surprised-o",
       "family": "anatomy",
       "category": "face",
-      "file": "anatomy/eye-wide-wonder.json",
+      "file": "anatomy/mouth-surprised-o.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "SCLERA",
-        "IRIS",
-        "IRIS_LIGHT",
-        "LASH",
-        "BROW"
+        "CAVITY",
+        "INNER",
+        "LIP",
+        "HIGHLIGHT"
       ],
-      "primitives": 8,
-      "craftScore": 76,
-      "sha256": "7709751dfda23fafa9ff0e98dc1b5ab1a0d2f4e69a3abee9d050bb0be4732ff0",
-      "description": "Luminous wide-open wonder eye with dual star catchlights, deep iris ring, upper lash arch, and raised brow."
+      "primitives": 5,
+      "craftScore": 54,
+      "sha256": "e55f2faa5e9565400ce19f6ce4e673eeebf292e9a516de0b3d0d488dcae1da7d",
+      "description": "Curious surprised oval 'O' mouth with recessed dark interior, lower lip crescent highlight, and soft chin shadow."
     },
     {
       "id": "paw-quadruped",
@@ -122,73 +288,9 @@
         "PAD"
       ],
       "primitives": 5,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "8bec7485760338759cd584b63a682ee5e51f053dfbe49ae9c04644f809c84d5b",
       "description": "Articulated woodland creature paw with layered ankle ruff, sculpted toe contours, and soft paw-pad shadow."
-    },
-    {
-      "id": "hoof-ungulate",
-      "family": "anatomy",
-      "category": "limb",
-      "file": "anatomy/hoof-ungulate.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "FUR",
-        "FUR_DARK",
-        "HOOF",
-        "HOOF_RIM"
-      ],
-      "primitives": 5,
-      "craftScore": 78,
-      "sha256": "efec28b5e4c128a1b3090ad557ff0bfe93e159671f36f7b49b7e0cbe505845a6",
-      "description": "Sculpted deer/foal split hoof with fetlock tuft, bevel highlight, and grounded flat sole."
-    },
-    {
-      "id": "wing-feathered-spread",
-      "family": "anatomy",
-      "category": "limb",
-      "file": "anatomy/wing-feathered-spread.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox",
-        "shadow-craft"
-      ],
-      "tokens": [
-        "PRIMARY",
-        "COVERT",
-        "CREAM",
-        "QUILL"
-      ],
-      "primitives": 4,
-      "craftScore": 78,
-      "sha256": "f145605a591b803be34531b38ca33877b6ba60e4624433adb4c8a12db843036a",
-      "description": "Three-tier paper-cut bird/owl/creature wing with overlapping scalloped primaries, covert feathers, and warm quill highlights."
-    },
-    {
-      "id": "ear-pointed-fable",
-      "family": "anatomy",
-      "category": "head",
-      "file": "anatomy/ear-pointed-fable.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "OUTER",
-        "INNER",
-        "DARK",
-        "TUFT"
-      ],
-      "primitives": 5,
-      "craftScore": 78,
-      "sha256": "06630e3be7e028d5866b556c30a1846ac85004b23bb8d98be3054ba7e87306f0",
-      "description": "Pointed fable/fox/hare ear with curved outer ridge, soft velvet inner hollow, and tufted base fur."
     },
     {
       "id": "tail-plume-layered",
@@ -207,7 +309,7 @@
         "RIM"
       ],
       "primitives": 4,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "f2e767bc23a2c025459c449557a9f1f0cff4915f5f00d27794e1332b2623475d",
       "description": "Curved plumed woodland tail with contrasting cream brush tip, notched paper fur cuts, and inner shadow fold."
     },
@@ -229,36 +331,58 @@
         "BUCKLE"
       ],
       "primitives": 8,
-      "craftScore": 100,
+      "craftScore": 96,
       "sha256": "30737d30e814af6039a7c82f8ae4ae9754bebaf8f4ff61e461ab1a391842d310",
       "description": "Layered storybook artisan tunic torso with shoulder yoke, stitched hem, leather waist belt, brass buckle, and linen weave."
     },
     {
-      "id": "collar-folded",
+      "id": "wing-feathered-spread",
+      "family": "anatomy",
+      "category": "limb",
+      "file": "anatomy/wing-feathered-spread.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox",
+        "shadow-craft"
+      ],
+      "tokens": [
+        "PRIMARY",
+        "COVERT",
+        "CREAM",
+        "QUILL"
+      ],
+      "primitives": 4,
+      "craftScore": 68,
+      "sha256": "f145605a591b803be34531b38ca33877b6ba60e4624433adb4c8a12db843036a",
+      "description": "Three-tier paper-cut bird/owl/creature wing with overlapping scalloped primaries, covert feathers, and warm quill highlights."
+    },
+    {
+      "id": "apron-stitched",
       "family": "garments",
       "category": "body",
-      "file": "garments/collar-folded.json",
+      "file": "garments/apron-stitched.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "MAIN",
+        "LINEN",
         "SHADOW",
-        "TRIM",
-        "BUTTON"
+        "TIE",
+        "STITCH"
       ],
-      "primitives": 4,
-      "craftScore": 81,
-      "sha256": "4e42ea50a025e231a0430faba6d3f45167f3387030215809a0bcbf46cb549136",
-      "description": "Crisp folded Peter-Pan / storybook collar with layered wings, shadow crease, and contrasting trim stitch."
+      "primitives": 6,
+      "craftScore": 96,
+      "sha256": "312ff305350563c75a2727bee78b98f3e195efa9a6592294e825889e5bd1be3d",
+      "description": "Craftsperson linen apron with waist tie-band, patch pocket, cross-stitch hem, and soft fabric folds."
     },
     {
-      "id": "scarf-draped",
+      "id": "beret-artisan",
       "family": "garments",
-      "category": "body",
-      "file": "garments/scarf-draped.json",
+      "category": "head",
+      "file": "garments/beret-artisan.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
@@ -267,13 +391,13 @@
       "tokens": [
         "MAIN",
         "DARK",
-        "STRIPE",
-        "RIM"
+        "BAND",
+        "SHEEN"
       ],
-      "primitives": 6,
-      "craftScore": 97,
-      "sha256": "6c3a6008c829cbb073849ce6b4045ed77ac2847c7cec41297eeb9f0782536de4",
-      "description": "Cozy knitted neck scarf wrap with folded knot, ribbed wool stripe bands, and warm shadow depth."
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "cc25c0cf59c0d6bef2aa9b0b650c3721b90f19b383c98e290c8ca6c551b998c6",
+      "description": "Tilted wool felt artisan beret with pinched crown stem, stitched rim band, and soft upper highlight."
     },
     {
       "id": "cape-layered",
@@ -293,73 +417,30 @@
         "CLASP"
       ],
       "primitives": 9,
-      "craftScore": 88,
+      "craftScore": 78,
       "sha256": "22cfdd7fee25838b7ea14116d61e9da5d68880224ebf47050b80a5fdaa740cd5",
       "description": "Traveller shoulder cape with double scalloped mantle tiers, brass clasp, and deep paper-fold pleats."
     },
     {
-      "id": "beret-artisan",
-      "family": "garments",
-      "category": "head",
-      "file": "garments/beret-artisan.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "MAIN",
-        "DARK",
-        "BAND",
-        "SHEEN"
-      ],
-      "primitives": 5,
-      "craftScore": 78,
-      "sha256": "cc25c0cf59c0d6bef2aa9b0b650c3721b90f19b383c98e290c8ca6c551b998c6",
-      "description": "Tilted wool felt artisan beret with pinched crown stem, stitched rim band, and soft upper highlight."
-    },
-    {
-      "id": "hood-cloak",
-      "family": "garments",
-      "category": "head",
-      "file": "garments/hood-cloak.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox",
-        "shadow-craft"
-      ],
-      "tokens": [
-        "MAIN",
-        "DARK",
-        "RIM",
-        "STITCH"
-      ],
-      "primitives": 5,
-      "craftScore": 77,
-      "sha256": "ed98de68d108baf485138010383f273dcac5dd458675d47694611733fbc8983f",
-      "description": "Draped storybook cloak hood with pointed back fold, shadowed inner opening, and stitched rolled brim."
-    },
-    {
-      "id": "apron-stitched",
+      "id": "collar-folded",
       "family": "garments",
       "category": "body",
-      "file": "garments/apron-stitched.json",
+      "file": "garments/collar-folded.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "LINEN",
+        "MAIN",
         "SHADOW",
-        "TIE",
-        "STITCH"
+        "TRIM",
+        "BUTTON"
       ],
-      "primitives": 6,
-      "craftScore": 100,
-      "sha256": "312ff305350563c75a2727bee78b98f3e195efa9a6592294e825889e5bd1be3d",
-      "description": "Craftsperson linen apron with waist tie-band, patch pocket, cross-stitch hem, and soft fabric folds."
+      "primitives": 4,
+      "craftScore": 71,
+      "sha256": "4e42ea50a025e231a0430faba6d3f45167f3387030215809a0bcbf46cb549136",
+      "description": "Crisp folded Peter-Pan / storybook collar with layered wings, shadow crease, and contrasting trim stitch."
     },
     {
       "id": "crown-papercut",
@@ -379,9 +460,140 @@
         "RIM"
       ],
       "primitives": 8,
-      "craftScore": 80,
+      "craftScore": 70,
       "sha256": "9e456ffb7b5a1aeb1be40cbfd7c578cb56669563b1e54add433a887f20c5477f",
       "description": "Filigree paper-cut circlet crown with five spires, diamond kirigami cutouts, and pearl-bead tips."
+    },
+    {
+      "id": "hair-bob-layered",
+      "family": "garments",
+      "category": "head",
+      "file": "garments/hair-bob-layered.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "HAIR_MAIN",
+        "HAIR_DARK",
+        "HAIR_SHEEN",
+        "PIN"
+      ],
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "8f63936c7f6dd37b81d1b2d1bdbf91189650f2ef3cfc86f9dac6d2a0acfb7312",
+      "description": "Layered paper-cut bob haircut with parted front bangs, curved side locks, specular sheen ribbon, and tucked nape shadow."
+    },
+    {
+      "id": "hair-bun-ribbon",
+      "family": "garments",
+      "category": "head",
+      "file": "garments/hair-bun-ribbon.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox",
+        "shadow-craft"
+      ],
+      "tokens": [
+        "HAIR_MAIN",
+        "HAIR_DARK",
+        "HAIR_SHEEN",
+        "RIBBON",
+        "RIBBON_LIGHT"
+      ],
+      "primitives": 7,
+      "craftScore": 75,
+      "sha256": "c1146a4191c04d0e7de54c82e9cb42c0a11195a6ef5132bf5fd0ac71704e0ac3",
+      "description": "Sculpted storybook top chignon hair bun tied with a crisp folded paper ribbon bow, trailing ribbon ends, and coiled sheen."
+    },
+    {
+      "id": "hat-straw-wide",
+      "family": "garments",
+      "category": "head",
+      "file": "garments/hat-straw-wide.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "STRAW",
+        "STRAW_SHADOW",
+        "STRAW_LIGHT",
+        "BAND",
+        "BAND_TRIM"
+      ],
+      "primitives": 7,
+      "craftScore": 78,
+      "sha256": "438d4ffd102ef78a4b16402c3d126ba30592dfa182c763dd2f57f857c3960ac1",
+      "description": "Woven artisan wide-brim straw hat with domed crown, concentric weave arcs, cast brim underside shadow, and knotted fabric band."
+    },
+    {
+      "id": "hat-wizard-folded",
+      "family": "garments",
+      "category": "head",
+      "file": "garments/hat-wizard-folded.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox",
+        "shadow-craft"
+      ],
+      "tokens": [
+        "MAIN",
+        "SHADOW",
+        "BAND",
+        "GOLD"
+      ],
+      "primitives": 8,
+      "craftScore": 75,
+      "sha256": "4af30299840756a43f99a024ba56bf28f3ea3b933d2e9d651499425368c8aaee",
+      "description": "Folded paper storybook pointed wizard/astrologer hat with curved floppy tip, gilded buckle band, crease facets, and star cutouts."
+    },
+    {
+      "id": "hood-cloak",
+      "family": "garments",
+      "category": "head",
+      "file": "garments/hood-cloak.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox",
+        "shadow-craft"
+      ],
+      "tokens": [
+        "MAIN",
+        "DARK",
+        "RIM",
+        "STITCH"
+      ],
+      "primitives": 5,
+      "craftScore": 71,
+      "sha256": "ed98de68d108baf485138010383f273dcac5dd458675d47694611733fbc8983f",
+      "description": "Draped storybook cloak hood with pointed back fold, shadowed inner opening, and stitched rolled brim."
+    },
+    {
+      "id": "scarf-draped",
+      "family": "garments",
+      "category": "body",
+      "file": "garments/scarf-draped.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "MAIN",
+        "DARK",
+        "STRIPE",
+        "RIM"
+      ],
+      "primitives": 6,
+      "craftScore": 93,
+      "sha256": "6c3a6008c829cbb073849ce6b4045ed77ac2847c7cec41297eeb9f0782536de4",
+      "description": "Cozy knitted neck scarf wrap with folded knot, ribbed wool stripe bands, and warm shadow depth."
     },
     {
       "id": "blossom-cluster",
@@ -401,7 +613,7 @@
         "LEAF_DARK"
       ],
       "primitives": 10,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "6278b3b67c165912ec6a4030ecd6628c2fd1521693bdd042340f8123ced38366",
       "description": "Layered 5-petal storybook blossom cluster with golden center stamens, unopened bud, and dual-tone notched leaves."
     },
@@ -422,52 +634,31 @@
         "STEM"
       ],
       "primitives": 5,
-      "craftScore": 70,
+      "craftScore": 64,
       "sha256": "db6e227d7ddd7097f697914b8f244725a38d876cac5dc633f668b32bf1f8814b",
       "description": "Arching woodland fern frond with paired tapered pinnae and an unrolling fiddlehead spiral tip."
     },
     {
-      "id": "reed-clump",
+      "id": "ivy-vine-swirl",
       "family": "botanicals",
       "category": "prop",
-      "file": "botanicals/reed-clump.json",
+      "file": "botanicals/ivy-vine-swirl.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
-        "paper-lightbox"
+        "paper-lightbox",
+        "shadow-craft"
       ],
       "tokens": [
-        "BLADE",
-        "BLADE_DARK",
-        "HEAD",
-        "HEAD_RIM"
+        "VINE",
+        "LEAF_A",
+        "LEAF_B",
+        "VEIN"
       ],
-      "primitives": 8,
-      "craftScore": 85,
-      "sha256": "5d38fdd9f2049885b22c05690d8fdeecfe308ebbcfd017df1a0e208d4a7bb1d9",
-      "description": "Waterfront cattail reeds and curved sedge blades with split light/shadow stalks and velvety brown heads."
-    },
-    {
-      "id": "pine-bough-layered",
-      "family": "botanicals",
-      "category": "prop",
-      "file": "botanicals/pine-bough-layered.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "NEEDLE_DARK",
-        "NEEDLE_MAIN",
-        "NEEDLE_LIGHT",
-        "BARK",
-        "TIP"
-      ],
-      "primitives": 5,
-      "craftScore": 78,
-      "sha256": "07239dcdb38b12dd0b5317172a718680f48e5d3e4553ea2b778d38c0cd3b35a5",
-      "description": "Asymmetric layered evergreen pine bough with serrated needle fans, warm bark stem, and frost/dew highlight tips."
+      "primitives": 6,
+      "craftScore": 75,
+      "sha256": "80717ff214101a61aec13c904e18f2520014f366d6db94b60568b37fd9084cdf",
+      "description": "Flowing S-curved ivy vine spray with heart-shaped two-tone leaves and curling botanical tendrils."
     },
     {
       "id": "mushroom-storybook",
@@ -488,75 +679,73 @@
         "MOSS"
       ],
       "primitives": 11,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "ca244130d314dcca74e56d46fc98d0741dceee1bcc60a90d496eec7ea9ca5d30",
       "description": "Paired woodland toadstools with curved spotted caps, fluted cream gills, tapered stems, and mossy base tuft."
     },
     {
-      "id": "ivy-vine-swirl",
+      "id": "pine-bough-layered",
       "family": "botanicals",
       "category": "prop",
-      "file": "botanicals/ivy-vine-swirl.json",
+      "file": "botanicals/pine-bough-layered.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
-        "paper-lightbox",
-        "shadow-craft"
+        "paper-lightbox"
       ],
       "tokens": [
-        "VINE",
-        "LEAF_A",
-        "LEAF_B",
-        "VEIN"
+        "NEEDLE_DARK",
+        "NEEDLE_MAIN",
+        "NEEDLE_LIGHT",
+        "BARK",
+        "TIP"
+      ],
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "07239dcdb38b12dd0b5317172a718680f48e5d3e4553ea2b778d38c0cd3b35a5",
+      "description": "Asymmetric layered evergreen pine bough with serrated needle fans, warm bark stem, and frost/dew highlight tips."
+    },
+    {
+      "id": "reed-clump",
+      "family": "botanicals",
+      "category": "prop",
+      "file": "botanicals/reed-clump.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "BLADE",
+        "BLADE_DARK",
+        "HEAD",
+        "HEAD_RIM"
+      ],
+      "primitives": 8,
+      "craftScore": 75,
+      "sha256": "5d38fdd9f2049885b22c05690d8fdeecfe308ebbcfd017df1a0e208d4a7bb1d9",
+      "description": "Waterfront cattail reeds and curved sedge blades with split light/shadow stalks and velvety brown heads."
+    },
+    {
+      "id": "bell-brass-ribbon",
+      "family": "props",
+      "category": "prop",
+      "file": "props/bell-brass-ribbon.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "BRASS",
+        "DARK",
+        "RIM",
+        "RIBBON"
       ],
       "primitives": 6,
-      "craftScore": 81,
-      "sha256": "80717ff214101a61aec13c904e18f2520014f366d6db94b60568b37fd9084cdf",
-      "description": "Flowing S-curved ivy vine spray with heart-shaped two-tone leaves and curling botanical tendrils."
-    },
-    {
-      "id": "signpost-timber",
-      "family": "props",
-      "category": "prop",
-      "file": "props/signpost-timber.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "WOOD",
-        "WOOD_DARK",
-        "PLAQUE",
-        "NAIL",
-        "MOSS"
-      ],
-      "primitives": 9,
-      "craftScore": 80,
-      "sha256": "645799bd4091f2a430a9d1b90a3a98246da91449e8323243a7998dfd42454da4",
-      "description": "Weathered timber crossroads signpost with layered arrow plaques, wood-grain strokes, iron nails, and mossy post base."
-    },
-    {
-      "id": "crate-flour-sack",
-      "family": "props",
-      "category": "prop",
-      "file": "props/crate-flour-sack.json",
-      "styles": [
-        "storybook-gouache",
-        "paper-popup",
-        "paper-lightbox"
-      ],
-      "tokens": [
-        "WOOD",
-        "WOOD_DARK",
-        "SACK",
-        "SACK_SHADOW",
-        "TWINE"
-      ],
-      "primitives": 9,
-      "craftScore": 88,
-      "sha256": "12261ebb67b4236b59a87a74f86b225b1de0ffb9cb33aabdce40eb4c691414fc",
-      "description": "Artisan market wooden slatted crate paired with a tied burlap flour sack, twine cord, and stitched corner patch."
+      "craftScore": 75,
+      "sha256": "264178ebc00ae2682145c1b89b7d5236f83ad779afb97747016c470abff3025b",
+      "description": "Festive hanging brass bell with warm specular streak, rounded clapper, and knotted paper ribbon bow."
     },
     {
       "id": "book-open-storybook",
@@ -576,31 +765,30 @@
         "INK"
       ],
       "primitives": 5,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "971c13aa2e84553b4ad6f18c2bf2d03e9254fc433b9e53831fc58154f6656455",
       "description": "Open illustrated pop-up storybook with fanned cream pages, embossed leather cover, and trailing crimson ribbon bookmark."
     },
     {
-      "id": "teacup-steaming",
+      "id": "bridge-arch-stone",
       "family": "props",
       "category": "prop",
-      "file": "props/teacup-steaming.json",
+      "file": "props/bridge-arch-stone.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "CUP",
-        "SHADE",
-        "MOTIF",
-        "TEA",
-        "STEAM"
+        "STONE",
+        "STONE_DARK",
+        "CAP",
+        "MOSS"
       ],
-      "primitives": 8,
-      "craftScore": 88,
-      "sha256": "ebe0901ca637370ba4403407c88474465defaaff3d96cfb7846bc74afabe53c3",
-      "description": "Porcelain craft teacup on scalloped saucer with cobalt floral band, warm tea surface, and curling steam ribbons."
+      "primitives": 5,
+      "craftScore": 68,
+      "sha256": "efcd7f0ee8613c1d30d679b93459c07b4c614a34de94cf4b930bd0ba01eb29b5",
+      "description": "Cut-paper arched stone footbridge segment with carved voussoir keystones, parapet rail, and hanging ivy moss."
     },
     {
       "id": "compass-brass",
@@ -620,93 +808,75 @@
         "NEEDLE_S"
       ],
       "primitives": 7,
-      "craftScore": 69,
+      "craftScore": 59,
       "sha256": "df44692be07cf3b5e9ef8a4240a511e1ef80cde29ca9757468a66f1195f2f42b",
       "description": "Ornate antique brass pocket compass with hanging ring, parchment dial, and crimson-tipped compass rose."
     },
     {
-      "id": "bell-brass-ribbon",
+      "id": "crate-flour-sack",
       "family": "props",
       "category": "prop",
-      "file": "props/bell-brass-ribbon.json",
+      "file": "props/crate-flour-sack.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "BRASS",
-        "DARK",
-        "RIM",
-        "RIBBON"
+        "WOOD",
+        "WOOD_DARK",
+        "SACK",
+        "SACK_SHADOW",
+        "TWINE"
       ],
-      "primitives": 6,
-      "craftScore": 85,
-      "sha256": "264178ebc00ae2682145c1b89b7d5236f83ad779afb97747016c470abff3025b",
-      "description": "Festive hanging brass bell with warm specular streak, rounded clapper, and knotted paper ribbon bow."
+      "primitives": 9,
+      "craftScore": 78,
+      "sha256": "12261ebb67b4236b59a87a74f86b225b1de0ffb9cb33aabdce40eb4c691414fc",
+      "description": "Artisan market wooden slatted crate paired with a tied burlap flour sack, twine cord, and stitched corner patch."
     },
     {
-      "id": "bridge-arch-stone",
+      "id": "signpost-timber",
       "family": "props",
       "category": "prop",
-      "file": "props/bridge-arch-stone.json",
+      "file": "props/signpost-timber.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "STONE",
-        "STONE_DARK",
-        "CAP",
+        "WOOD",
+        "WOOD_DARK",
+        "PLAQUE",
+        "NAIL",
         "MOSS"
       ],
-      "primitives": 5,
-      "craftScore": 78,
-      "sha256": "efcd7f0ee8613c1d30d679b93459c07b4c614a34de94cf4b930bd0ba01eb29b5",
-      "description": "Cut-paper arched stone footbridge segment with carved voussoir keystones, parapet rail, and hanging ivy moss."
+      "primitives": 9,
+      "craftScore": 70,
+      "sha256": "645799bd4091f2a430a9d1b90a3a98246da91449e8323243a7998dfd42454da4",
+      "description": "Weathered timber crossroads signpost with layered arrow plaques, wood-grain strokes, iron nails, and mossy post base."
     },
     {
-      "id": "corner-kirigami-lace",
-      "family": "frames",
-      "category": "frame",
-      "file": "frames/corner-kirigami-lace.json",
-      "styles": [
-        "paper-lightbox",
-        "shadow-craft",
-        "paper-popup",
-        "storybook-gouache"
-      ],
-      "tokens": [
-        "PAPER",
-        "ACCENT",
-        "RIM"
-      ],
-      "primitives": 6,
-      "craftScore": 76,
-      "sha256": "fdb730ff9a8c1f15a0ec65c6a884b933877b7838d0dc43aa12010ff9c2ce6a76",
-      "description": "Delicate traditional kirigami corner lace ornament with cloud scrolls, beaded corner pins, and openwork teardrop cutouts (evenodd)."
-    },
-    {
-      "id": "corner-botanical-scroll",
-      "family": "frames",
-      "category": "frame",
-      "file": "frames/corner-botanical-scroll.json",
+      "id": "teacup-steaming",
+      "family": "props",
+      "category": "prop",
+      "file": "props/teacup-steaming.json",
       "styles": [
         "storybook-gouache",
         "paper-popup",
         "paper-lightbox"
       ],
       "tokens": [
-        "LEAF",
-        "LEAF_LIGHT",
-        "BLOSSOM",
-        "STEM"
+        "CUP",
+        "SHADE",
+        "MOTIF",
+        "TEA",
+        "STEAM"
       ],
-      "primitives": 7,
-      "craftScore": 85,
-      "sha256": "88e0c471f3bb7e78a4a2ad3d602741f56180d686de18293f63da13ae89691591",
-      "description": "Storybook botanical corner flourish with curving paper acanthus leaves, curl tendrils, and corner rosette blossom."
+      "primitives": 8,
+      "craftScore": 78,
+      "sha256": "ebe0901ca637370ba4403407c88474465defaaff3d96cfb7846bc74afabe53c3",
+      "description": "Porcelain craft teacup on scalloped saucer with cobalt floral band, warm tea surface, and curling steam ribbons."
     },
     {
       "id": "arch-proscenium-top",
@@ -725,9 +895,51 @@
         "TRIM"
       ],
       "primitives": 5,
-      "craftScore": 78,
+      "craftScore": 68,
       "sha256": "b4e397651b6cd2e7c93bc23783de0fe74f2ea26b85d03b24af66f143e8a6d122",
       "description": "Ornate theatre proscenium arch header valance with scalloped paper drapery and central gilded medallion."
+    },
+    {
+      "id": "corner-botanical-scroll",
+      "family": "frames",
+      "category": "frame",
+      "file": "frames/corner-botanical-scroll.json",
+      "styles": [
+        "storybook-gouache",
+        "paper-popup",
+        "paper-lightbox"
+      ],
+      "tokens": [
+        "LEAF",
+        "LEAF_LIGHT",
+        "BLOSSOM",
+        "STEM"
+      ],
+      "primitives": 7,
+      "craftScore": 75,
+      "sha256": "88e0c471f3bb7e78a4a2ad3d602741f56180d686de18293f63da13ae89691591",
+      "description": "Storybook botanical corner flourish with curving paper acanthus leaves, curl tendrils, and corner rosette blossom."
+    },
+    {
+      "id": "corner-kirigami-lace",
+      "family": "frames",
+      "category": "frame",
+      "file": "frames/corner-kirigami-lace.json",
+      "styles": [
+        "paper-lightbox",
+        "shadow-craft",
+        "paper-popup",
+        "storybook-gouache"
+      ],
+      "tokens": [
+        "PAPER",
+        "ACCENT",
+        "RIM"
+      ],
+      "primitives": 6,
+      "craftScore": 70,
+      "sha256": "fdb730ff9a8c1f15a0ec65c6a884b933877b7838d0dc43aa12010ff9c2ce6a76",
+      "description": "Delicate traditional kirigami corner lace ornament with cloud scrolls, beaded corner pins, and openwork teardrop cutouts (evenodd)."
     },
     {
       "id": "medallion-filigree",
@@ -746,7 +958,7 @@
         "DARK"
       ],
       "primitives": 8,
-      "craftScore": 74,
+      "craftScore": 68,
       "sha256": "288c356eac67d9e54150382cbcf9d76d8e2c792d9355f0729d0c2935af4f6c50",
       "description": "Circular openwork kirigami crest medallion with symmetrical carved petals, corner pinpoints, and gilded rim ring."
     }
@@ -766,6 +978,20 @@
       ],
       "sha256": "a1b4b5244761411537e2775991934b3a9fc624f4ebe78c5255da84f5965ac4a9",
       "description": "Archival 300gsm warm-cream cotton rag cardstock with crisp beveled cut rim and subtle backlit pulp glow."
+    },
+    {
+      "id": "paper-gold-foil",
+      "kind": "pbr-paper",
+      "family": "materials",
+      "file": "materials/paper-gold-foil.json",
+      "gsm": 280,
+      "styles": [
+        "lightbox-led",
+        "shadowbox-moonlit",
+        "daylight-sculpted"
+      ],
+      "sha256": "fe9330a6ce40cf3dece233eceda0c961a60bc7d9f4d90cafd8aa79247b9dd041",
+      "description": "Burnished 280gsm metallic gold-leaf foil cardstock with crisp gilded cut rim and subtle brushed sheen for crests, lanterns, and royal trim."
     },
     {
       "id": "paper-indigo-ribbed",
@@ -794,6 +1020,34 @@
       "description": "Heavy unbleached 350gsm natural kraft board with matte fiber tooth and opaque warm-tan paper core."
     },
     {
+      "id": "paper-vellum-frosted",
+      "kind": "pbr-paper",
+      "family": "materials",
+      "file": "materials/paper-vellum-frosted.json",
+      "gsm": 150,
+      "styles": [
+        "lightbox-led",
+        "shadowbox-moonlit",
+        "winter-tunnel"
+      ],
+      "sha256": "db2f66cce90d0b8c34e20eed9f69faefd5ba6bc3cd99478518e31c70044b1646",
+      "description": "Translucent 150gsm frosted vellum tracing paper engineered for luminous backlit windows, mist veils, wings, and soft water glow."
+    },
+    {
+      "id": "paper-velvet-night",
+      "kind": "pbr-paper",
+      "family": "materials",
+      "file": "materials/paper-velvet-night.json",
+      "gsm": 360,
+      "styles": [
+        "shadowbox-moonlit",
+        "lightbox-led",
+        "winter-tunnel"
+      ],
+      "sha256": "a65779d199968bfdf52c35c59e8536176fe6e51e12feadb1e3837889e4b777d1",
+      "description": "Heavy 360gsm midnight velvet-flocked cardstock with ultra-matte deep fiber tooth for dramatic foreground silhouettes and night theatre prosceniums."
+    },
+    {
       "id": "paper-washi-translucent",
       "kind": "pbr-paper",
       "family": "materials",
@@ -809,6 +1063,20 @@
     }
   ],
   "reliefs3d": [
+    {
+      "id": "arch-pavilion-lightbox",
+      "kind": "procedural-3d",
+      "family": "reliefs3d",
+      "layerKind": "architecture",
+      "file": "reliefs3d/arch-pavilion-lightbox.json",
+      "styles": [
+        "lightbox-led",
+        "shadowbox-moonlit",
+        "daylight-sculpted"
+      ],
+      "sha256": "925eb96af326265fd35c0c445eeb2e7428be0ae4b618df0be33cfda0d8c03f5b",
+      "description": "Two-tier heritage lantern pavilion with arched lightbox openings, curved pagoda eaves with carved rafters, and gilded spire."
+    },
     {
       "id": "bonsai-frame-pine",
       "kind": "procedural-3d",
@@ -854,6 +1122,20 @@
       "description": "Standard 300gsm Sobel normal-map relief parameters (flipY=true, cream cardstock core slices) for optional cutout_relief layers."
     },
     {
+      "id": "frame-lantern-proscenium",
+      "kind": "procedural-3d",
+      "family": "reliefs3d",
+      "layerKind": "box_frame",
+      "file": "reliefs3d/frame-lantern-proscenium.json",
+      "styles": [
+        "lightbox-led",
+        "shadowbox-moonlit",
+        "daylight-sculpted"
+      ],
+      "sha256": "9f9e7a36b7a344483a4b0d1d224d3a3c4842e233c61250e71382cf863fa12d31",
+      "description": "3-ply heritage lobed lantern shadow-box proscenium frame with deep stepped plies and warm cream rim catchlights."
+    },
+    {
       "id": "peony-botanical-cluster",
       "kind": "procedural-3d",
       "family": "reliefs3d",
@@ -880,10 +1162,71 @@
       ],
       "sha256": "f79be2b309cdfd24a5c5857fb1bc0fada85debc6819464e5754550caa7002f11",
       "description": "3-stratum organic rolling mountain ridge with curved topographic erosion flutes and graduated atmospheric paper tones."
+    },
+    {
+      "id": "water-ripple-strata",
+      "kind": "procedural-3d",
+      "family": "reliefs3d",
+      "layerKind": "organic_strata",
+      "file": "reliefs3d/water-ripple-strata.json",
+      "styles": [
+        "shadowbox-moonlit",
+        "lightbox-led",
+        "daylight-sculpted",
+        "winter-tunnel"
+      ],
+      "sha256": "1640d77ec95c6cb1e5990c7df05d9b62c48bbb143809335558050ecfcfa4de08",
+      "description": "4-stratum translucent paper river waves with gentle interlocking ripple crests, silver-foam cut rims, and graduated deep-water tones."
     }
   ],
   "cutouts": [],
   "archetypes": [
+    {
+      "id": "aquatic-wave-base",
+      "kind": "rig-archetype",
+      "family": "archetypes",
+      "file": "archetypes/aquatic-wave-base.json",
+      "boneCount": 10,
+      "roles": [
+        "pelvis",
+        "chest",
+        "head",
+        "finPecL",
+        "finPecR",
+        "finDorsal",
+        "tailBase",
+        "tailMid",
+        "tailTip",
+        "tailFin"
+      ],
+      "sha256": "0a7691160ea27f8c426fc8f8fe0c44dc204f1561256190e4c788ab785c1de8d0",
+      "description": "Modular 10-bone Aquatic / S-wave swimming creature archetype aligned with paper-studio-v2 src/schema/rig.ts: 4-link cascading wave tail with phase-lagged followThrough, paired pectoral fins, default paperFlex tail_wave/cloth_billow, and canonical boneMapping."
+    },
+    {
+      "id": "avian-winged-base",
+      "kind": "rig-archetype",
+      "family": "archetypes",
+      "file": "archetypes/avian-winged-base.json",
+      "boneCount": 14,
+      "roles": [
+        "pelvis",
+        "chest",
+        "neck",
+        "head",
+        "crest",
+        "wingUpperL",
+        "wingLowerL",
+        "wingUpperR",
+        "wingLowerR",
+        "legUpperL",
+        "talonL",
+        "legUpperR",
+        "talonR",
+        "tail"
+      ],
+      "sha256": "75928ba6c81e26409cdfa859ce00cc7b015fa4b9e036b97d4ed4fd48e636d11b",
+      "description": "Modular 14-bone Avian / winged creature archetype aligned with paper-studio-v2 src/schema/rig.ts: articulated 2-segment wings with default paperFlex wing_cup, perched talon ground contacts, crest & tail followThrough, and canonical boneMapping compatible with motionRef 'fly' and 'idle-breath'."
+    },
     {
       "id": "biped-storybook-base",
       "kind": "rig-archetype",
@@ -956,7 +1299,7 @@
         "wingUpperR",
         "wingLowerR"
       ],
-      "sha256": "d6803d39121c032bb1b49eec7d9653a361f15cd41137cd8381b86111725c7db0",
+      "sha256": "ee2384a0c9693c0e768a54628355c7a87b727579c5e9fda88cacb0874b2ac6cb",
       "description": "Phase-lagged winged flight harmonic loop retargeted via canonical avian boneMapping."
     },
     {
@@ -1040,6 +1383,35 @@
       ],
       "sha256": "33b5b54b1b11f9559888f77b5ac07edc678308c9c1b8b6efc035ba02378de456",
       "description": "Articulated elbow + lagged wrist greeting wave retargeted via canonical boneMapping."
+    }
+  ],
+  "strands": [
+    {
+      "id": "strand-cape-drape",
+      "kind": "strand-preset",
+      "family": "strands",
+      "defaultRole": "chest",
+      "file": "strands/strand-cape-drape.json",
+      "sha256": "2da5b0c0762a58e5546db98b8cfd2abeeb8dd700b798743b5ffe54398262c542",
+      "description": "Broad 6-segment draped cloak/cape silhouette preset with flared hem that auto-binds to the chest role via boneMapping."
+    },
+    {
+      "id": "strand-hair-flowing",
+      "kind": "strand-preset",
+      "family": "strands",
+      "defaultRole": "head",
+      "file": "strands/strand-hair-flowing.json",
+      "sha256": "42ec8ca0db45d8b8f79da278ec13b9bdc000a1f365c232deefd45648c47948fa",
+      "description": "Flowing 7-segment tapered hair ribbon preset that auto-binds to the character's head role via boneMapping."
+    },
+    {
+      "id": "strand-scarf-ribbon",
+      "kind": "strand-preset",
+      "family": "strands",
+      "defaultRole": "chest",
+      "file": "strands/strand-scarf-ribbon.json",
+      "sha256": "1e891113e2076fd837e170ecb24df9961e9e4bdd3789f3881f71ee063019a188",
+      "description": "Breezy 6-segment striped paper scarf tail preset that auto-binds to the character's chest/neck role via boneMapping."
     }
   ]
 }

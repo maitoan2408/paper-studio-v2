@@ -1,0 +1,22 @@
+{
+  "id": "strand-hair-flowing",
+  "kind": "strand-preset",
+  "family": "strands",
+  "defaultRole": "head",
+  "defaults": {
+    "segments": 7,
+    "length": 54,
+    "dirDeg": 162,
+    "inheritRot": true,
+    "inheritRotWeight": 0.55,
+    "widthStart": 14,
+    "widthEnd": 3.2,
+    "sag": 14,
+    "waveAmp": 6.5,
+    "waveFreq": 2.6,
+    "fill": "#3b2720",
+    "stripeColor": "#664538",
+    "z": -1.5
+  },
+  "description": "Flowing 7-segment tapered hair ribbon preset that auto-binds to the character's head role via boneMapping."
+}

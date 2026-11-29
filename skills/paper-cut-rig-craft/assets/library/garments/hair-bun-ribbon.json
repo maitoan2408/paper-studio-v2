@@ -1,0 +1,20 @@
+{
+  "id": "hair-bun-ribbon",
+  "family": "garments",
+  "category": "head",
+  "styles": ["storybook-gouache", "paper-popup", "paper-lightbox", "shadow-craft"],
+  "description": "Sculpted storybook top chignon hair bun tied with a crisp folded paper ribbon bow, trailing ribbon ends, and coiled sheen.",
+  "size": [52, 42],
+  "pivot": [26, 30],
+  "anchors": {
+    "knot": [26, 22]
+  },
+  "tokens": {
+    "HAIR_MAIN": "#36231e",
+    "HAIR_DARK": "#1e1210",
+    "HAIR_SHEEN": "#734d40",
+    "RIBBON": "#c94c38",
+    "RIBBON_LIGHT": "#ea7e67"
+  },
+  "svg": "<g filter=\"url(#paperBevelSoft)\"><circle cx=\"0\" cy=\"-8\" r=\"14.5\" fill=\"{{HAIR_DARK}}\"/><ellipse cx=\"0\" cy=\"-9.5\" rx=\"13.2\" ry=\"12.4\" fill=\"{{HAIR_MAIN}}\"/><path d=\"M-9 -14 C-4 -19 5 -19 10 -13\" fill=\"none\" stroke=\"{{HAIR_SHEEN}}\" stroke-width=\"2.2\" stroke-linecap=\"round\" opacity=\"0.78\"/><path d=\"M-4 3 L-11 11 L-5 9 L-2 3 Z M4 3 L11 11 L5 9 L2 3 Z\" fill=\"{{RIBBON}}\"/><path d=\"M-14 -1 C-19 -6 -15 -12 -4 -4 L0 -2 L4 -4 C15 -12 19 -6 14 -1 C10 3 4 3 0 1 C-4 3 -10 3 -14 -1 Z\" fill=\"{{RIBBON}}\"/><path d=\"M-12 -3 C-10 -6 -6 -5 -2 -2 M12 -3 C10 -6 6 -5 2 -2\" fill=\"none\" stroke=\"{{RIBBON_LIGHT}}\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"0\" cy=\"-1.5\" r=\"3.4\" fill=\"{{RIBBON_LIGHT}}\" stroke=\"{{RIBBON}}\" stroke-width=\"1.1\"/></g>"
+}

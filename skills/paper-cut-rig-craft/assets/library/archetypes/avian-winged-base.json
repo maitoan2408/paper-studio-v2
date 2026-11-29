@@ -1,0 +1,72 @@
+{
+  "id": "avian-winged-base",
+  "kind": "rig-archetype",
+  "family": "archetypes",
+  "sides": ["l", "r"],
+  "variants": {
+    "expression": ["neutral", "happy", "wonder"]
+  },
+  "boneMapping": {
+    "pelvis": "pelvis",
+    "chest": "chest",
+    "neck": "neck",
+    "head": "head",
+    "crest": "crest",
+    "wingUpperL": "wing-u.l",
+    "wingLowerL": "wing-l.l",
+    "wingUpperR": "wing-u.r",
+    "wingLowerR": "wing-l.r",
+    "legUpperL": "leg-u.l",
+    "talonL": "talon.l",
+    "legUpperR": "leg-u.r",
+    "talonR": "talon.r",
+    "tail": "tail"
+  },
+  "bones": [
+    { "id": "pelvis", "parent": null, "attach": null, "part": "a-body", "limits": { "min": -32, "max": 32 }, "rest": 0, "z": 0, "maxDegPerFrame": 14 },
+    { "id": "chest", "parent": "pelvis", "attach": "chest", "part": "a-chest", "limits": { "min": -28, "max": 28 }, "rest": 0, "z": 1, "maxDegPerFrame": 14 },
+    { "id": "neck", "parent": "chest", "attach": "neck", "part": "a-neck", "limits": { "min": -35, "max": 35 }, "rest": 0, "z": 2, "maxDegPerFrame": 16 },
+    {
+      "id": "head",
+      "parent": "neck",
+      "attach": "head",
+      "part": "a-head-neutral",
+      "variantGroup": "expression",
+      "partsByVariant": {
+        "neutral": "a-head-neutral",
+        "happy": "a-head-happy",
+        "wonder": "a-head-wonder"
+      },
+      "limits": { "min": -45, "max": 45 },
+      "rest": 0,
+      "z": 3,
+      "maxDegPerFrame": 18
+    },
+    { "id": "crest", "parent": "head", "attach": "crest", "part": "a-crest", "limits": { "min": -40, "max": 40 }, "rest": 4, "z": 3, "maxDegPerFrame": 20 },
+    { "id": "wing-u.l", "parent": "chest", "attach": "wing.l", "part": "a-wing-u", "limits": { "min": -75, "max": 85 }, "rest": 34, "z": -2, "maxDegPerFrame": 22 },
+    { "id": "wing-l.l", "parent": "wing-u.l", "attach": "elbow", "part": "a-wing-l", "limits": { "min": -80, "max": 80 }, "rest": 16, "z": -2, "maxDegPerFrame": 24 },
+    { "id": "wing-u.r", "parent": "chest", "attach": "wing.r", "part": "a-wing-u", "limits": { "min": -75, "max": 85 }, "rest": 14, "z": 2, "maxDegPerFrame": 22 },
+    { "id": "wing-l.r", "parent": "wing-u.r", "attach": "elbow", "part": "a-wing-l", "limits": { "min": -80, "max": 80 }, "rest": -12, "z": 2, "maxDegPerFrame": 24 },
+    { "id": "leg-u.l", "parent": "pelvis", "attach": "hip.l", "part": "a-leg-u", "limits": { "min": -60, "max": 60 }, "rest": 10, "z": -1, "maxDegPerFrame": 18 },
+    { "id": "talon.l", "parent": "leg-u.l", "attach": "ankle", "part": "a-talon", "limits": { "min": -50, "max": 50 }, "rest": 0, "z": -1, "maxDegPerFrame": 18 },
+    { "id": "leg-u.r", "parent": "pelvis", "attach": "hip.r", "part": "a-leg-u", "limits": { "min": -60, "max": 60 }, "rest": -8, "z": 1, "maxDegPerFrame": 18 },
+    { "id": "talon.r", "parent": "leg-u.r", "attach": "ankle", "part": "a-talon", "limits": { "min": -50, "max": 50 }, "rest": 0, "z": 1, "maxDegPerFrame": 18 },
+    { "id": "tail", "parent": "pelvis", "attach": "tail", "part": "a-tail", "limits": { "min": -45, "max": 45 }, "rest": 6, "z": -1, "maxDegPerFrame": 18 }
+  ],
+  "contacts": {
+    "talon.l": { "bone": "talon.l", "anchor": "sole" },
+    "talon.r": { "bone": "talon.r", "anchor": "sole" }
+  },
+  "ground": ["talon.l", "talon.r"],
+  "followThrough": {
+    "chain": ["pelvis", "chest", "neck", "head", "crest", "tail"],
+    "phaseLag": 0.28,
+    "damping": 0.72
+  },
+  "partPaperFlex": {
+    "a-wing-u": { "mode": "wing_cup", "amp": 0.14, "freq": 3.2, "phase": 0 },
+    "a-wing-l": { "mode": "wing_cup", "amp": 0.2, "freq": 3.2, "phase": -0.55 },
+    "a-tail": { "mode": "tail_wave", "amp": 0.12, "freq": 2.4, "phase": -0.8 }
+  },
+  "description": "Modular 14-bone Avian / winged creature archetype aligned with paper-studio-v2 src/schema/rig.ts: articulated 2-segment wings with default paperFlex wing_cup, perched talon ground contacts, crest & tail followThrough, and canonical boneMapping compatible with motionRef 'fly' and 'idle-breath'."
+}

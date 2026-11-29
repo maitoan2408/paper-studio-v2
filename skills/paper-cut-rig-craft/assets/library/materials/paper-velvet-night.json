@@ -1,0 +1,16 @@
+{
+  "id": "paper-velvet-night",
+  "kind": "pbr-paper",
+  "family": "materials",
+  "gsm": 360,
+  "cardstock": {
+    "thickness": 0.11,
+    "bevel": 0.02,
+    "edgeColor": "#354566",
+    "roughness": 0.98,
+    "normalScale": 0.95,
+    "translucency": 0.06
+  },
+  "styles": ["shadowbox-moonlit", "lightbox-led", "winter-tunnel"],
+  "description": "Heavy 360gsm midnight velvet-flocked cardstock with ultra-matte deep fiber tooth for dramatic foreground silhouettes and night theatre prosceniums."
+}

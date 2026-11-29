@@ -178,6 +178,18 @@ function cmdList(args) {
         });
       }
     }
+    if (kindFilter === 'strand-preset' || kindFilter === 'all') {
+      for (const st of matLib.strands.values()) {
+        items.push({
+          id: st.id,
+          kind: 'strand-preset',
+          family: st.family ?? 'strands',
+          category: st.defaultRole ?? 'strand',
+          defaultRole: st.defaultRole ?? null,
+          description: st.description ?? '',
+        });
+      }
+    }
     if (kindFilter === 'cutout-raster' || kindFilter === 'all') {
       for (const c of matLib.cutouts.values()) {
         items.push({
@@ -216,7 +228,7 @@ function cmdList(args) {
     }
     const extra = it.tokens
       ? `tokens=[${it.tokens.join(', ')}]`
-      : (it.layerKind ? `layerKind=${it.layerKind}` : (it.gsm ? `${it.gsm}gsm` : (it.boneCount ? `${it.boneCount} bones` : (it.requiredRoles ? `roles=${it.requiredRoles.length}` : it.kind))));
+      : (it.layerKind ? `layerKind=${it.layerKind}` : (it.gsm ? `${it.gsm}gsm` : (it.boneCount ? `${it.boneCount} bones` : (it.requiredRoles ? `roles=${it.requiredRoles.length}` : (it.defaultRole ? `role=${it.defaultRole}` : it.kind)))));
     console.log(`  - ${it.id.padEnd(26)} (${it.category}) ${extra}`);
   }
 }
@@ -231,7 +243,7 @@ function cmdVerify(args) {
   } else if (report.status === 'PASS') {
     const c = report.counts;
     console.log(
-      `PASS: verified ${c.svg2dLibrary} library SVGs, ${c.svg2dKit} kit SVGs, ${c.pbrMaterials} PBR materials, ${c.reliefs3d} 3D reliefs, ${c.archetypes} archetypes, ${c.motions} motions, ${c.cutouts} cutouts, ${c.styles} styles`,
+      `PASS: verified ${c.svg2dLibrary} library SVGs, ${c.svg2dKit} kit SVGs, ${c.pbrMaterials} PBR materials, ${c.reliefs3d} 3D reliefs, ${c.archetypes} archetypes, ${c.motions} motions, ${c.strands} strands, ${c.cutouts} cutouts, ${c.styles} styles`,
     );
   } else {
     console.error(`FAIL: ${report.errorCount} library integrity error(s):`);
