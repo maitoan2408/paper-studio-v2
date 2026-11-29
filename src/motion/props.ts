@@ -249,8 +249,7 @@ export function checkPlacements(film: Film): void {
  */
 export function propPivot(film: Film, propId: string, frame: number, hand: (ci: number, contact: string) => V2): V2 {
   const s = segmentAt(film, propId, frame);
-  if (s.drop) return restPivot(film, propId, frame);
-  if (s.holders.length === 0) return segRest(film, propId, s);
+  if (s.drop || s.holders.length === 0) return restPivot(film, propId, frame);
   const owner = s.holders[s.holders.length - 1]!;
   const h = hand(owner.ci, owner.contact);
   const off = anchorOffset(film, propId, owner.anchor, frame);

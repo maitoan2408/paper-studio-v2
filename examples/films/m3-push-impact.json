@@ -30,7 +30,7 @@
       { "id": "hills-far", "asset": "hills-far", "x": -100, "y": -10, "scale": 1.05, "rotation": 0, "depth": 8, "shadow": { "dx": 5, "dy": -6, "blur": 10, "opacity": 0.25 } },
       { "id": "hills-mid", "asset": "hills-mid", "x": 150, "y": -10, "scale": 1.05, "rotation": 0, "depth": 4, "shadow": { "dx": 6, "dy": -8, "blur": 12, "opacity": 0.3 } },
       { "id": "hills-near", "asset": "hills-near", "x": -80, "y": -10, "scale": 1.05, "rotation": 0, "depth": 2, "shadow": { "dx": 7, "dy": -9, "blur": 12, "opacity": 0.35 } },
-      { "id": "ground", "asset": "ground", "x": 0, "y": 0, "scale": 1.1, "rotation": 0, "depth": 1, "shadow": { "dx": 0, "dy": -10, "blur": 14, "opacity": 0.3 } }
+      { "id": "ground", "asset": "ground", "x": 0, "y": 0, "scale": 1.35, "rotation": 0, "depth": 1, "shadow": { "dx": 0, "dy": -10, "blur": 14, "opacity": 0.3 } }
     ],
     "contactShadows": {
       "fill": "#1a1410",
@@ -68,8 +68,8 @@
     {
       "id": "lantern-bg",
       "asset": "lantern",
-      "x": 660,
-      "y": 195,
+      "x": 920,
+      "y": 230,
       "scale": 0.8,
       "rotation": 0,
       "depth": 1.8,
@@ -79,8 +79,8 @@
     {
       "id": "lantern-hit",
       "asset": "lantern",
-      "x": 680,
-      "y": 175,
+      "x": 940,
+      "y": 225,
       "scale": 0.92,
       "rotation": 0,
       "depth": 1,
@@ -94,9 +94,9 @@
   ],
   "camera": {
     "keys": [
-      { "frame": 0, "x": -40, "y": 230, "zoom": 0.92, "ease": "inOutSine" },
-      { "frame": 110, "x": 40, "y": 230, "zoom": 0.95, "ease": "inOutSine" },
-      { "frame": 239, "x": 70, "y": 220, "zoom": 0.98 }
+      { "frame": 0, "x": -30, "y": 268, "zoom": 1.06, "ease": "inOutSine" },
+      { "frame": 110, "x": 35, "y": 268, "zoom": 1.08, "ease": "inOutSine" },
+      { "frame": 239, "x": 65, "y": 265, "zoom": 1.1 }
     ]
   },
   "timeline": [],
@@ -119,9 +119,9 @@
       "id": "bg-pass-by",
       "prop": "lantern-bg",
       "target": "lan",
-      "launchFrame": 18,
-      "velocity": [-950, 140],
-      "angularVel": 75,
+      "launchFrame": 14,
+      "velocity": [-1180, 260],
+      "angularVel": 85,
       "plane": "bg",
       "onto": "floor",
       "body": { "massKg": 8.0, "friction": 0.6, "restitution": 0.25 }
@@ -131,8 +131,8 @@
       "id": "lan-heavy-impact",
       "prop": "lantern-hit",
       "target": "lan",
-      "launchFrame": 94,
-      "velocity": [-1200, 130],
+      "launchFrame": 86,
+      "velocity": [-1340, 290],
       "angularVel": 100,
       "plane": "main",
       "onto": "floor",

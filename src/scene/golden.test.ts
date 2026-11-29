@@ -40,9 +40,9 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
   'm3-heavy-carry': '6c2d343217734904298b153695a2977a5dc98b9e2488683cfd59941fbf16e663',
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
-  'm3-push-impact': '3489a86ed6278d3a2522d594053c795ac9657a79985eda987183c986e7118699',
+  'm3-push-impact': 'c88e2103eb6bea75d1952d8e26f2df356466f8a3a6a94c5087b746cb7661e644',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
-  'm3-workflow-demo': '3b19ad1d674f0ae07fb5538d190c4bbe2134b48b6a39c6690f1abce0c01990ee',
+  'm3-workflow-demo': '9448b4fac3f4903331b6f725c16a800dab9c7a674885a619a5c63d9dbbabd93a',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

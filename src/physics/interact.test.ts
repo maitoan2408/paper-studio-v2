@@ -102,6 +102,10 @@ test('push light vs heavy under identical force & duration (Tam & Lan): light pr
   const pullInfo = interactionBake(fPull, 'pull-1').push!;
   assert.ok(pullInfo.displacementPx < -30, `expected leftward pull displacement, got ${pullInfo.displacementPx.toFixed(1)}`);
   assert.ok(pullInfo.charDisplacementPx < -30, `expected Tam to step back with pull, got ${pullInfo.charDisplacementPx.toFixed(1)}`);
+  // Kiểm chứng thực trên SceneFrame (phát hiện hồi quy nếu propPivot bỏ qua interactionPropPose!).
+  const sf0 = sampleFrame(fPull, 0).sprites.find((s) => s.id === 'crate')!;
+  const sfEnd = sampleFrame(fPull, 60).sprites.find((s) => s.id === 'crate')!;
+  assert.ok(sfEnd.x < sf0.x - 25, `expected crate sprite to move left in SceneFrame: ${sf0.x} → ${sfEnd.x}`);
 });
 
 test('wall-blocked push: static obstacle on same plane stops BOTH crate AND pushing character', () => {
