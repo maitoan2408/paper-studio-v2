@@ -87,8 +87,8 @@
     },
     "M3": {
       "status": "NOT_RUN",
-      "head": "62a869b4e33b2e6e1b7f0ab4742442a53c8997de",
-      "updated": "2026-11-26",
+      "head": "cbc403254de97ad9871c1291d0b0267f890b278d",
+      "updated": "2026-11-29",
       "checks": {
         "firstImpact": "PASS_TECHNICAL",
         "edgeFixtures": "PASS_TECHNICAL",
@@ -121,7 +121,15 @@
         "pickupPreconditions": "PASS_TECHNICAL",
         "pickupBodyRemoval": "PASS_TECHNICAL",
         "pickupRotatedPlacement": "PASS_TECHNICAL",
-        "pickupPlacementSurfaceExtent": "PASS_TECHNICAL"
+        "pickupPlacementSurfaceExtent": "PASS_TECHNICAL",
+        "bridgeWalking": "BLOCKED",
+        "bridgeCrossingAnchors": "PASS_TECHNICAL",
+        "bridgeDropSupport": "PASS_TECHNICAL",
+        "bridgeStopOnSlope": "BLOCKED",
+        "bridgeFlatApproachSlope": "BLOCKED",
+        "bridgeArchResolution": "BLOCKED",
+        "bridgeVisibleSole": "BLOCKED",
+        "bridgeRenderRegression": "PASS_TECHNICAL"
       },
       "notes": [
         "M1 mở chính thức. Chủ dự án ưu tiên khảo sát M3 trước. Các checks ghi kết quả của đợt thả tự do, milestone M3 vẫn NOT_RUN theo thứ tự của validator.",
@@ -189,7 +197,14 @@
         "pickupPlacementSurfaceExtent BLOCKED. Fixture qua loadFilm từ m3-pickup-place, cho physics[0].body.collider = {type:\"hull\",points:[[0,0],[114,0],[120,190],[0,190]]}; thêm mặt shelf có x0=−670, y=327,5; đặt timeline[8].bind.place.surface=\"shelf\", giữ x=−577,8. Chỉ đổi x1 của shelf giữa hai ca. Cả hai đều nạp được, góc chậu −91,808896°. Với x1=−400, đáy tiếp xúc tại x=−417,990343. Với x1=−550, điểm đó ngoài kệ. Cắt đa giác khung art theo chiều ngang kệ và đo điểm thấp nhất còn lại: x=−550, y=331,669088 ở f675, f676 và f743, cao hơn kệ 4,169088 px (dung sai 0,5 px). Pivot nằm trong kệ. placePivot lấy đáy toàn khung tại mọi x, chưa xét giới hạn ngang của mặt đặt. Yêu cầu khi loadFilm cho phép đặt thì phải có tiếp xúc với đoạn mặt đỡ thật; nếu tư thế cố định không đặt được, trả lỗi rõ tại lần đặt. Không yêu cầu mô phỏng vật lật sau đặt. Giữ ca kệ rộng và đối chứng 0°/−90°, kiểm đích tay và pose sau release thống nhất. Chủ dự án chưa nghiệm thu M3.",
         "Việc 6 đạt kỹ thuật tại 62a869b, cha 3895ec8. Codex nạp lại hai fixture kệ qua loadFilm ở hai worktree, đo bằng các góc khung art và giao điểm từng cạnh với biên kệ. Trên kệ ngắn x1=−550, tại cả f675, f676 và f743, khe hở 4,169088 px trên bản cha giảm xuống dưới 1e−8 px. Điểm tiếp xúc ở (−550; 327,5). Kệ rộng x1=−400 vẫn tiếp xúc ở (−417,990343; 327,5). Tay ở anchor khi buông, pivot và góc liên tục. Ca kệ kết thúc tại x đặt với chậu −90° báo PROP_PLACE_OFF_SURFACE tại film.timeline[8].bind.place f676. Đối chứng độ phủ 0,499 và 0,500 px bị chặn, 0,501 / 0,75 / 1 / 2 px hợp lệ.",
         "Cùng 16 test pickup trên hai worktree, cha đạt 14/16 và bản sửa đạt 16/16. Codex chạy verify 397/397 gồm 11 golden, validate exit 0 trên 11 phim với 8 WARN. Verify push và PR xanh. CI render https://github.com/maitoan2408/paper-studio-v2/actions/runs/45812165204 tại merge ref ebca82e1b749c109fda88e271c1298401455255c đạt renderer 8/8, audit 11 phim với minPSNR 41,13 dB và check:bake 26/26. Toàn bộ 11 SHA SceneFrame và 7 SHA bake cục bộ khớp log render mới và run 45792990988.",
-        "Phép đặt kiểm tiếp xúc của khung art đã xoay với mặt kệ hữu hạn, giữ góc thế giới. Chủ dự án duyệt phần hình chậu có lề SVG trong suốt và tư thế chìa qua mép kệ qua clip cận thời điểm buông. Dùng đường bao nét vẽ làm hình tiếp xúc hoặc mô phỏng lật sau đặt là thay đổi phạm vi riêng. M1 là mốc mở chính thức. Duyệt hình, nghiệm thu M3 và merge PR #8 thuộc chủ dự án."
+        "Phép đặt kiểm tiếp xúc của khung art đã xoay với mặt kệ hữu hạn, giữ góc thế giới. Chủ dự án duyệt phần hình chậu có lề SVG trong suốt và tư thế chìa qua mép kệ qua clip cận thời điểm buông. Dùng đường bao nét vẽ làm hình tiếp xúc hoặc mô phỏng lật sau đặt là thay đổi phạm vi riêng. M1 là mốc mở chính thức. Duyệt hình, nghiệm thu M3 và merge PR #8 thuộc chủ dự án.",
+        "Hậu kiểm đợt cầu trên cbc4032 (cha 90e2426 và bf0b8c8, chỉ khác code bàn giao ở PLAN). 11 test bridge chép cùng hai phim, terrain.ts và footing.ts sang 6eeac7c đạt 0/11; cùng test trên cbc4032 đạt 11/11. Verify cục bộ 413/413, validate exit 0 trên 13 phim với 8 WARN cũ. 11 SHA SceneFrame và 7 SHA bake cũ khớp log run 45812165204. Hai golden mới: high eb47ba952b7e38ceb834fcd8c1965875d77e0bd56678f08fc647affbbe2d0a24; low 5f34cf40f0d6a1b59564fcffe75fb35cd25c8d98daeab0606a8cbf7bbb940044.",
+        "Codex chạy lại footing.ts trên hai hướng, đối chứng phẳng và ba biến thể rise/scale. Ở hai phim mẫu, low có 26/22 pha trụ Tam/Lan, high 28/22; sai số pháp tuyến tối đa <1,6e−9 px, trượt mỗi pha <3,4e−8 px. Gần đỉnh vòm cao, sole trụ Tam ở f172 (x=6,528; y=54,935). Trên mặt phẳng, hình giày cách mặt 1,4/1,1 px tương ứng Tam/Lan. Chân là IK điều khiển chủ động. Với chậu thật trong Rapier, fixture bridge-drop chạm deck f164 bước 4/8, khóa nghỉ f295; cuối phim supportedBy chỉ surface:deck. Đo cạnh hộp tại các đỉnh mặt và hai đầu cạnh cho độ hở nhỏ nhất −0,0096 px.",
+        "bridgeStopOnSlope BLOCKED. Từ m3-bridge-high chỉ đổi walks[0].toX thành 200. loadFilm hợp lệ. Trong một pha trụ liên tục, ở f291→292 Tam sole.l trượt dọc mặt 3,54008 px, sole.r 1,47714 px. Đích x=180 tái hiện 3,14620/2,17248 px. Kỳ vọng mỗi pha ≤1 px, kể cả khi chuyển bước cuối sang đứng. Pha bước dịch hai chân theo chiều dài cung, pha đứng dựng lại từ x gốc và offset ngang. Kiểm cả kết thúc/khởi hành giữa dốc và hai chiều.",
+        "bridgeFlatApproachSlope BLOCKED. Từ m3-bridge-high đặt walks=[] và friction của bridge-front=0,1. Ở f0 sole.l Tam tại x=246,24 trên đoạn nằm ngang [220,900]. Hai điểm hai bên sole cùng cao độ 0, dốc thật 0°. loadFilm báo WALK_TOO_STEEP −10,3° so với giới hạn 5,7°. Slope nội suy góc tại đỉnh sang cả đoạn phẳng dài. Cần phân biệt góc tạo dáng và dốc chịu tải thực, giữ ca dốc thật bị chặn.",
+        "bridgeArchResolution BLOCKED. Từ m3-bridge-low chỉ đổi arch của bridge-front thành {from:0,to:4,rise:2}. loadFilm hợp lệ, các đỉnh trên đoạn cong chỉ gồm (0,0) và (4,0), height(2)=0 thay vì vòm cao 2 px. Yêu cầu giữ được đỉnh của vòm hoặc từ chối cấu hình không thể biểu diễn. Kiểm cả rise âm và kích thước sát ranh chia đoạn.",
+        "bridgeVisibleSole BLOCKED. Trên high ở f225, sole.l Tam ở (−212,079; 3,109) nhưng đỉnh đường bao giày thấp hơn mặt 2,5400 px thế giới. Phép đo độc lập từ sprite và đỉnh mặt cầu trên SceneFrame ra 2,8144 px ở ảnh 1080p. Trong biến thể rise 55, Tam scale 1,5; Lan 1,15; walk 300 frame của test, lún nặng hơn: Tam sole.r 3,8868 px ở f289, Lan sole.r 1,5562 px ở f281. Đo và giải theo đế giày chịu tải, so hình sạch và hình đánh dấu. Chủ dự án duyệt thị giác. Giữ M1 mở chính thức, đợt 2 chờ giao.",
+        "CI verify push 46234852892 và PR 46234857037 thành công. Render https://github.com/maitoan2408/paper-studio-v2/actions/runs/46234857034 hoàn tất trên merge ref 829591c0a4f52454ba9a894422679186ea7f9265, renderer 8/8, audit 13 phim (minPSNR 41,20 dB), check:bake 26/26. Codex so theo tên phim toàn bộ 13 SHA SceneFrame và 7 SHA bake cục bộ với log CI; khớp đủ 64 ký tự. Artifact 15300314241. Codex render và audit cục bộ trọn hai phim: low 330 frame/41,58 dB và high 320 frame/41,66 dB. Đã xem ảnh trích f40/150/225, cận giày f225 và f291–292 của ca dừng; chuẩn bị clip sạch và chậm có chú thích. Duyệt chuyển động thuộc chủ dự án."
       ]
     },
     "M4": {
