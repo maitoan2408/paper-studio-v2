@@ -5,7 +5,7 @@
     "width": 1920,
     "height": 1080,
     "fps": 24,
-    "durationFrames": 450
+    "durationFrames": 404
   },
   "packs": [
     {
@@ -104,8 +104,8 @@
   "camera": {
     "keys": [
       { "frame": 0, "x": 20, "y": 240, "zoom": 0.96, "ease": "inOutSine" },
-      { "frame": 160, "x": -40, "y": 245, "zoom": 1.0, "ease": "inOutSine" },
-      { "frame": 449, "x": 40, "y": 235, "zoom": 1.04 }
+      { "frame": 145, "x": -40, "y": 245, "zoom": 1.0, "ease": "inOutSine" },
+      { "frame": 403, "x": 40, "y": 235, "zoom": 1.04 }
     ]
   },
   "points": {
@@ -124,20 +124,20 @@
     }
   },
   "timeline": [
-    { "character": "tam", "clip": "pick-up", "start": 4, "durationFrames": 116, "bind": { "active": "r", "roles": { "item": "plant-1" } }, "layer": 1 },
-    { "character": "tam", "clip": "give", "start": 120, "durationFrames": 80, "bind": { "active": "r", "points": { "meet": { "x": -320, "y": 315 } } }, "layer": 1 },
-    { "character": "lan", "clip": "pick-up", "start": 8, "durationFrames": 120, "bind": { "active": "l", "roles": { "item": "lantern-1" } }, "layer": 1 },
-    { "character": "lan", "clip": "carry", "start": 128, "durationFrames": 74, "bind": { "active": "l" }, "layer": 1 },
-    { "character": "lan", "clip": "give", "start": 202, "durationFrames": 84, "bind": { "active": "l", "points": { "meet": { "use": "meet" } } }, "layer": 1 },
-    { "character": "tam", "clip": "receive", "start": 202, "durationFrames": 84, "bind": { "active": "l", "roles": { "item": "lantern-1" }, "points": { "meet": { "use": "meet" } } }, "layer": 1 },
-    { "character": "tam", "clip": "carry", "start": 286, "durationFrames": 18, "bind": { "active": "l" }, "layer": 1 },
-    { "character": "tam", "clip": "place", "start": 304, "durationFrames": 140, "bind": { "active": "l", "roles": { "item": "lantern-1" }, "place": { "surface": "bench", "x": 65 } }, "layer": 1 }
+    { "character": "tam", "clip": "pick-up", "start": 2, "durationFrames": 104, "bind": { "active": "r", "roles": { "item": "plant-1" } }, "layer": 1 },
+    { "character": "tam", "clip": "give", "start": 106, "durationFrames": 68, "bind": { "active": "r", "points": { "meet": { "x": -320, "y": 315 } } }, "layer": 1 },
+    { "character": "lan", "clip": "pick-up", "start": 4, "durationFrames": 118, "bind": { "active": "l", "roles": { "item": "lantern-1" } }, "layer": 1 },
+    { "character": "lan", "clip": "carry", "start": 122, "durationFrames": 54, "bind": { "active": "l" }, "layer": 1 },
+    { "character": "lan", "clip": "give", "start": 176, "durationFrames": 76, "bind": { "active": "l", "points": { "meet": { "use": "meet" } } }, "layer": 1 },
+    { "character": "tam", "clip": "receive", "start": 176, "durationFrames": 76, "bind": { "active": "l", "roles": { "item": "lantern-1" }, "points": { "meet": { "use": "meet" } } }, "layer": 1 },
+    { "character": "tam", "clip": "carry", "start": 252, "durationFrames": 10, "bind": { "active": "l" }, "layer": 1 },
+    { "character": "tam", "clip": "place", "start": 262, "durationFrames": 140, "bind": { "active": "l", "roles": { "item": "lantern-1" }, "place": { "surface": "bench", "x": 65 } }, "layer": 1 }
   ],
   "walks": [
-    { "character": "tam", "start": 168, "durationFrames": 32, "toX": -85 }
+    { "character": "tam", "start": 144, "durationFrames": 30, "toX": -85 }
   ],
   "turns": [
-    { "character": "lan", "start": 134, "face": { "character": "tam" } }
+    { "character": "lan", "start": 128, "face": { "character": "tam" } }
   ],
   "physics": [
     {
