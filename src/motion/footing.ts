@@ -105,6 +105,17 @@ export function footFromFrame(film: Film, sf: SceneFrame, ci: number, contact: s
   return { sole: toW(asset.anchors[ct.anchor]!), outline: svgOutlinePaths(join(pack.dir, asset.file)).map((r) => r.map(toW)), zoom: sp.scale / c.scale };
 }
 
+export interface FlightPhase {
+  character: string;
+  from: number;
+  to: number;
+  /** Khoảng hở nhỏ nhất của CẢ HAI đế giày vẽ trên SceneFrame so với mặt đỡ trong pha bay (px thế giới, > 0 = rời đất thật). */
+  minClearance: number;
+  minClearanceFrame: number;
+  maxClearance: number;
+  maxClearanceFrame: number;
+}
+
 /** Các pha trụ của mọi chân chạm đất của nhân vật ci trong [from, to). */
 export function stancePhases(film: Film, ci: number, from = 0, to = film.data.output.durationFrames): StancePhase[] {
   const c = film.data.characters[ci]!;
@@ -120,8 +131,16 @@ export function stancePhases(film: Film, ci: number, from = 0, to = film.data.ou
     let cur: StancePhase | null = null, lastArc = 0, lastShift: number | null = null;
     for (let fr = from; fr < to; fr++) {
       const w = walkState(film, ci, fr, leg.L, gait.liftRatio, gait.swingRatio);
+      if (Math.abs(w.fx) < 1) {
+        if (cur) out.push(cur);
+        cur = null;
+        lastShift = null;
+        continue;
+      }
       const shift = w.step ? w.step.shift[k]! : null;
-      const planted = !w.step || lastShift === null || Math.abs(shift! - lastShift) < 1e-9;
+      const planted = w.dynamic
+        ? !w.step || w.step.lift[k]! <= 1e-9
+        : !w.step || lastShift === null || Math.abs(shift! - lastShift) < 1e-9;
       lastShift = shift;
       if (!planted) { if (cur) out.push(cur); cur = null; continue; }
       const ft = footFromFrame(film, frameAt(fr), ci, leg.contact);
@@ -143,4 +162,38 @@ export function stancePhases(film: Film, ci: number, from = 0, to = film.data.ou
     if (cur) out.push(cur);
   });
   return out.sort((a, b) => a.from - b.from || (a.contact < b.contact ? -1 : 1));
+}
+
+/** Các pha bay (cả hai bàn chân cùng rời mặt đất) của nhân vật ci, đo khoảng hở độc lập trên SceneFrame. */
+export function flightPhases(film: Film, ci: number, from = 0, to = film.data.output.durationFrames): FlightPhase[] {
+  const c = film.data.characters[ci]!;
+  const rig = film.rigs.get(c.pack)!;
+  const gait = rig.data.gait;
+  if (!gait) return fail('ACTION_PRECONDITION', `footing(${c.id})`, `rig ${rig.data.id} has no gait`);
+  const legs = legsOf(rig, film.packs.get(c.pack)!, c.character);
+  const T = terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
+  const out: FlightPhase[] = [];
+  let cur: FlightPhase | null = null;
+  for (let fr = from; fr < to; fr++) {
+    const w = walkState(film, ci, fr, legs[0]!.L, gait.liftRatio, gait.swingRatio);
+    const airborne = Boolean(w.step && w.step.lift[0]! > 1e-9 && w.step.lift[1]! > 1e-9);
+    if (!airborne) {
+      if (cur) out.push(cur);
+      cur = null;
+      continue;
+    }
+    const sf = sampleFrame(film, fr);
+    const clearances = legs.map((leg) => pairwiseClearance(T.points, footFromFrame(film, sf, ci, leg.contact).outline).gap);
+    const lo = Math.min(...clearances);
+    const hi = Math.max(...clearances);
+    if (!cur) {
+      cur = { character: c.id, from: fr, to: fr, minClearance: lo, minClearanceFrame: fr, maxClearance: hi, maxClearanceFrame: fr };
+    } else {
+      cur.to = fr;
+      if (lo < cur.minClearance) { cur.minClearance = lo; cur.minClearanceFrame = fr; }
+      if (hi > cur.maxClearance) { cur.maxClearance = hi; cur.maxClearanceFrame = fr; }
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
 }

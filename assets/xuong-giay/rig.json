@@ -404,6 +404,76 @@
       "upper-arm.l",
       "upper-arm.r"
     ],
-    "armSwingDeg": 8
+    "armSwingDeg": 8,
+    "dynamics": {
+      "runFroude": 0.18,
+      "maxFroude": 0.38,
+      "maxStrideRatio": 0.54,
+      "minStanceRatio": 0.48,
+      "runLiftRatio": 0.045,
+      "maxAccelG": 0.42,
+      "compressionRatio": 0.035,
+      "leanBones": [
+        {
+          "bone": "pelvis",
+          "speedDeg": -3.5,
+          "accelDegPerG": -6
+        },
+        {
+          "bone": "torso",
+          "speedDeg": -7.5,
+          "accelDegPerG": -11
+        },
+        {
+          "bone": "head",
+          "speedDeg": 9,
+          "accelDegPerG": 12
+        }
+      ],
+      "limbSwing": [
+        {
+          "bone": "upper-arm.l",
+          "walkDeg": -10,
+          "runDeg": -30,
+          "runBiasDeg": -4,
+          "phaseLag": 0
+        },
+        {
+          "bone": "upper-arm.r",
+          "walkDeg": 10,
+          "runDeg": 30,
+          "runBiasDeg": 4,
+          "phaseLag": 0
+        },
+        {
+          "bone": "forearm.l",
+          "walkDeg": -6,
+          "runDeg": -10,
+          "runBiasDeg": 44,
+          "phaseLag": 0.22
+        },
+        {
+          "bone": "forearm.r",
+          "walkDeg": 6,
+          "runDeg": 10,
+          "runBiasDeg": 44,
+          "phaseLag": 0.22
+        },
+        {
+          "bone": "hand.l",
+          "walkDeg": -4,
+          "runDeg": -10,
+          "runBiasDeg": 6,
+          "phaseLag": 0.38
+        },
+        {
+          "bone": "hand.r",
+          "walkDeg": 4,
+          "runDeg": 10,
+          "runBiasDeg": 6,
+          "phaseLag": 0.38
+        }
+      ]
+    }
   }
 }

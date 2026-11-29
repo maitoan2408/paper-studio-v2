@@ -1,18 +1,19 @@
 /**
- * Đi bộ — hàm thuần theo frame (kế hoạch bước tính lại từ dữ liệu mỗi lần, không tích lũy).
+ * Đi bộ & chạy động lực học — hàm thuần theo frame (kế hoạch bước tính từ dữ liệu, không tích lũy).
  *
- * Một lần đi `{character, start, durationFrames, toX}`:
- *  1. Nếu hướng đi ngược hướng đang nhìn: LẬT trong gait.turnFrames frame đầu — facing fx đi từ hướng cũ
- *     qua 0 tới hướng mới theo cos (như lật tờ giấy); chân không bước. Xem flipFx: khoảnh khắc nghiêng hẳn
- *     (fx = 0, hình bề ngang 0) luôn nằm đúng GIỮA hai frame, không bao giờ được lấy mẫu.
- *  2. Bước: n bước (chẵn, xen kẽ, chân phía trước theo hướng nhìn bước trước). Trong swingRatio đầu của
- *     mỗi bước, một bàn chân dời 2D/n theo inOutSine và nhấc liftRatio·L·sin²(πu); phần còn lại cả hai chân
- *     cùng trụ. Bàn chân trụ ĐỨNG YÊN (khóa sàn).
- *     n = max(2, 2·ceil(D / (strideRatio·L))) với L = chiều dài chân (hông→cổ chân, từ art).
- *  Gốc x đi mượt theo inOutSine trên toàn bộ phần bước (không khựng theo từng bước); tầm với chân được
- *  kiểm ở character.ts. Hướng nhìn sau lần đi = hướng đi, giữ tới lần đi kế tiếp.
- *  Mặt đỡ cong (src/core/terrain.ts): D, sải bước và độ dời của chân/gốc tính theo CHIỀU DÀI CUNG của mặt mà nhân vật
- *  đứng (`on`), rồi đổi về x bằng chính đường gấp khúc của mặt. Mặt phẳng: chiều dài cung = x (giữ nguyên phép tính cũ).
+ * 1. Chế độ đi đều cũ `{character, start, durationFrames, toX}` (không có `speed`):
+ *    - Đổi hướng → lật tờ giấy trong `gait.turnFrames` frame đầu (xem `flipFx`).
+ *    - n bước chẵn = max(2, 2·ceil(D / (strideRatio·L))). Trong `swingRatio` đầu mỗi bước, một chân dời 2D/n theo
+ *      inOutSine và nhấc liftRatio·L·sin²(πu); phần còn lại hai chân cùng trụ. Giữ nguyên từng bit cho mọi phim cũ.
+ *
+ * 2. Chế độ động lực học `{character, start, toX, speed, durationFrames?}` (M3 mở rộng đợt 2):
+ *    - Tham chiếu không thứ nguyên theo số Froude Fr = v / √(g·L_world) từ `rig.gait.dynamics` và `film.world`.
+ *    - Đường cong gia tốc/hãm dạng chuông sin²(πu) trơn C¹, giới hạn bởi min(maxAccelG, surface.friction)·g:
+ *      tăng tốc → hành trình ở `speed` → quãng hãm giảm tốc về 0 đúng tại `toX` + nhịp settle hấp thụ quán tính.
+ *      Quãng đường không đủ tăng tốc + hãm trên mặt trơn → WALK_BRAKE_SHORT; vượt khả năng rig → LOCOMOTION_OVERSPEED.
+ *    - Sải bước và nhịp bước thích ứng theo vận tốc tức thời; mỗi chân khóa cứng tại mốc cung S^(i) suốt pha chống.
+ *    - Khi Fr > runFroude: tỷ lệ chống σ_i < 1 mở ra CỬA SỔ BAY [t_off, t_on] nơi cả hai chân cùng rời mặt đất và
+ *      hông đi theo đúng parabol trọng trường ÿ = −g_px nối liền chiều cao lúc cất/chạm đất.
  */
 import { fail } from '../core/errors.ts';
 import { ease } from './easing.ts';
@@ -26,6 +27,91 @@ export function groundOf(film: Film, ci: number): Terrain {
   return terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
 }
 
+export interface LegSwing {
+  leg: 0 | 1;
+  e: number;
+  u?: number;
+  from: number;
+  to: number;
+}
+
+export interface FlightWindow {
+  t0: number;
+  t1: number;
+  takeoffLeg: 0 | 1;
+  takeoffShift: number;
+  landingLeg: 0 | 1;
+  landingShift: number;
+  rootArc0: number;
+  rootArc1: number;
+  speedNorm0: number;
+  speedNorm1: number;
+  accelG0: number;
+  accelG1: number;
+}
+
+interface LegSwingInterval {
+  leg: 0 | 1;
+  tOff: number;
+  tOn: number;
+  fromShift: number;
+  toShift: number;
+  runBlend: number;
+}
+
+interface StanceInterval {
+  leg: 0 | 1;
+  t0: number;
+  t1: number;
+  shift: number;
+  runBlend: number;
+}
+
+export interface DynamicSample {
+  speed: number;
+  froude: number;
+  speedNorm: number;
+  runBlend: number;
+  accelG: number;
+  /** Độ hạ trọng tâm vận động mượt (px art, ≥ 0) để giữ gối hơi khuỵu tự nhiên, tránh điểm kỳ dị thẳng gối. */
+  carriageDrop: number;
+  /** Độ nhún hông chịu tải (px art, ≥ 0) trong pha chống hoặc pha settle sau dừng. */
+  compression: number;
+  flight?: {
+    window: FlightWindow;
+    t: number;
+    gPx: number;
+  };
+}
+
+interface DynamicPlan {
+  moveFrames: number;
+  settleFrames: number;
+  Tmove: number;
+  Traw: number;
+  Tacc: number;
+  Tcruise: number;
+  Tdec: number;
+  D: number;
+  Dacc: number;
+  Ddec: number;
+  vc: number;
+  aPeak: number;
+  alpha: number;
+  gPx: number;
+  vScale: number;
+  maxFroude: number;
+  runFroude: number;
+  compressionRatio: number;
+  liftRatio: number;
+  runLiftRatio: number;
+  steps: number;
+  stepTimes: number[];
+  swings: LegSwingInterval[];
+  stances: StanceInterval[];
+  flights: FlightWindow[];
+}
+
 export interface WalkSegment {
   start: number;
   end: number;
@@ -35,6 +121,9 @@ export interface WalkSegment {
   dir: 1 | -1;
   turnFrames: number;
   steps: number;
+  brakeDistance?: number;
+  brakeFrames?: number;
+  dynamic?: DynamicPlan;
 }
 
 export interface WalkState {
@@ -44,21 +133,295 @@ export interface WalkState {
   fx: number;
   /** Độ dời đã đi của mỗi chân (px thế giới DỌC CHIỀU DÀI MẶT ĐỠ, theo hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
   step?: {
-    lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment;
-    /** Chân đang bước: chỉ số, tiến độ inOutSine ∈ [0, 1] và độ dời (dọc mặt, đã nhân hướng) lúc nhấc / lúc đặt. */
-    swing: { leg: 0 | 1; e: number; from: number; to: number };
+    lead: 0 | 1;
+    shift: [number, number];
+    lift: [number, number];
+    seg: WalkSegment;
+    /** Chân đang bước (tương thích ngược với đi bộ 1 chân bay). */
+    swing: LegSwing;
+    /** Trạng thái vung riêng từng chân (khi chạy có thể cả hai chân cùng đang bay). */
+    swings?: [LegSwing | null, LegSwing | null];
   };
   /** Tiến độ bước liên tục (số bước đã đi, có phần lẻ) — cho đung đưa tay. */
   stepPhase: number;
+  /** Trạng thái động lực học tức thời (chỉ có ở chế độ có `speed`). */
+  dynamic?: DynamicSample;
 }
 
-/** Vị trí x của nhân vật chỉ theo các lần đi (nội suy tuyến tính) — đủ để biết hướng tương đối, không đệ quy qua lần quay. */
+/** Đường cong vung chân C² (tăng tốc êm r đầu, tốc độ ổn định giữa kỳ như con lắc đạn đạo, hãm êm r cuối; đạo hàm 0 ở 0 và 1). */
+function smoothSwing(u: number): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const r = 0.2;
+  if (u < r) return (0.5 * u - (r / (2 * Math.PI)) * Math.sin((Math.PI * u) / r)) / (1 - r);
+  if (u <= 1 - r) return (u - 0.5 * r) / (1 - r);
+  const w = 1 - u;
+  return 1 - (0.5 * w - (r / (2 * Math.PI)) * Math.sin((Math.PI * w) / r)) / (1 - r);
+}
+
+const smoothstep = (x: number) => {
+  const u = Math.max(0, Math.min(1, x));
+  return u * u * (3 - 2 * u);
+};
+
+/** Chiều dài chân (px art) suy trực tiếp từ rig.characters[id].boneLengths — không phụ thuộc character.ts. */
+export function rigLegLength(film: Film, ci: number): number {
+  const c = film.data.characters[ci]!;
+  const rig = film.rigs.get(c.pack);
+  if (!rig) return 1;
+  const ch = Object.entries(rig.data.ik ?? {}).find(([, v]) => rig.data.ground.includes(v.contact))?.[1];
+  const info = rig.characters.get(c.character);
+  if (!ch || !info) return 1;
+  return (info.boneLengths.get(ch.lower) ?? 0) + (info.boneLengths.get(ch.end) ?? 0);
+}
+
+/** Đánh giá quỹ đạo cung s(t), vận tốc v(t) và gia tốc a(t) của kế hoạch động lực học tại thời gian thực t ∈ [0, Tmove]. */
+function evalProfile(p: DynamicPlan, t: number): { arc: number; v: number; a: number } {
+  const tc = Math.max(0, Math.min(p.Tmove, t));
+  const th = tc * p.alpha;
+  let arc: number, vRaw: number, aRaw: number;
+  if (th <= p.Tacc && p.Tacc > 0) {
+    const u = th / p.Tacc;
+    aRaw = p.aPeak * Math.sin(Math.PI * u) ** 2;
+    vRaw = p.vc * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI));
+    arc = p.Dacc * (u * u - (1 - Math.cos(2 * Math.PI * u)) / (2 * Math.PI * Math.PI));
+  } else if (th <= p.Tacc + p.Tcruise) {
+    aRaw = 0;
+    vRaw = p.vc;
+    arc = p.Dacc + p.vc * (th - p.Tacc);
+  } else {
+    const w = p.Tdec > 0 ? Math.max(0, (p.Traw - th) / p.Tdec) : 0;
+    aRaw = -p.aPeak * Math.sin(Math.PI * w) ** 2;
+    vRaw = p.vc * (w - Math.sin(2 * Math.PI * w) / (2 * Math.PI));
+    arc = p.D - p.Ddec * (w * w - (1 - Math.cos(2 * Math.PI * w)) / (2 * Math.PI * Math.PI));
+  }
+  return { arc: Math.max(0, Math.min(p.D, arc)), v: p.alpha * vRaw, a: p.alpha * p.alpha * aRaw };
+}
+
+function buildDynamicPlan(
+  film: Film,
+  ci: number,
+  w: Film['data']['walks'][number] & { speed: number },
+  D: number,
+  turnFrames: number,
+  legLength: number,
+  where: string,
+): { plan: DynamicPlan; totalFrames: number } {
+  const c = film.data.characters[ci]!;
+  const rig = film.rigs.get(c.pack)!;
+  const gait = rig.data.gait!;
+  const dyn = gait.dynamics;
+  if (!dyn) return fail('ACTION_PRECONDITION', where, `rig "${rig.data.id}" has no gait.dynamics for speed-driven locomotion`);
+  const world = film.data.world ?? film.data.physics[0]?.world;
+  if (!world) return fail('ACTION_PRECONDITION', where, 'speed-driven locomotion requires film.world {gravity, pxPerMeter}');
+  const surface = film.data.stage.surfaces.find((s) => s.id === c.on)!;
+  if (surface.friction === undefined) {
+    return fail('ACTION_PRECONDITION', where, `speed-driven locomotion on "${surface.id}" requires surface.friction`);
+  }
+
+  const fps = film.data.output.fps;
+  const gPx = world.gravity * world.pxPerMeter;
+  const Lw = legLength * c.scale;
+  const vScale = Math.sqrt(gPx * Lw);
+  const vc = w.speed;
+  const Fr = vc / vScale;
+  if (Fr > dyn.maxFroude + 1e-9) {
+    const vMax = dyn.maxFroude * vScale;
+    fail('LOCOMOTION_OVERSPEED', where, `${c.id}: speed ${vc.toFixed(1)} px/s (Froude ${Fr.toFixed(2)}) exceeds rig capability ${vMax.toFixed(1)} px/s (maxFroude ${dyn.maxFroude})`);
+  }
+
+  const muGrip = Math.min(dyn.maxAccelG, surface.friction);
+  const aPeak = muGrip * gPx;
+  const Tacc = (2 * vc) / aPeak;
+  const Tdec = (2 * vc) / aPeak;
+  const Dacc = (vc * vc) / aPeak;
+  const Ddec = (vc * vc) / aPeak;
+  const Dmin = Dacc + Ddec;
+  if (D < Dmin - 1e-6) {
+    const vSafe = Math.sqrt((aPeak * D) / 2);
+    fail(
+      'WALK_BRAKE_SHORT',
+      where,
+      `distance ${D.toFixed(1)} px cannot reach ${vc.toFixed(1)} px/s and brake to rest on "${surface.id}" (friction ${surface.friction}, grip ${muGrip.toFixed(2)}g): needs ≥ ${Dmin.toFixed(1)} px (accel ${Dacc.toFixed(1)} + brake ${Ddec.toFixed(1)} px), or speed ≤ ${vSafe.toFixed(1)} px/s`,
+    );
+  }
+
+  const Dcruise = Math.max(0, D - Dmin);
+  const Tcruise = Dcruise / vc;
+  const Traw = Tacc + Tcruise + Tdec;
+  const moveFrames = Math.max(4, Math.ceil(Traw * fps) + 1);
+  const settleFrames = Math.max(4, Math.round(0.25 * fps));
+  const plannedDur = turnFrames + moveFrames + settleFrames;
+  if (w.durationFrames !== undefined && w.durationFrames < plannedDur) {
+    fail(
+      'WALK_BRAKE_SHORT',
+      where,
+      `${w.durationFrames} frames is shorter than minimum ${plannedDur} frames needed to turn (${turnFrames}) + accelerate/cruise/brake (${moveFrames}) + settle (${settleFrames})`,
+    );
+  }
+  const totalFrames = w.durationFrames ?? plannedDur;
+  const Tmove = (moveFrames - 1) / fps;
+  const alpha = Traw / Tmove;
+
+  const basePlan: DynamicPlan = {
+    moveFrames, settleFrames, Tmove, Traw, Tacc, Tcruise, Tdec, D, Dacc, Ddec, vc, aPeak, alpha, gPx, vScale,
+    maxFroude: dyn.maxFroude, runFroude: dyn.runFroude, compressionRatio: dyn.compressionRatio,
+    liftRatio: gait.liftRatio, runLiftRatio: dyn.runLiftRatio,
+    steps: 2, stepTimes: [], swings: [], stances: [], flights: [],
+  };
+
+  // 1. Số bước N suy từ tích phân QUÃNG ĐƯỜNG Φ_dist = ∫ ds / L_step(v): đi bộ dùng đúng strideRatio; chạy kéo dài sải theo
+  //    runBlend; nền trơn hãm lâu hơn không sinh thêm bước giả.
+  // 2. Tiến độ bước P(t) = (1 − β)·Φ_dist(t)/Φ_dist(T) + β·(t/T) (β = 0.20, bất biến theo thời lượng T): giữ bước đầu/cuối
+  //    gọn gàng mà KHÔNG bao giờ nén thời gian các bước giữa kỳ khi T tăng trên mặt trơn.
+  const GRID = 1024;
+  const distCum = new Float64Array(GRID + 1);
+  const stepLenAt = (v: number) => {
+    const fr = v / vScale;
+    const rb = fr <= dyn.runFroude ? 0 : smoothstep((fr - dyn.runFroude) / (dyn.maxFroude - dyn.runFroude));
+    return Lw * (gait.strideRatio + (dyn.maxStrideRatio - gait.strideRatio) * rb);
+  };
+  let prevArc = 0;
+  for (let g = 1; g <= GRID; g++) {
+    const tG = (g / GRID) * Tmove;
+    const tMid = ((g - 0.5) / GRID) * Tmove;
+    const curArc = evalProfile(basePlan, tG).arc;
+    const { v } = evalProfile(basePlan, tMid);
+    distCum[g] = distCum[g - 1]! + Math.max(0, curArc - prevArc) / stepLenAt(v);
+    prevArc = curArc;
+  }
+  const distSteps = distCum[GRID]!;
+  const BETA = 0.2;
+  const phi = new Float64Array(GRID + 1);
+  for (let g = 1; g <= GRID; g++) {
+    phi[g] = (1 - BETA) * (distCum[g]! / Math.max(1e-12, distSteps)) + BETA * (g / GRID);
+  }
+  const invertPhi = (targetNorm: number): number => {
+    if (targetNorm <= 0) return 0;
+    if (targetNorm >= 1) return Tmove;
+    let lo = 0, hi = GRID;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (phi[mid]! <= targetNorm) lo = mid;
+      else hi = mid;
+    }
+    const f = (targetNorm - phi[lo]!) / Math.max(1e-12, phi[hi]! - phi[lo]!);
+    return ((lo + f) / GRID) * Tmove;
+  };
+
+  let N = Math.max(2, 2 * Math.ceil((distSteps + 1 - 1e-6) / 2));
+  const Rw = gait.reachRatio * Lw;
+  let stepTimes: number[] = [];
+  let stepArcs: number[] = [];
+  while (true) {
+    stepTimes = Array.from({ length: N + 1 }, (_, i) => (i === 0 ? 0 : i === N ? Tmove : invertPhi((i - 0.5) / (N - 1))));
+    stepArcs = stepTimes.map((t) => evalProfile(basePlan, t).arc);
+    let maxReach = Math.max(stepArcs[1]!, D - stepArcs[N - 1]!);
+    for (let i = 1; i <= N - 2; i++) maxReach = Math.max(maxReach, (stepArcs[i + 1]! - stepArcs[i]!) / 2);
+    if (maxReach <= 0.58 * Rw || N >= moveFrames) break;
+    N += 2;
+  }
+  if (moveFrames < N * 2) {
+    fail('WALK_TOO_SHORT', where, `${moveFrames} move frames for ${N} steps (need ≥ 2 frames/step)`);
+  }
+
+  // Vị trí đặt chân trụ S^(i) dọc cung: S^(0)=0, S^(i)=(u_i+u_{i+1})/2 với 1≤i≤N−2, S^(N−1)=D.
+  const S = Array.from({ length: N }, (_, i) => (i === 0 ? 0 : i === N - 1 ? D : 0.5 * (stepArcs[i]! + stepArcs[i + 1]!)));
+  const runBlendOf = (i: number) => {
+    if (i >= N - 2) return 0; // hai bước ghì hãm cuối chuyển về chống mặt đất để dừng vững tại đích
+    const dt = stepTimes[i + 1]! - stepTimes[i]!;
+    const vi = dt > 0 ? (stepArcs[i + 1]! - stepArcs[i]!) / dt : 0;
+    const fri = vi / vScale;
+    return fri <= dyn.runFroude ? 0 : smoothstep((fri - dyn.runFroude) / (dyn.maxFroude - dyn.runFroude));
+  };
+  const rho = Array.from({ length: N }, (_, i) => runBlendOf(i));
+  const sigma = rho.map((r) => 1 - r * (1 - dyn.minStanceRatio));
+
+  const swings: LegSwingInterval[] = [];
+  for (let i = 0; i < N; i++) {
+    const leg = (i % 2) as 0 | 1;
+    const tOff = i === 0 ? 0 : stepTimes[i - 1]! + sigma[i - 1]! * (stepTimes[i]! - stepTimes[i - 1]!);
+    const tOn = stepTimes[i]! + (gait.swingRatio + rho[i]! * (1 - gait.swingRatio)) * (stepTimes[i + 1]! - stepTimes[i]!);
+    const fromShift = i === 0 ? 0 : S[i - 1]!;
+    const toShift = i <= N - 2 ? S[i + 1]! : D;
+    swings.push({ leg, tOff, tOn, fromShift, toShift, runBlend: Math.max(rho[i]!, i > 0 ? rho[i - 1]! : 0) });
+  }
+
+  // Khoảng chân trụ của từng chân = phần bù của các khoảng vung của chính chân đó trên [0, Tmove].
+  const stances: StanceInterval[] = [];
+  for (const leg of [0, 1] as const) {
+    const legSw = swings.filter((sw) => sw.leg === leg);
+    let curT = 0;
+    let curShift = 0;
+    for (const sw of legSw) {
+      if (sw.tOff > curT + 1e-9) {
+        stances.push({ leg, t0: curT, t1: sw.tOff, shift: curShift, runBlend: sw.runBlend });
+      }
+      curT = sw.tOn;
+      curShift = sw.toShift;
+    }
+    if (Tmove > curT + 1e-9) {
+      stances.push({ leg, t0: curT, t1: Tmove, shift: curShift, runBlend: 0 });
+    }
+  }
+
+  // Cửa sổ bay: bước j mà chân trụ (1 − j%2) rời đất trước khi chân đang vung (j%2) chạm đất.
+  const flights: FlightWindow[] = [];
+  for (let j = 0; j <= N - 2; j++) {
+    const t0 = stepTimes[j]! + sigma[j]! * (stepTimes[j + 1]! - stepTimes[j]!);
+    const t1 = swings[j]!.tOn;
+    if (t1 > t0 + 1e-6) {
+      const e0 = evalProfile(basePlan, t0);
+      const e1 = evalProfile(basePlan, t1);
+      flights.push({
+        t0,
+        t1,
+        takeoffLeg: (1 - (j % 2)) as 0 | 1,
+        takeoffShift: S[j]!,
+        landingLeg: (j % 2) as 0 | 1,
+        landingShift: swings[j]!.toShift,
+        rootArc0: e0.arc,
+        rootArc1: e1.arc,
+        speedNorm0: Math.min(1, e0.v / vScale / dyn.maxFroude),
+        speedNorm1: Math.min(1, e1.v / vScale / dyn.maxFroude),
+        accelG0: e0.a / gPx,
+        accelG1: e1.a / gPx,
+      });
+    }
+  }
+
+  basePlan.steps = N;
+  basePlan.stepTimes = stepTimes;
+  basePlan.swings = swings;
+  basePlan.stances = stances;
+  basePlan.flights = flights;
+  return { plan: basePlan, totalFrames };
+}
+
+const segCache = new WeakMap<Film, Map<number, WalkSegment[]>>();
+
+/** Vị trí x của nhân vật chỉ theo các lần đi — đủ để biết hướng tương đối khi quay mặt, không đệ quy qua lần quay. */
 function walkOnlyX(film: Film, ci: number, frame: number): number {
   const c = film.data.characters[ci]!;
+  const L = rigLegLength(film, ci);
+  const gait = film.rigs.get(c.pack)?.data.gait;
+  const T = groundOf(film, ci);
   let x = c.x;
+  let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
   for (const w of film.data.walks.filter((v) => v.character === c.id).sort((a, b) => a.start - b.start)) {
-    if (frame >= w.start + w.durationFrames) x = w.toX;
-    else if (frame >= w.start) return x + (w.toX - x) * ((frame - w.start) / w.durationFrames);
+    const dir: 1 | -1 = w.toX > x ? 1 : -1;
+    const turnFrames = gait && dir !== sign ? gait.turnFrames : 0;
+    const D = Math.abs(T.arc(w.toX) - T.arc(x));
+    const dur =
+      'speed' in w && w.speed !== undefined
+        ? buildDynamicPlan(film, ci, w as Film['data']['walks'][number] & { speed: number }, D, turnFrames, L, `film.walks(${c.id}@${w.start})`).totalFrames
+        : w.durationFrames!;
+    if (frame >= w.start + dur) {
+      x = w.toX;
+      sign = dir;
+    } else if (frame >= w.start) {
+      return x + (w.toX - x) * ((frame - w.start) / dur);
+    }
   }
   return x;
 }
@@ -90,6 +453,10 @@ function faceSign(film: Film, ci: number, face: NonNullable<Film['data']['turns'
  * (thế giới vật lý chung tính tăng dần — src/physics/drop.ts).
  */
 export function walkSegments(film: Film, ci: number, legLength: number, upTo = Infinity): WalkSegment[] {
+  if (upTo === Infinity) {
+    const hit = segCache.get(film)?.get(ci);
+    if (hit) return hit;
+  }
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const gait = rig.data.gait;
@@ -105,7 +472,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
   const T = groundOf(film, ci);
-  return events.map(({ walk: w, turn: t }) => {
+  const out = events.map(({ walk: w, turn: t }) => {
     if (t) {
       const dir = faceSign(film, ci, t.face, x, t.start, sign);
       const dur = t.durationFrames ?? gait!.turnFrames;
@@ -113,19 +480,149 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
       sign = dir;
       return seg;
     }
+    const where = `film.walks(${c.id}@${w!.start})`;
     const D = Math.abs(T.arc(w!.toX) - T.arc(x)); // quãng đường dọc mặt đỡ (phẳng: |toX − x|)
-    if (D === 0) fail('FILM_SCHEMA', `film.walks(${c.id}@${w!.start})`, 'toX equals the current position');
+    if (D === 0) fail('FILM_SCHEMA', where, 'toX equals the current position');
     const dir: 1 | -1 = w!.toX > x ? 1 : -1;
     const turnFrames = dir !== sign ? gait!.turnFrames : 0;
-    const steps = Math.max(2, 2 * Math.ceil(D / (gait!.strideRatio * legLength * c.scale)));
-    if (w!.durationFrames - turnFrames < steps * 2) {
-      fail('WALK_TOO_SHORT', `film.walks(${c.id}@${w!.start})`, `${w!.durationFrames} frames for ${turnFrames} turn + ${steps} steps (structural floor ${turnFrames + steps * 2}: ≥ 2 frames/step)`);
+
+    if ('speed' in w! && w!.speed !== undefined) {
+      const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, D, turnFrames, legLength, where);
+      const fps = film.data.output.fps;
+      const brakeFrames = Math.max(1, Math.round((plan.Tdec / plan.Traw) * (plan.moveFrames - 1)));
+      const seg: WalkSegment = {
+        start: w!.start,
+        end: w!.start + totalFrames,
+        fromX: x,
+        toX: w!.toX,
+        fromSign: sign,
+        dir,
+        turnFrames,
+        steps: plan.steps,
+        brakeDistance: plan.Ddec,
+        brakeFrames,
+        dynamic: plan,
+      };
+      x = w!.toX;
+      sign = dir;
+      return seg;
     }
-    const seg: WalkSegment = { start: w!.start, end: w!.start + w!.durationFrames, fromX: x, toX: w!.toX, fromSign: sign, dir, turnFrames, steps };
+
+    const dur = w!.durationFrames!;
+    const steps = Math.max(2, 2 * Math.ceil(D / (gait!.strideRatio * legLength * c.scale)));
+    if (dur - turnFrames < steps * 2) {
+      fail('WALK_TOO_SHORT', where, `${dur} frames for ${turnFrames} turn + ${steps} steps (structural floor ${turnFrames + steps * 2}: ≥ 2 frames/step)`);
+    }
+    const seg: WalkSegment = { start: w!.start, end: w!.start + dur, fromX: x, toX: w!.toX, fromSign: sign, dir, turnFrames, steps };
     x = w!.toX;
     sign = dir;
     return seg;
   });
+  if (upTo === Infinity) {
+    let m = segCache.get(film);
+    if (!m) segCache.set(film, (m = new Map()));
+    m.set(ci, out);
+  }
+  return out;
+}
+
+function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number, legLength: number): WalkState {
+  const p = s.dynamic!;
+  const fps = film.data.output.fps;
+  const T = groundOf(film, ci);
+  const u0 = T.arc(s.fromX);
+
+  // Sau khi đã chạm đích toX: pha settle hấp thụ quán tính hãm trên hai chân khóa cứng tại toX.
+  if (kMove >= p.moveFrames) {
+    const kSettle = kMove - p.moveFrames;
+    const uSettle = p.settleFrames > 1 ? Math.min(1, kSettle / (p.settleFrames - 1)) : 1;
+    const etaPeak = Math.min(1, p.vc / p.vScale / p.maxFroude);
+    const carriageDrop = 0.036 * legLength * (1 - ease('inOutSine', uSettle));
+    const comp = uSettle < 1 ? 0.35 * p.compressionRatio * legLength * etaPeak * Math.sin(Math.PI * uSettle) ** 2 : 0;
+    const shift: [number, number] = [s.dir * p.D, s.dir * p.D];
+    const swing: LegSwing = { leg: 0, e: 1, from: s.dir * p.D, to: s.dir * p.D };
+    return {
+      rootX: s.toX,
+      fx: s.dir,
+      step: { lead: 0, shift, lift: [0, 0], seg: s, swing, swings: [null, null] },
+      stepPhase: p.steps,
+      dynamic: { speed: 0, froude: 0, speedNorm: 0, runBlend: 0, accelG: 0, carriageDrop, compression: comp },
+    };
+  }
+
+  const t = kMove / fps;
+  const { arc, v, a } = evalProfile(p, t);
+  const froude = v / p.vScale;
+  const speedNorm = Math.max(0, Math.min(1, froude / p.maxFroude));
+  const runBlend = froude <= p.runFroude ? 0 : smoothstep((froude - p.runFroude) / (p.maxFroude - p.runFroude));
+  const accelG = a / p.gPx;
+
+  // Tiến độ bước liên tục stepPhase ∈ [0, steps] theo bảng stepTimes.
+  let stepIdx = 0;
+  while (stepIdx + 1 < p.steps && p.stepTimes[stepIdx + 1]! <= t) stepIdx++;
+  const dtStep = Math.max(1e-9, p.stepTimes[stepIdx + 1]! - p.stepTimes[stepIdx]!);
+  const stepPhase = Math.min(p.steps, stepIdx + (t - p.stepTimes[stepIdx]!) / dtStep);
+
+  const shift: [number, number] = [0, 0];
+  const lift: [number, number] = [0, 0];
+  const swings: [LegSwing | null, LegSwing | null] = [null, null];
+
+  for (const leg of [0, 1] as const) {
+    const activeSw = p.swings.find((sw) => sw.leg === leg && t > sw.tOff + 1e-9 && t < sw.tOn - 1e-9);
+    if (activeSw) {
+      const u = (t - activeSw.tOff) / (activeSw.tOn - activeSw.tOff);
+      const e = smoothSwing(u);
+      shift[leg] = s.dir * (activeSw.fromShift + (activeSw.toShift - activeSw.fromShift) * e);
+      const walkWave = Math.sin(Math.PI * u) ** 2;
+      const runWave = Math.sin(Math.PI * u) ** 1.5;
+      const amp = p.liftRatio * (1 - activeSw.runBlend) * walkWave + p.runLiftRatio * activeSw.runBlend * runWave;
+      lift[leg] = legLength * amp;
+      swings[leg] = { leg, e, u, from: s.dir * activeSw.fromShift, to: s.dir * activeSw.toShift };
+    } else {
+      // Chân đang đứng trụ: lấy mốc shift cố định của pha chống bao hàm t.
+      let plantedShift = 0;
+      for (const sw of p.swings) {
+        if (sw.leg === leg && t >= sw.tOn - 1e-9) plantedShift = sw.toShift;
+      }
+      shift[leg] = s.dir * plantedShift;
+      lift[leg] = 0;
+    }
+  }
+
+  const flightWin = p.flights.find((fl) => t > fl.t0 + 1e-9 && t < fl.t1 - 1e-9);
+  const startRamp = ease('inOutSine', Math.min(1, kMove / Math.max(8, Math.round(0.55 * fps))));
+  const carriageDrop = (0.032 + 0.072 * speedNorm) * legLength * startRamp;
+  let compression = 0;
+  if (!flightWin) {
+    // Trong pha chống: nén gối hấp thụ trọng lượng theo tiến độ pha chống hiện hành.
+    for (const st of p.stances) {
+      if (t >= st.t0 - 1e-9 && t <= st.t1 + 1e-9 && st.t1 > st.t0 + 1e-9) {
+        const uSt = Math.max(0, Math.min(1, (t - st.t0) / (st.t1 - st.t0)));
+        const cVal = p.compressionRatio * legLength * (0.35 + 0.65 * st.runBlend) * Math.sin(Math.PI * uSt) ** 2;
+        compression = Math.max(compression, cVal);
+      }
+    }
+  }
+
+  const primarySwing = swings[stepIdx % 2] ?? swings[1 - (stepIdx % 2)] ?? { leg: (stepIdx % 2) as 0 | 1, e: 1, from: shift[stepIdx % 2]!, to: shift[stepIdx % 2]! };
+  const rx = kMove === p.moveFrames - 1 ? s.toX : T.xAt(u0 + s.dir * arc);
+
+  return {
+    rootX: rx,
+    fx: s.dir,
+    step: { lead: 0, shift, lift, seg: s, swing: primarySwing, swings },
+    stepPhase,
+    dynamic: {
+      speed: v,
+      froude,
+      speedNorm,
+      runBlend,
+      accelG,
+      carriageDrop,
+      compression,
+      ...(flightWin ? { flight: { window: flightWin, t, gPx: p.gPx } } : {}),
+    },
+  };
 }
 
 export function walkState(film: Film, ci: number, frame: number, legLength: number, liftRatio: number, swingRatio: number): WalkState {
@@ -143,6 +640,7 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     const k = frame - s.start;
     if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0 };
     if (s.steps === 0) return { rootX: s.fromX, fx: s.dir, stepPhase: 0 }; // quay tại chỗ đã xong / không cần lật
+    if (s.dynamic) return sampleDynamicWalk(film, ci, s, k - s.turnFrames, legLength);
     const T = groundOf(film, ci);
     const u0 = T.arc(s.fromX);
     const D = Math.abs(T.arc(s.toX) - u0);

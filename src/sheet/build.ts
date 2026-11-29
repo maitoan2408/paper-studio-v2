@@ -12,6 +12,7 @@ import { loadPackMotion, validateFilm, type Film } from '../schema/film.ts';
 import { validateAction, type ActionClip } from '../schema/action.ts';
 import { validateRig, type Rig } from '../schema/rig.ts';
 import { activeItems } from '../motion/timeline.ts';
+import { characterState } from '../motion/character.ts';
 import { sampleFrame, spriteToScreen, type SceneFrame } from '../scene/sample.ts';
 import type { SheetPanel } from './spec.ts';
 
@@ -165,7 +166,7 @@ export function panelCaption(b: BuiltPanel): { who: string; skin: string; action
   const acts = activeItems(b.film, ci, b.frame)
     .filter((a) => a.item.clip !== SHEET_CLIP)
     .map((a) => `${a.item.clip}${a.side ? `.${a.side}` : ''} t=${a.t.toFixed(2)}`);
-  const walking = (b.film.data.walks ?? []).some((w) => w.character === c.id && b.frame >= w.start && b.frame < w.start + w.durationFrames);
+  const walking = Boolean(characterState(b.film, ci, b.frame).walk.step);
   const turning = (b.film.data.turns ?? []).some((t) => t.character === c.id && b.frame >= t.start);
   const v = Object.entries(b.variants).map(([k, x]) => `${k}=${x}`);
   return {
