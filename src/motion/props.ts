@@ -19,6 +19,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { clipFor } from './timeline.ts';
 import { dropPose } from '../physics/drop.ts';
+import { terrainOf } from '../core/terrain.ts';
 
 export interface Holder {
   ci: number;
@@ -199,6 +200,7 @@ export function propBottom(film: Film, propId: string, frame: number): number {
 export function placePivot(film: Film, propId: string, place: { surface: string; x: number }, frame: number, where = `prop ${propId} place`): V2 {
   const s = film.data.stage.surfaces.find((x) => x.id === place.surface);
   if (!s) return fail('FILM_UNKNOWN_REF', where, `surface "${place.surface}" does not exist`);
+  if (s.arch) fail('FILM_UNSUPPORTED', where, `placing on the curved surface "${s.id}" is not supported yet (bridge batch 1 covers walking and drops)`);
   // dải mặt đỡ trong hệ quanh pivot; cắt đa giác lồi (khung đã xoay) bởi hai nửa mặt phẳng x ≥ lo, x ≤ hi
   const lo = s.x0 - place.x, hi = s.x1 - place.x;
   let poly = frameCorners(film, propId, frame);
@@ -254,9 +256,12 @@ export function checkHeldAboveSurface(film: Film, frame: number, hand: (ci: numb
     if (s.holders.length === 0) continue;
     const owner = s.holders[s.holders.length - 1]!;
     const surface = film.data.stage.surfaces.find((x) => x.id === film.data.characters[owner.ci]!.on)!;
-    const y = propPivot(film, p.id, frame, hand)[1] + propBottom(film, p.id, frame);
-    if (y < surface.y - ALIGN_TOLERANCE_PX) {
-      fail('PROP_BELOW_SURFACE', `prop ${p.id} frame ${frame}`, `held ${(surface.y - y).toFixed(1)} px below "${surface.id}"; raise the hand (carry pose)`);
+    const pv = propPivot(film, p.id, frame, hand);
+    const y = pv[1] + propBottom(film, p.id, frame);
+    const T = terrainOf(surface); // mặt cong: độ cao dưới pivot (kẹp trong mặt); mặt phẳng: đúng surface.y
+    const gy = T.height(Math.min(T.x1, Math.max(T.x0, pv[0])));
+    if (y < gy - ALIGN_TOLERANCE_PX) {
+      fail('PROP_BELOW_SURFACE', `prop ${p.id} frame ${frame}`, `held ${(gy - y).toFixed(1)} px below "${surface.id}"; raise the hand (carry pose)`);
     }
   }
 }

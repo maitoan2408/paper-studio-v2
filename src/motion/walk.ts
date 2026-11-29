@@ -11,11 +11,20 @@
  *     n = max(2, 2·ceil(D / (strideRatio·L))) với L = chiều dài chân (hông→cổ chân, từ art).
  *  Gốc x đi mượt theo inOutSine trên toàn bộ phần bước (không khựng theo từng bước); tầm với chân được
  *  kiểm ở character.ts. Hướng nhìn sau lần đi = hướng đi, giữ tới lần đi kế tiếp.
+ *  Mặt đỡ cong (src/core/terrain.ts): D, sải bước và độ dời của chân/gốc tính theo CHIỀU DÀI CUNG của mặt mà nhân vật
+ *  đứng (`on`), rồi đổi về x bằng chính đường gấp khúc của mặt. Mặt phẳng: chiều dài cung = x (giữ nguyên phép tính cũ).
  */
 import { fail } from '../core/errors.ts';
 import { ease } from './easing.ts';
 import type { Film } from '../schema/film.ts';
 import { restPivot, segmentAt } from './props.ts';
+import { terrainOf, type Terrain } from '../core/terrain.ts';
+
+/** Mặt đỡ (hình học) mà nhân vật ci đứng/đi trên đó. */
+export function groundOf(film: Film, ci: number): Terrain {
+  const c = film.data.characters[ci]!;
+  return terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
+}
 
 export interface WalkSegment {
   start: number;
@@ -33,7 +42,7 @@ export interface WalkState {
   rootX: number;
   /** Hệ số hướng nhìn ∈ [−1, 1]: dấu = hướng, |fx| < 1 = đang lật. */
   fx: number;
-  /** Độ dời đã đi của mỗi chân (px thế giới, dọc hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
+  /** Độ dời đã đi của mỗi chân (px thế giới DỌC CHIỀU DÀI MẶT ĐỠ, theo hướng đi) và độ nhấc (px art) — chỉ khi đang bước. */
   step?: { lead: 0 | 1; shift: [number, number]; lift: [number, number]; seg: WalkSegment };
   /** Tiến độ bước liên tục (số bước đã đi, có phần lẻ) — cho đung đưa tay. */
   stepPhase: number;
@@ -91,6 +100,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
   ].sort((a, b) => a.start - b.start).filter((e) => e.start <= upTo);
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
+  const T = groundOf(film, ci);
   return events.map(({ walk: w, turn: t }) => {
     if (t) {
       const dir = faceSign(film, ci, t.face, x, t.start, sign);
@@ -99,7 +109,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
       sign = dir;
       return seg;
     }
-    const D = Math.abs(w!.toX - x);
+    const D = Math.abs(T.arc(w!.toX) - T.arc(x)); // quãng đường dọc mặt đỡ (phẳng: |toX − x|)
     if (D === 0) fail('FILM_SCHEMA', `film.walks(${c.id}@${w!.start})`, 'toX equals the current position');
     const dir: 1 | -1 = w!.toX > x ? 1 : -1;
     const turnFrames = dir !== sign ? gait!.turnFrames : 0;
@@ -129,7 +139,9 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     const k = frame - s.start;
     if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0 };
     if (s.steps === 0) return { rootX: s.fromX, fx: s.dir, stepPhase: 0 }; // quay tại chỗ đã xong / không cần lật
-    const D = Math.abs(s.toX - s.fromX);
+    const T = groundOf(film, ci);
+    const u0 = T.arc(s.fromX);
+    const D = Math.abs(T.arc(s.toX) - u0);
     const stride = (2 * D) / s.steps;
     const tau = ((k - s.turnFrames) / (s.end - s.start - s.turnFrames - 1)) * s.steps; // ∈ [0, steps]; frame cuối = đủ bước
     const i = Math.min(Math.floor(tau), s.steps - 1);
@@ -143,7 +155,7 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     lift[moving] = liftRatio * legLength * Math.sin(Math.PI * u) ** 2; // sin²: nhấc/hạ êm (đạo hàm 0 ở hai đầu)
     shift[0] *= s.dir;
     shift[1] *= s.dir;
-    const rx = s.fromX + s.dir * D * ease('inOutSine', tau / s.steps);
+    const rx = T.xAt(u0 + s.dir * D * ease('inOutSine', tau / s.steps));
     return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s }, stepPhase: tau };
   }
   return { rootX, fx, stepPhase: 0 };

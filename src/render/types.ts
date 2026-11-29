@@ -42,7 +42,17 @@ export interface DrawnSprite {
   shadow: { dx: number; dy: number; blurArt: number; opacity: number } | null;
 }
 
+/** Hình phẳng đã vẽ (SceneFrame.shapes), đọc lại từ geometry của mesh. */
+export interface DrawnShape {
+  id: string;
+  before: number;
+  fill: string;
+  points: [number, number][];
+}
+
 export interface DrawnFrame {
   frame: number;
   sprites: DrawnSprite[];
+  /** Chỉ có khi SceneFrame có shapes. */
+  shapes?: DrawnShape[];
 }

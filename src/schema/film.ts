@@ -31,7 +31,20 @@ const Shadow = z
 const Layer = z
   .object({ id: Id, asset: Id, x: Finite, y: Finite, scale: z.number().finite().positive(), rotation: Finite, depth: Depth, shadow: Shadow.optional() })
   .strict();
-const Surface = z.object({ id: Id, y: Finite, x0: Finite, x1: Finite }).strict();
+/**
+ * Mặt đỡ: phẳng `{y, x0, x1}`, hoặc thêm `arch` — cầu cong cứng trên [from, to] (độ cao y + rise·sin(π·t), rời rạc
+ * thành đường gấp khúc dùng chung cho chân, collider và hình vẽ: src/core/terrain.ts). Mặt cong phải có `friction` (hệ số
+ * bám cho bước chân: dốc tối đa đi được = atan(friction)). `look` (tùy chọn) vẽ mặt từ cùng đường gấp khúc: dải dày
+ * `thickness` px thế giới, màu `fill`, ở `depth`.
+ */
+const Surface = z
+  .object({
+    id: Id, y: Finite, x0: Finite, x1: Finite,
+    arch: z.object({ from: Finite, to: Finite, rise: Finite }).strict().optional(),
+    friction: z.number().finite().positive().max(10).optional(),
+    look: z.object({ fill: z.string().regex(/^#[0-9a-f]{6}$/), thickness: z.number().finite().positive().max(1000), depth: Depth }).strict().optional(),
+  })
+  .strict();
 const Prop = z
   .object({
     id: Id, asset: Id, x: Finite, y: Finite, scale: z.number().finite().positive(), rotation: Finite, depth: Depth,
@@ -242,11 +255,18 @@ export function validateFilm(
   const surfaces = new Map(f.stage.surfaces.map((s) => [s.id, s]));
   f.stage.surfaces.forEach((s, i) => {
     if (!(s.x0 < s.x1)) fail('FILM_SCHEMA', `film.stage.surfaces[${i}]`, `x0 ${s.x0} must be < x1 ${s.x1}`);
+    if (s.arch) {
+      const a = s.arch;
+      if (!(s.x0 <= a.from && a.from < a.to && a.to <= s.x1)) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].arch`, `need x0 ≤ from < to ≤ x1 (got ${a.from}, ${a.to} on [${s.x0}, ${s.x1}])`);
+      if (a.rise === 0) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].arch.rise`, 'rise 0 is a flat surface; omit arch');
+      if (s.friction === undefined) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].friction`, 'a curved surface needs friction (walkable slope limit = atan(friction))');
+    }
   });
   f.props.forEach((p, i) => {
     if (p.on === undefined) return;
     const s = surfaces.get(p.on);
     if (!s) fail('FILM_UNKNOWN_REF', `film.props[${i}].on`, `surface "${p.on}" does not exist`);
+    if (s.arch) fail('FILM_UNSUPPORTED', `film.props[${i}].on`, `props resting on the curved surface "${s.id}" are not supported yet (bridge batch 1 covers walking and drops)`);
     if (p.y !== s.y || p.x < s.x0 || p.x > s.x1) {
       fail('FILM_NOT_ON_SURFACE', `film.props[${i}]`, `pivot (${p.x}, ${p.y}) is not on surface "${s.id}" (y=${s.y}, x∈[${s.x0}, ${s.x1}])`);
     }

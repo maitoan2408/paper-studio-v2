@@ -16,7 +16,9 @@ const wrap = (d: number) => {
   return x;
 };
 
-export function solveChain(rig: Rig, pack: ArtPack, characterId: string, pose: PoseInput, chainName: string, target: V2, weight: number, flip = false): Map<string, number> {
+/** `endAngle`: góc thế giới (local nhân vật) cho xương `end` thay cho chain.endWorldAngle — vd. bàn chân nằm theo độ dốc
+ *  mặt đỡ (src/motion/character.ts). Không truyền = như cũ. */
+export function solveChain(rig: Rig, pack: ArtPack, characterId: string, pose: PoseInput, chainName: string, target: V2, weight: number, flip = false, endAngle?: number): Map<string, number> {
   const chain = rig.data.ik?.[chainName];
   if (!chain) return fail('RIG_IK_INVALID', `rig.ik.${chainName}`, 'no such IK chain');
   const out = new Map<string, number>();
@@ -34,12 +36,13 @@ export function solveChain(rig: Rig, pack: ArtPack, characterId: string, pose: P
   const lowerToEnd = artToLocal(lo.asset.anchors[enBone.attach!]!, lo.asset.pivot);
   const endToContact = artToLocal(en.asset.anchors[contact.anchor]!, en.asset.pivot);
   const localEnd = pose.angle(chain.end);
+  const endWorldAngle = endAngle ?? chain.endWorldAngle;
 
   // Điểm cần đưa tới và vector của "lower" trong hệ của nó.
   let goal: V2 = target;
   let v2: V2;
-  if (chain.endWorldAngle !== undefined) {
-    const e = rotate(endToContact, chain.endWorldAngle);
+  if (endWorldAngle !== undefined) {
+    const e = rotate(endToContact, endWorldAngle);
     goal = [target[0] - e[0], target[1] - e[1]];
     v2 = lowerToEnd;
   } else {
@@ -81,6 +84,6 @@ export function solveChain(rig: Rig, pack: ArtPack, characterId: string, pose: P
   };
   set(chain.upper, worldUpper - parentWorld);
   set(chain.lower, worldLower - worldUpper);
-  if (chain.endWorldAngle !== undefined) set(chain.end, chain.endWorldAngle - worldLower);
+  if (endWorldAngle !== undefined) set(chain.end, endWorldAngle - worldLower);
   return out;
 }

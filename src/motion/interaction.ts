@@ -16,6 +16,7 @@ import { fail, StudioError } from '../core/errors.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { forwardKinematics, contactPoint } from '../rig/pose.ts';
+import { terrainOf } from '../core/terrain.ts';
 import { solveChain } from './ik.ts';
 import { characterState, type CharacterState } from './character.ts';
 import { anchorOffset, propBottom, propPivot } from './props.ts';
@@ -190,7 +191,8 @@ function context(film: Film, id: string) {
       const holder = film.data.characters[ciOf(s.reach[0]!.character)]!;
       const surface = film.data.stage.surfaces.find((x) => x.id === holder.on)!;
       const bottom = P[1] - anchorOffset(film, cl.prop, cl.anchor, f)[1] + propBottom(film, cl.prop, f); // đáy khung đã xoay
-      if (bottom < surface.y) return `${cl.prop} would hang ${(surface.y - bottom).toFixed(1)} px below "${surface.id}"`;
+      const T = terrainOf(surface), gy = T.height(Math.min(T.x1, Math.max(T.x0, P[0]))); // mặt phẳng: surface.y
+      if (bottom < gy) return `${cl.prop} would hang ${(gy - bottom).toFixed(1)} px below "${surface.id}"`;
     }
     return undefined;
   };

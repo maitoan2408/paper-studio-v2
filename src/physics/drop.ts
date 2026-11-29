@@ -34,6 +34,7 @@ import type { DropSpec, Film } from '../schema/film.ts';
 import { contactWorld } from '../motion/character.ts';
 import { propAngle, propPivot, propTimeline } from '../motion/props.ts';
 import { RAPIER, RAPIER_VERSION } from './rapier.ts';
+import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 
 export const SUBSTEPS = 8;
 export const SOLVER_ITERATIONS = 4;
@@ -219,7 +220,7 @@ interface Actor {
   collider: { type: 'box' } | { type: 'hull'; points: [number, number][] };
   hw: number;
   hh: number;
-  surface: { id: string; y: number; x0: number; x1: number };
+  surface: SurfaceData;
   body?: Body;
   shape?: Shape;
   rCom: number;
@@ -360,9 +361,17 @@ class WorldSim {
     const ppm = this.ppm;
     const surfaces = [...new Set(this.film.data.physics.map((d) => d.onto))].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
     for (const surface of surfaces) {
-      const slab = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation((surface.x0 + surface.x1) / 2 / ppm, (surface.y - SLAB_PX) / ppm));
+      // Mặt phẳng: khối tĩnh dày SLAB_PX như trước. Mặt cong: ĐƯỜNG GẤP KHÚC của chính mặt đó (src/core/terrain.ts — cùng
+      // hình học với bàn chân và hình vẽ), trên một thân tĩnh ở gốc tọa độ.
+      const T = terrainOf(surface);
+      const slab = T.flat
+        ? world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation((surface.x0 + surface.x1) / 2 / ppm, (surface.y - SLAB_PX) / ppm))
+        : world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      const shape = T.flat
+        ? RAPIER.ColliderDesc.cuboid((surface.x1 - surface.x0) / 2 / ppm, SLAB_PX / ppm)
+        : RAPIER.ColliderDesc.polyline(new Float32Array(T.points.flatMap((p) => [p[0] / ppm, p[1] / ppm])));
       const c = world.createCollider(
-        RAPIER.ColliderDesc.cuboid((surface.x1 - surface.x0) / 2 / ppm, SLAB_PX / ppm)
+        shape
           .setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
           .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),
         slab,
@@ -621,7 +630,7 @@ function frameEnd(a: Actor, fr: number, fi: FrameInfo, ppm: number, g: number): 
     a.lock = { pose, t: { x: t.x, y: t.y }, r: body.rotation() };
     a.restFrame = fr;
   }
-  if (!fi.touching && missBound < a.surface.y - LAND_GAP_PX) a.missCond.push(fr);
+  if (!fi.touching && missBound < terrainOf(a.surface).minY - LAND_GAP_PX) a.missCond.push(fr); // điểm thấp nhất của mặt
 }
 
 function traceOf(a: Actor): DropTrace {

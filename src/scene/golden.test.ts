@@ -25,6 +25,9 @@ const GOLDEN: Record<string, string> = {
   'm3-pickup-lantern': 'f0d83ceddfd60935b00768b334b046cb7e07f6549f665992803f0fd50d261d48',
   // Hậu kiểm @a401f62: đặt lại chậu đang nằm −90° lên bàn — đáy khung đã xoay chạm mặt bàn (phim mới).
   'm3-pickup-place': '35d7d65a0e3fcad6e1926f005472bc4bd8f1072f7faec41d5fba899db0746e02',
+  // M3 mở rộng đợt 1: Tam và Lan đi qua cầu cong cứng (rise 30 / 55, hai chiều) — phim mới, không đổi golden cũ.
+  'm3-bridge-low': '5f34cf40f0d6a1b59564fcffe75fb35cd25c8d98daeab0606a8cbf7bbb940044',
+  'm3-bridge-high': 'eb47ba952b7e38ceb834fcd8c1965875d77e0bd56678f08fc647affbbe2d0a24',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

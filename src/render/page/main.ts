@@ -156,7 +156,28 @@ async function init(): Promise<void> {
       node.add(m);
       return { node, m };
     };
-    for (const s of f.sprites) {
+    // Hình phẳng (mặt đỡ có look): mesh từ đa giác điểm màn hình, chèn theo `before` vào thứ tự vẽ của sprite.
+    const shapes = f.shapes ?? [];
+    let si = 0;
+    const drawShapesBefore = (idx: number) => {
+      while (si < shapes.length && shapes[si]!.before === idx) {
+        const h = shapes[si++]!;
+        // Đỉnh = đúng các điểm theo thứ tự (đọc lại được); tam giác hóa bằng earcut của three (ShapeUtils).
+        const contour = h.points.map((p) => new THREE.Vector2(p[0], p[1]));
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(h.points.flatMap((p) => [p[0], p[1], 0]), 3));
+        geo.setIndex(THREE.ShapeUtils.triangulateShape(contour, []).flat());
+        // Color('#rrggbb') hiểu là sRGB và tự đổi sang không gian làm việc tuyến tính (giống texture sRGB của sprite).
+        // transparent: true (opacity 1) để nằm CÙNG danh sách vẽ với sprite (đều trong suốt) — three vẽ mọi vật opaque
+        // trước rồi mới tới vật trong suốt, nên một mesh opaque sẽ bị sprite nền vẽ đè bất kể renderOrder.
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(h.fill), transparent: true, opacity: 1, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+        m.renderOrder = order++;
+        m.userData = { shape: h.id, before: h.before, fill: h.fill, n: h.points.length };
+        scene.add(m);
+      }
+    };
+    f.sprites.forEach((s, idx) => {
+      drawShapesBefore(idx);
       const t = tex.get(s.assetSha256);
       if (!t) throw err('RENDER_CONFIG', `frame ${f.frame}: texture ${s.assetSha256} not loaded`);
       // Thứ tự tạo (renderOrder) giữ như trước: mesh chính rồi mới tới bóng.
@@ -171,7 +192,9 @@ async function init(): Promise<void> {
         scene.add(sh.node);
       }
       scene.add(main.node);
-    }
+    });
+    drawShapesBefore(f.sprites.length);
+    if (si !== shapes.length) throw err('RENDER_CONFIG', `frame ${f.frame}: shape ${shapes[si]!.id} has before=${shapes[si]!.before} out of order`);
     return scene;
   };
 
@@ -202,7 +225,17 @@ async function init(): Promise<void> {
             : null,
       });
     }
-    return { frame, sprites };
+    // Hình phẳng: đọc lại đỉnh từ thuộc tính position của geometry đã dựng (đúng thứ tự điểm).
+    const shapeMeshes = scene.children.filter((n): n is THREE.Mesh => n.userData.shape !== undefined).sort((p, q) => p.renderOrder - q.renderOrder);
+    if (shapeMeshes.length === 0) return { frame, sprites };
+    const shapes = shapeMeshes.map((m) => {
+      const pos = m.geometry.getAttribute('position');
+      const n = m.userData.n as number;
+      const points: [number, number][] = [];
+      for (let i = 0; i < n; i++) points.push([pos.getX(i), pos.getY(i)]);
+      return { id: m.userData.shape as string, before: m.userData.before as number, fill: m.userData.fill as string, points };
+    });
+    return { frame, sprites, shapes };
   };
 
   const gl = renderer.getContext();
