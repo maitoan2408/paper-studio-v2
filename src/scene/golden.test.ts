@@ -31,6 +31,9 @@ const GOLDEN: Record<string, string> = {
   // −21,4° → −15,1°); low: thêm walk 290 → 320 frame (phim 360) vì pose mới làm bản cũ vượt 12°/frame.
   'm3-bridge-low': '51ea8a4a87c79974f6e6d486f80a285fe4885a03effbfa9bb686c695b9134229',
   'm3-bridge-high': '3dd2a1d5e00fb343e019daa7972308e22eedae410f3219350bc723825ddddbc4',
+  // M3 mở rộng đợt 2: Đi → Chạy → Phanh (pha bay, nghiêng thân theo v/a, tay vung đối bên + trễ pha, quãng hãm ma sát) — phim mới, không đổi golden cũ.
+  'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
+  'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
