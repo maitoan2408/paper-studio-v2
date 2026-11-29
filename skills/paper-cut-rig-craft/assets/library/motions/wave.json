@@ -1,0 +1,58 @@
+{
+  "id": "wave",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "cycle",
+  "name": "Expressive Greeting Wave",
+  "period": 3.2,
+  "requiredRoles": ["chest", "head", "armUpperR", "armLowerR", "handR"],
+  "optionalRoles": ["spine", "pelvis"],
+  "phases": [
+    {
+      "from": 0,
+      "to": 0.25,
+      "label": "Raise Arm",
+      "resetToRest": true,
+      "ease": "smooth",
+      "roleBones": {
+        "chest": [0, 4],
+        "head": [0, -6],
+        "armUpperR": [-12, -112],
+        "armLowerR": [-12, -42],
+        "handR": [0, -10]
+      }
+    },
+    {
+      "from": 0.25,
+      "to": 0.78,
+      "label": "Wave",
+      "ease": "smooth",
+      "roleBones": {
+        "chest": 4,
+        "head": -6,
+        "armUpperR": -112,
+        "armLowerR": -42,
+        "handR": 0
+      },
+      "roleWaves": {
+        "armLowerR": { "freq": 8.5, "amp": 18, "phase": 0 },
+        "handR": { "freq": 8.5, "amp": 16, "phase": -0.55 },
+        "head": { "freq": 4.25, "amp": 3.5, "phase": 0.3 }
+      }
+    },
+    {
+      "from": 0.78,
+      "to": 1.0,
+      "label": "Settle",
+      "ease": "smooth",
+      "roleBones": {
+        "chest": [4, 0],
+        "head": [-6, 0],
+        "armUpperR": [-112, -12],
+        "armLowerR": [-42, -12],
+        "handR": [0, 0]
+      }
+    }
+  ],
+  "description": "Articulated elbow + lagged wrist greeting wave retargeted via canonical boneMapping."
+}

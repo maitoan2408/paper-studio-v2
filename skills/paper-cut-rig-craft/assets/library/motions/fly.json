@@ -1,0 +1,24 @@
+{
+  "id": "fly",
+  "kind": "motion-clip",
+  "family": "motions",
+  "type": "harmonic",
+  "name": "Winged Soar & Glide",
+  "label": "Flight",
+  "requiredRoles": ["pelvis", "wingUpperL", "wingLowerL", "wingUpperR", "wingLowerR"],
+  "optionalRoles": ["head", "tail"],
+  "template": {
+    "rootWaveY": { "freq": 3.2, "amp": 14, "phase": 0.55 },
+    "roleBase": { "pelvis": -4, "head": 4 },
+    "roleWaves": {
+      "pelvis": { "freq": 3.2, "amp": 5, "phase": 0.2 },
+      "head": { "freq": 3.2, "amp": -4, "phase": 0.45 },
+      "wingUpperL": { "freq": 3.2, "amp": 36, "phase": 0 },
+      "wingLowerL": { "freq": 3.2, "amp": 28, "phase": -0.65 },
+      "wingUpperR": { "freq": 3.2, "amp": -36, "phase": 0 },
+      "wingLowerR": { "freq": 3.2, "amp": -28, "phase": -0.65 },
+      "tail": { "freq": 3.2, "amp": 10, "phase": -0.9 }
+    }
+  },
+  "description": "Phase-lagged winged flight harmonic loop retargeted via canonical avian boneMapping."
+}

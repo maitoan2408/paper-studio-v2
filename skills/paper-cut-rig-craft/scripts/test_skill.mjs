@@ -2570,6 +2570,254 @@ try {
       assert.ok(schemaDoc.includes(kw), `blueprint-schema.md must document "${kw}"`);
     }
   });
+
+  // =========================================================================
+  // v5.2 ĐỢT 1 TDD SUITE — Smooth Runtime (Retarget, Leg-Scale Stride, Cascading FollowThrough, Dynamic Parent) & motionRef Catalog
+  // =========================================================================
+  function makeV52BipedTwoCharBlueprint(renderMode = 'svg2d') {
+    const mkP = (id, cat, w, h, px, py, anchors = {}) => ({
+      id,
+      category: cat,
+      size: [w, h],
+      pivot: [px, py],
+      anchors,
+      svg: `<rect x="${-px + 2}" y="${-py + 2}" width="${w - 4}" height="${h - 4}" rx="6" fill="#d9743b"/>`,
+    });
+    return {
+      meta: { packId: 'test-v52-biped-runtime', version: '1.0.0', title: 'v5.2 Runtime Proof', seed: 42 },
+      scene: {
+        renderMode,
+        width: 960,
+        height: 540,
+        bgColor: '#101828',
+        defsSvg: '',
+        skySvg: '<rect x="0" y="0" width="960" height="540" fill="#101828"/>',
+      },
+      parts: [
+        mkP('pelvis', 'body', 56, 36, 28, 18, { spine: [28, 6], 'hip.l': [16, 28], 'hip.r': [40, 28] }),
+        mkP('spine', 'body', 48, 32, 24, 24, { torso: [24, 6] }),
+        mkP('torso-front', 'body', 68, 64, 34, 52, { head: [34, 10], 'shoulder.l': [12, 18], 'shoulder.r': [56, 18] }),
+        mkP('torso-tq', 'body', 64, 64, 32, 52, { head: [32, 10], 'shoulder.l': [14, 18], 'shoulder.r': [52, 18] }),
+        mkP('torso-side', 'body', 52, 64, 26, 52, { head: [26, 10], 'shoulder.l': [22, 18], 'shoulder.r': [30, 18] }),
+        mkP('head-front', 'head', 56, 56, 28, 46, { face: [28, 28] }),
+        mkP('head-tq', 'head', 56, 56, 28, 46, { face: [30, 28] }),
+        mkP('head-side', 'head', 52, 56, 24, 46, { face: [34, 28] }),
+        mkP('face-neutral', 'face', 32, 20, 16, 10, {}),
+        mkP('face-happy', 'face', 32, 20, 16, 10, {}),
+        mkP('face-wonder', 'face', 32, 20, 16, 10, {}),
+        mkP('uarm', 'limb', 20, 44, 10, 8, { elbow: [10, 38] }),
+        mkP('farm', 'limb', 18, 40, 9, 8, { wrist: [9, 34] }),
+        mkP('hand-open', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-grip', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-point', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('hand-relaxed', 'hand', 20, 22, 10, 6, { grip: [10, 14] }),
+        mkP('thigh', 'limb', 24, 52, 12, 10, { knee: [12, 44] }),
+        mkP('shin', 'limb', 20, 50, 10, 8, { ankle: [10, 42] }),
+        mkP('foot', 'foot', 32, 18, 10, 8, { sole: [16, 16] }),
+        mkP('lantern-prop', 'prop', 28, 36, 14, 18, { grip: [14, 6], base: [14, 34] }),
+      ],
+      rigs: [
+        {
+          id: 'short-artisan',
+          archetypeRef: 'biped-storybook-base',
+          rootPos: { x: 300, y: 380 },
+          scale: 0.85,
+          facing: 1,
+          gait: { groundCurve: [[0, 468], [480, 460], [960, 468]] },
+        },
+        {
+          id: 'tall-traveler',
+          archetypeRef: 'biped-storybook-base',
+          rootPos: { x: 640, y: 345 },
+          scale: 1.15,
+          facing: -1,
+          gait: { groundCurve: [[0, 468], [480, 460], [960, 468]] },
+        },
+      ],
+      motions: [
+        { motionRef: 'walk', overrides: { period: 4, rootXByRig: { 'short-artisan': [260, 420], 'tall-traveler': [680, 520] } } },
+        { motionRef: 'wave' },
+        { motionRef: 'idle-breath' },
+      ],
+    };
+  }
+
+  test('v5.2 Motion Clips Catalog: index.json registers 6 verified clips with SHA-256 and library_cli lists & verifies them', () => {
+    const LIB_CLI = join(__dirname, 'library_cli.mjs');
+    const libDir = join(SKILL_DIR, 'assets', 'library');
+    const idx = JSON.parse(readFileSync(join(libDir, 'index.json'), 'utf8'));
+    assert.ok(Array.isArray(idx.motions) && idx.motions.length >= 6, 'index.json must declare >= 6 reusable motion clips');
+    const ids = idx.motions.map((m) => m.id);
+    for (const reqId of ['idle-breath', 'walk', 'wave', 'pick-up', 'place', 'fly']) {
+      assert.ok(ids.includes(reqId), `missing required motion clip "${reqId}" in index.json`);
+    }
+    for (const m of idx.motions) {
+      const f = join(libDir, m.file);
+      assert.ok(existsSync(f), `missing motion file ${m.file}`);
+      const sha = createHash('sha256').update(readFileSync(f)).digest('hex');
+      assert.equal(sha, m.sha256, `motion SHA-256 mismatch for ${m.id}`);
+    }
+    const listM = runNode(LIB_CLI, ['list', '--kind', 'motion-clip', '--json']);
+    assert.equal(listM.status, 0, `list --kind motion-clip failed: ${listM.stdout}`);
+    assert.ok((listM.json?.count ?? 0) >= 6);
+    const vRes = runNode(LIB_CLI, ['verify', '--json']);
+    assert.equal(vRes.status, 0, `library_cli verify failed: ${vRes.stdout}`);
+    assert.ok((vRes.json?.counts?.motions ?? 0) >= 6);
+  });
+
+  test('v5.2 motionRef Retarget (Positive + Negative Fail-Closed): compiles across 2 different-proportion rigs; unknown ref or missing role fails closed', () => {
+    const bpOk = makeV52BipedTwoCharBlueprint('sculpted3d');
+    const pOk = join(workDir, 'v52-motionref-ok.json');
+    const packOk = join(workDir, 'v52-motionref-pack');
+    const htmlOk = join(workDir, 'v52-motionref.html');
+    writeFileSync(pOk, JSON.stringify(bpOk));
+    const cOk = runNode(COMPILE_SCRIPT, ['--spec', pOk, '--out-pack', packOk, '--out-html', htmlOk]);
+    assert.equal(cOk.status, 0, `motionRef compile failed: ${cOk.stdout}\n${cOk.stderr}`);
+    assert.equal(runNode(VALIDATE_SCRIPT, [packOk]).status, 0);
+
+    // Negative A: unknown motionRef -> BP_MOTION_NOT_FOUND
+    const bpBadId = makeV52BipedTwoCharBlueprint();
+    bpBadId.motions = [{ motionRef: 'nonexistent-motion-999' }];
+    const pBadId = join(workDir, 'v52-bad-motionid.json');
+    writeFileSync(pBadId, JSON.stringify(bpBadId));
+    const rBadId = runNode(COMPILE_SCRIPT, ['--spec', pBadId, '--check']);
+    assert.equal(rBadId.status, 1);
+    assert.ok(rBadId.json?.errors?.some((e) => e.code === 'BP_MOTION_NOT_FOUND'), `expected BP_MOTION_NOT_FOUND, got ${rBadId.stdout}`);
+
+    // Negative B: target rig lacks required role in boneMapping (e.g. calling 'fly' on a biped without wings) -> BP_MOTION_ROLE_MISSING
+    const bpMissingRole = makeV52BipedTwoCharBlueprint();
+    bpMissingRole.motions = [{ motionRef: 'fly' }];
+    const pMiss = join(workDir, 'v52-missing-role.json');
+    writeFileSync(pMiss, JSON.stringify(bpMissingRole));
+    const rMiss = runNode(COMPILE_SCRIPT, ['--spec', pMiss, '--check']);
+    assert.equal(rMiss.status, 1);
+    assert.ok(rMiss.json?.errors?.some((e) => e.code === 'BP_MOTION_ROLE_MISSING'), `expected BP_MOTION_ROLE_MISSING, got ${rMiss.stdout}`);
+  });
+
+  test('v5.2 Runtime Smoothness (VM deterministic proof): strideScaleByLegLength scales with rig proportions, cascading rig.followThrough applies pure phase lag', () => {
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    const pSpec = join(workDir, 'v52-runtime-smooth.json');
+    const pHtml = join(workDir, 'v52-runtime-smooth.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `v52 smooth html compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    assert.ok(match, 'could not extract inline viewer script');
+    const ctx = vm.createContext(createDomStub());
+    vm.runInContext(
+      `${match[1]}\nthis.__TEST__ = { evalMotion, rigStates, state, computeLegLength, computeEffectiveGaitMetrics, RIG_BY_ID };`,
+      ctx,
+    );
+    const { evalMotion, rigStates, state, computeLegLength, computeEffectiveGaitMetrics, RIG_BY_ID } = ctx.__TEST__;
+
+    // 1. Leg-length scaling: tall-traveler (1.15x) must have larger leg length and larger effective stride than short-artisan (0.85x)
+    const shortRig = RIG_BY_ID['short-artisan'];
+    const tallRig = RIG_BY_ID['tall-traveler'];
+    const legShort = computeLegLength(shortRig, shortRig.ik['leg.l']);
+    const legTall = computeLegLength(tallRig, tallRig.ik['leg.l']);
+    assert.ok(legTall > legShort * 1.25, `expected tall leg (${legTall}) > 1.25 * short leg (${legShort})`);
+    const mShort = computeEffectiveGaitMetrics(shortRig, { strideScaleByLegLength: true, strideRatio: 0.34, liftRatio: 0.08, chains: [{ ik: 'leg.l' }] });
+    const mTall = computeEffectiveGaitMetrics(tallRig, { strideScaleByLegLength: true, strideRatio: 0.34, liftRatio: 0.08, chains: [{ ik: 'leg.l' }] });
+    assert.ok(mTall.stride > mShort.stride * 1.25, `expected tall stride (${mTall.stride}) > 1.25 * short stride (${mShort.stride})`);
+    assert.ok(mTall.lift > mShort.lift * 1.25, `expected tall lift (${mTall.lift}) > 1.25 * short lift (${mShort.lift})`);
+
+    // 2. Pure order-independent evaluation with cascading rig.followThrough active
+    state.preset = 'walk';
+    evalMotion(1.1);
+    const snapA = JSON.parse(JSON.stringify(rigStates));
+    evalMotion(3.3);
+    evalMotion(1.1);
+    const snapB = JSON.parse(JSON.stringify(rigStates));
+    assert.deepEqual(snapB, snapA, 'v5.2 runtime with strideScaleByLegLength + cascading followThrough must be 100% pure/order-independent');
+
+    // 3. Verify 3D engine also implements computeLegLength, cascading rig.followThrough, and dynamic parent events
+    const engSrc = readFileSync(join(SKILL_DIR, 'assets', 'sculpted-paper-engine.js'), 'utf8');
+    assert.ok(engSrc.includes('function computeLegLength'), 'sculpted-paper-engine.js must implement computeLegLength');
+    assert.ok(engSrc.includes('r.followThrough?.chain'), 'sculpted-paper-engine.js must evaluate cascading rig.followThrough.chain');
+    assert.ok(engSrc.includes('function applyPhaseEvents'), 'sculpted-paper-engine.js must evaluate dynamic-parent grip/release events');
+  });
+
+  test('v5.2 Runtime Dynamic Parent (grip/release): snaps propPart grip anchor to hand, transitions hand variant open->grip->relaxed, and stays stateless on seek', () => {
+    const bp = makeV52BipedTwoCharBlueprint('svg2d');
+    bp.motions = [
+      {
+        id: 'pick-and-place',
+        name: 'Pick & Place',
+        type: 'cycle',
+        period: 4,
+        phases: [
+          {
+            from: 0,
+            to: 0.5,
+            rigs: { 'short-artisan': { rootX: [300, 300], rootY: [380, 380] } },
+            events: [
+              {
+                type: 'grip',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'grip',
+                maxWristDegPerFrame: 18,
+                targetPos: [338, 330],
+              },
+            ],
+          },
+          {
+            from: 0.5,
+            to: 1.0,
+            rigs: { 'short-artisan': { rootX: [300, 300], rootY: [380, 380] } },
+            events: [
+              {
+                type: 'release',
+                rig: 'short-artisan',
+                ikChain: 'arm.r',
+                propPart: 'lantern-prop',
+                handVariant: 'relaxed',
+                maxWristDegPerFrame: 18,
+                targetPos: [344, 345],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const pSpec = join(workDir, 'v52-dynparent.json');
+    const pHtml = join(workDir, 'v52-dynparent.html');
+    writeFileSync(pSpec, JSON.stringify(bp));
+    const c = runNode(COMPILE_SCRIPT, ['--spec', pSpec, '--out-html', pHtml]);
+    assert.equal(c.status, 0, `dynamic parent compile failed: ${c.stdout}`);
+
+    const html = readFileSync(pHtml, 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/);
+    const ctx = vm.createContext(createDomStub());
+    vm.runInContext(
+      `${match[1]}\nthis.__TEST__ = { evalMotion, rigStates, state, activeDynamicProps };`,
+      ctx,
+    );
+    const { evalMotion, rigStates, state, activeDynamicProps } = ctx.__TEST__;
+
+    // Phase 1 (t=1.2s, grip): prop is held by hand.r and hand variant is 'grip'
+    state.preset = 'pick-and-place';
+    evalMotion(1.2);
+    const heldSnap = JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop']));
+    assert.ok(heldSnap, 'lantern-prop must be tracked in activeDynamicProps during grip');
+    assert.equal(heldSnap.heldBy?.rig, 'short-artisan');
+    assert.equal(heldSnap.heldBy?.bone, 'hand.r');
+    assert.equal(rigStates['short-artisan'].variants.hand, 'grip', 'hand variant must switch to grip during grip event');
+
+    // Phase 2 (t=3.2s, release): prop is released at targetPos [344, 345] and hand variant switches to 'relaxed'
+    evalMotion(3.2);
+    const relSnap = JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop']));
+    assert.equal(relSnap.heldBy, null, 'lantern-prop must be released (heldBy === null) in release phase');
+    assert.equal(rigStates['short-artisan'].variants.hand, 'relaxed', 'hand variant must switch to relaxed on release');
+    assert.ok(Math.abs(relSnap.baseX - 344) < 1e-6 && Math.abs(relSnap.baseY - 345) < 1e-6, 'released prop base must sit exactly at targetPos');
+
+    // Seek backward to t=1.2s -> must match heldSnap bit-for-bit (stateless!)
+    evalMotion(1.2);
+    assert.deepEqual(JSON.parse(JSON.stringify(activeDynamicProps['lantern-prop'])), heldSnap, 'dynamic parent must be 100% stateless on backward seek');
+  });
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

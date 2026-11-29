@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "5.1.0",
+  "version": "5.2.0",
   "count": 34,
   "families": [
     "anatomy",
@@ -940,6 +940,106 @@
       ],
       "sha256": "1888712c67e97cae1145c5f7fe8b8082bfb83a8e92c3d8c46ddd1f0a7f3bce9b",
       "description": "Modular 18-bone Quadruped creature archetype aligned with paper-studio-v2 src/schema/rig.ts: 3-bone articulated legs with paw contacts, 3-link wave tail, canonical .l/.r bone IDs, boneMapping, ground contacts, and cascading followThrough."
+    }
+  ],
+  "motions": [
+    {
+      "id": "fly",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "harmonic",
+      "file": "motions/fly.json",
+      "requiredRoles": [
+        "pelvis",
+        "wingUpperL",
+        "wingLowerL",
+        "wingUpperR",
+        "wingLowerR"
+      ],
+      "sha256": "d6803d39121c032bb1b49eec7d9653a361f15cd41137cd8381b86111725c7db0",
+      "description": "Phase-lagged winged flight harmonic loop retargeted via canonical avian boneMapping."
+    },
+    {
+      "id": "idle-breath",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "harmonic",
+      "file": "motions/idle-breath.json",
+      "requiredRoles": [
+        "pelvis",
+        "chest",
+        "head"
+      ],
+      "sha256": "75530f62fa278ae3759260dcc986a0742af9af2213c863571ecc9e47269d2956",
+      "description": "Calm storybook breathing loop retargeted via canonical boneMapping (pelvis/spine/chest/head + subtle arm settle)."
+    },
+    {
+      "id": "pick-up",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "cycle",
+      "file": "motions/pick-up.json",
+      "requiredRoles": [
+        "chest",
+        "head",
+        "armUpperR",
+        "armLowerR",
+        "handR"
+      ],
+      "sha256": "4703698b907756cecb905460b2e3c92428f135df50cb7e0ebdd66cd881a52cc3",
+      "description": "Two-phase reach and grip clip with Dynamic Parent event contract (open -> grip, wrist <= 18 deg/frame)."
+    },
+    {
+      "id": "place",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "cycle",
+      "file": "motions/place.json",
+      "requiredRoles": [
+        "chest",
+        "head",
+        "armUpperR",
+        "armLowerR",
+        "handR"
+      ],
+      "sha256": "2ea4c66305706285a1860cf0236ab1d85e539ff17e6dd9584cc57e58361d34be",
+      "description": "Two-phase lower and release clip with Dynamic Parent event contract (grip -> relaxed, wrist <= 18 deg/frame)."
+    },
+    {
+      "id": "walk",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "cycle",
+      "file": "motions/walk.json",
+      "requiredRoles": [
+        "pelvis",
+        "chest",
+        "head",
+        "legUpperL",
+        "legLowerL",
+        "footL",
+        "legUpperR",
+        "legLowerR",
+        "footR"
+      ],
+      "sha256": "91ce5513bb115ee36c69f16cc1e8ea7f3787982a86c74346d4ccbf3645506a21",
+      "description": "Analytic 2-bone IK ground-locked walk retargeted across any biped proportion via strideScaleByLegLength and boneMapping."
+    },
+    {
+      "id": "wave",
+      "kind": "motion-clip",
+      "family": "motions",
+      "type": "cycle",
+      "file": "motions/wave.json",
+      "requiredRoles": [
+        "chest",
+        "head",
+        "armUpperR",
+        "armLowerR",
+        "handR"
+      ],
+      "sha256": "33b5b54b1b11f9559888f77b5ac07edc678308c9c1b8b6efc035ba02378de456",
+      "description": "Articulated elbow + lagged wrist greeting wave retargeted via canonical boneMapping."
     }
   ]
 }

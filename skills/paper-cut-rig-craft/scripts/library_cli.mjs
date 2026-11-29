@@ -166,6 +166,18 @@ function cmdList(args) {
         });
       }
     }
+    if (kindFilter === 'motion-clip' || kindFilter === 'all') {
+      for (const mc of matLib.motions.values()) {
+        items.push({
+          id: mc.id,
+          kind: 'motion-clip',
+          family: mc.family ?? 'motions',
+          category: mc.type,
+          requiredRoles: mc.requiredRoles ?? [],
+          description: mc.description ?? '',
+        });
+      }
+    }
     if (kindFilter === 'cutout-raster' || kindFilter === 'all') {
       for (const c of matLib.cutouts.values()) {
         items.push({
@@ -204,7 +216,7 @@ function cmdList(args) {
     }
     const extra = it.tokens
       ? `tokens=[${it.tokens.join(', ')}]`
-      : (it.layerKind ? `layerKind=${it.layerKind}` : (it.gsm ? `${it.gsm}gsm` : (it.boneCount ? `${it.boneCount} bones` : it.kind)));
+      : (it.layerKind ? `layerKind=${it.layerKind}` : (it.gsm ? `${it.gsm}gsm` : (it.boneCount ? `${it.boneCount} bones` : (it.requiredRoles ? `roles=${it.requiredRoles.length}` : it.kind))));
     console.log(`  - ${it.id.padEnd(26)} (${it.category}) ${extra}`);
   }
 }
@@ -219,7 +231,7 @@ function cmdVerify(args) {
   } else if (report.status === 'PASS') {
     const c = report.counts;
     console.log(
-      `PASS: verified ${c.svg2dLibrary} library SVGs, ${c.svg2dKit} kit SVGs, ${c.pbrMaterials} PBR materials, ${c.reliefs3d} 3D reliefs, ${c.archetypes} archetypes, ${c.cutouts} cutouts, ${c.styles} styles`,
+      `PASS: verified ${c.svg2dLibrary} library SVGs, ${c.svg2dKit} kit SVGs, ${c.pbrMaterials} PBR materials, ${c.reliefs3d} 3D reliefs, ${c.archetypes} archetypes, ${c.motions} motions, ${c.cutouts} cutouts, ${c.styles} styles`,
     );
   } else {
     console.error(`FAIL: ${report.errorCount} library integrity error(s):`);

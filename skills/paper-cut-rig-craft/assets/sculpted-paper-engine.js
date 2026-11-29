@@ -2504,8 +2504,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       const u = clamp((xVal - cx) / rx, -1.2, 1.2);
       return cy + (u * u) * ry;
     }
-    if (curve.kind === 'polyline' && Array.isArray(curve.points) && curve.points.length >= 2) {
-      const pts = curve.points;
+    const pts = Array.isArray(curve)
+      ? curve
+      : (curve.kind === 'polyline' && Array.isArray(curve.points) ? curve.points : null);
+    if (pts && pts.length >= 2) {
       if (xVal <= pts[0][0]) return pts[0][1];
       if (xVal >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
       for (let i = 0; i < pts.length - 1; i++) {
@@ -2519,16 +2521,38 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
     return fallbackY;
   }
 
+  function computeLegLength(rigObj, chain) {
+    if (!rigObj || !chain) return 0;
+    const rs = rigStates[rigObj.id];
+    const sc = rs?.scale ?? rigObj.scale ?? 1;
+    const uB = rigObj.boneById[chain.upper], lB = rigObj.boneById[chain.lower], eB = rigObj.boneById[chain.end];
+    if (!uB || !lB || !eB) return 0;
+    const uP = PART_BY_ID[resolvePartId(rigObj, uB)], lP = PART_BY_ID[resolvePartId(rigObj, lB)];
+    if (!uP || !lP) return 0;
+    const a1 = uP.anchors?.[lB.attach], a2 = lP.anchors?.[eB.attach];
+    if (!a1 || !a2) return 0;
+    return (Math.hypot(a1[0] - uP.pivot[0], a1[1] - uP.pivot[1]) + Math.hypot(a2[0] - lP.pivot[0], a2[1] - lP.pivot[1])) * sc;
+  }
+
   function applyGaitToRig(rigObj, gait, sampleT, travelDir, phaseSpec = null) {
     if (!gait) return;
     const rs = rigStates[rigObj.id];
     const scaleRatio = rs.scale / (rigObj.scale ?? 1);
-    const freq = gait.freq ?? 1.0, stride = gait.stride ?? 34, lift = gait.lift ?? 16, bob = gait.bob ?? 5;
+    const refChain = gait.chains?.[0] ? rigObj.ik?.[gait.chains[0].ik] : null;
+    const useLegScale = Boolean(gait.strideScaleByLegLength || rigObj.gait?.strideScaleByLegLength);
+    const legL = useLegScale && refChain ? computeLegLength(rigObj, refChain) : 0;
+    const freq = gait.freq ?? 1.0;
+    const stride = legL > 0
+      ? (gait.stride != null ? gait.stride * (legL / 90) : legL * (gait.strideRatio ?? rigObj.gait?.strideRatio ?? 0.34) * 2)
+      : (gait.stride ?? 34);
+    const lift = legL > 0
+      ? (gait.lift != null ? gait.lift * (legL / 90) : legL * (gait.liftRatio ?? rigObj.gait?.liftRatio ?? 0.08))
+      : (gait.lift ?? 16);
+    const bob = gait.bob ?? 5;
     const stanceFrac = clamp(gait.stanceFrac ?? 0.6, 0.25, 0.85);
     const facing = rs.facing >= 0 ? 1 : -1;
 
     // Optional terrain-following rootY derived from groundCurve at rootX!
-    const refChain = gait.chains?.[0] ? rigObj.ik?.[gait.chains[0].ik] : null;
     const refRestEnd = refChain ? REST_WORLD[rigObj.id]?.[refChain.end] : null;
     let yBase = rs.rootY;
     if (gait.groundCurve && refRestEnd) {
@@ -2710,7 +2734,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
 
   function applyFollowThroughToRig(m, r, t) {
     const ftBones = r.bones.filter((b) => b.followThrough);
-    if (ftBones.length === 0) return;
+    const chainIds = Array.isArray(r.followThrough?.chain) && r.followThrough.chain.length > 1
+      ? r.followThrough.chain.slice(1).filter((id) => r.boneById[id])
+      : [];
+    if (ftBones.length === 0 && chainIds.length === 0) return;
     const rs = rigStates[r.id];
     const snap = {
       rootX: rs.rootX, rootY: rs.rootY, facing: rs.facing, breath: rs.breath,
@@ -2732,9 +2759,53 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
       const velGain = ft.velGain ?? 0.16;
       deltas[b.id] = -vx * velGain + vy * (ft.vertGain ?? velGain * 0.35) + dParent * (ft.rotGain ?? 0.45);
     }
+    if (chainIds.length > 0) {
+      const baseLag = clamp(r.followThrough.phaseLag ?? 0.14, 0.02, 0.45);
+      const damp = clamp(r.followThrough.damping ?? 0.72, 0.05, 0.98);
+      chainIds.forEach((bId, idx) => {
+        const b = r.boneById[bId];
+        const lag = clamp(baseLag * (idx + 1) * 0.5, 0.02, 0.8);
+        evalSingleRigAt(m, r, t - lag);
+        const worldLag = computeWorld(r);
+        const pDegNow = b.parent && worldNow[b.parent] ? worldNow[b.parent].deg : snap.angles[b.id];
+        const pDegLag = b.parent && worldLag[b.parent] ? worldLag[b.parent].deg : rs.angles[b.id];
+        const dParent = wrapDeg180(pDegLag - pDegNow);
+        deltas[b.id] = (deltas[b.id] ?? 0) + dParent * (1 - damp) * 0.65;
+      });
+    }
     Object.assign(rs, snap);
-    for (const b of ftBones) {
-      rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + (deltas[b.id] ?? 0), b.limits.min, b.limits.max);
+    for (const bId of Object.keys(deltas)) {
+      const b = r.boneById[bId];
+      if (b) rs.angles[b.id] = clamp((rs.angles[b.id] ?? 0) + deltas[b.id], b.limits.min, b.limits.max);
+    }
+  }
+
+  const activeDynamicProps = {};
+  function applyPhaseEvents(m, phaseIdx) {
+    for (const k of Object.keys(activeDynamicProps)) delete activeDynamicProps[k];
+    if (!m || !Array.isArray(m.phases)) return;
+    for (let i = 0; i <= phaseIdx; i++) {
+      const ph = m.phases[i];
+      const isCurrent = i === phaseIdx;
+      for (const ev of ph.events ?? []) {
+        const r = RIG_BY_ID[ev.rig];
+        const propPart = PART_BY_ID[ev.propPart];
+        if (!r || !propPart) continue;
+        const rs = rigStates[r.id];
+        const chain = ev.ikChain ? r.ik?.[ev.ikChain] : null;
+        const endBone = chain ? r.boneById[chain.end] : null;
+        if (ev.type === 'grip') {
+          if (isCurrent && chain && Array.isArray(ev.targetPos)) {
+            const targetLocalX = rs.rootX + (ev.targetPos[0] - rs.rootX) * (rs.facing >= 0 ? 1 : -1);
+            solveIk(r, chain, { x: targetLocalX, y: ev.targetPos[1] });
+          }
+          if (endBone?.variantGroup && ev.handVariant) rs.variants[endBone.variantGroup] = ev.handVariant;
+          activeDynamicProps[ev.propPart] = { propPart: ev.propPart, heldBy: { rig: r.id, bone: endBone?.id ?? null } };
+        } else if (ev.type === 'release') {
+          if (endBone?.variantGroup) rs.variants[endBone.variantGroup] = ev.handVariant ?? 'relaxed';
+          activeDynamicProps[ev.propPart] = { propPart: ev.propPart, heldBy: null, baseX: ev.targetPos?.[0] ?? rs.rootX, baseY: ev.targetPos?.[1] ?? rs.rootY };
+        }
+      }
     }
   }
 
@@ -3057,9 +3128,10 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
         if (m.type === 'cycle' && Array.isArray(m.phases) && m.phases.length > 0) {
           const period = m.period ?? 10;
           const u = (((evalT % period) + period) % period) / period;
-          let phase = m.phases[m.phases.length - 1], lt = 0;
-          for (const ph of m.phases) {
-            if (u >= ph.from && u <= ph.to) { phase = ph; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
+          let phase = m.phases[m.phases.length - 1], phaseIdx = m.phases.length - 1, lt = 0;
+          for (let i = 0; i < m.phases.length; i++) {
+            const ph = m.phases[i];
+            if (u >= ph.from && u <= ph.to) { phase = ph; phaseIdx = i; lt = (u - ph.from) / Math.max(0.0001, ph.to - ph.from); break; }
           }
           if (phase.rigs) for (const r of RIGS) applyPhaseToRig(r, phase.rigs[r.id], lt, evalT);
           else {
@@ -3067,6 +3139,7 @@ export async function createBlueprint3dStage(glCanvas, overlayCanvas, bp, shared
             for (let i = 1; i < RIGS.length; i++) applyPhaseToRig(RIGS[i], null, lt, evalT);
           }
           for (const r of RIGS) { applyFollowThroughToRig(m, r, evalT); applyTremorToRig(r, evalT); }
+          applyPhaseEvents(m, phaseIdx);
         } else if (m.type === 'harmonic') {
           if (m.rigs) for (const r of RIGS) applyHarmonicToRig(r, m.rigs[r.id], evalT);
           else {

@@ -262,6 +262,26 @@ function validateAndRegisterArchetype(doc, meta, map, where, pushErr) {
   map.set(doc.id, { ...doc, _sourceFile: meta.fullPath, _sha256: meta.sha256 });
 }
 
+function validateAndRegisterMotion(doc, meta, map, where, pushErr) {
+  if (!doc || typeof doc !== 'object' || typeof doc.id !== 'string' || !SAFE_ID_RE.test(doc.id)) {
+    pushErr('LIB_SCHEMA', where, 'motion clip missing valid id');
+    return;
+  }
+  if (doc.kind !== 'motion-clip') {
+    pushErr('LIB_SCHEMA', `${where}.kind`, `expected kind "motion-clip", got "${doc.kind}"`);
+    return;
+  }
+  if (doc.type !== 'cycle' && doc.type !== 'harmonic') {
+    pushErr('LIB_SCHEMA', `${where}.type`, `motion type must be "cycle" or "harmonic", got "${doc.type}"`);
+    return;
+  }
+  if (!Array.isArray(doc.requiredRoles) || doc.requiredRoles.length === 0) {
+    pushErr('LIB_SCHEMA', `${where}.requiredRoles`, 'motion clip must declare non-empty requiredRoles[]');
+    return;
+  }
+  map.set(doc.id, { ...doc, _sourceFile: meta.fullPath, _sha256: meta.sha256 });
+}
+
 function scanSubdirFallback(absDir, subName, kindHandler, map, pushErr) {
   const sub = join(absDir, subName);
   if (!existsSync(sub)) return;
@@ -277,7 +297,7 @@ function scanSubdirFallback(absDir, subName, kindHandler, map, pushErr) {
 
 /**
  * Loads PBR paper materials, procedural 3D relief presets, modular rig archetypes,
- * and optional verified raster cutouts from assets/library/ plus optional overrides.
+ * reusable motion clips, and optional verified raster cutouts.
  */
 export function loadMaterialLibrary(extraDirs = [], pushErr = null) {
   const errFn = typeof pushErr === 'function' ? pushErr : () => {};
@@ -292,6 +312,7 @@ export function loadMaterialLibrary(extraDirs = [], pushErr = null) {
   const reliefs3d = new Map();
   const cutouts = new Map();
   const archetypes = new Map();
+  const motions = new Map();
 
   for (const entry of dirs) {
     const absDir = resolve(entry.path);
@@ -351,15 +372,18 @@ export function loadMaterialLibrary(extraDirs = [], pushErr = null) {
         validateAndRegisterCutout(absDir, doc, meta, item, cutouts, w, errFn));
       registerGroup(idx.archetypes, 'archetypes', (doc, meta, _item, w) =>
         validateAndRegisterArchetype(doc, meta, archetypes, w, errFn));
+      registerGroup(idx.motions, 'motions', (doc, meta, _item, w) =>
+        validateAndRegisterMotion(doc, meta, motions, w, errFn));
     } else {
       scanSubdirFallback(absDir, 'materials', (doc, meta, _i, m, w, e) => validateAndRegisterMaterial(doc, meta, m, w, e), materials, errFn);
       scanSubdirFallback(absDir, 'reliefs3d', (doc, meta, _i, m, w, e) => validateAndRegisterRelief(doc, meta, m, w, e), reliefs3d, errFn);
       scanSubdirFallback(absDir, 'cutouts', (doc, meta, i, m, w, e) => validateAndRegisterCutout(absDir, doc, meta, i, m, w, e), cutouts, errFn);
       scanSubdirFallback(absDir, 'archetypes', (doc, meta, _i, m, w, e) => validateAndRegisterArchetype(doc, meta, m, w, e), archetypes, errFn);
+      scanSubdirFallback(absDir, 'motions', (doc, meta, _i, m, w, e) => validateAndRegisterMotion(doc, meta, m, w, e), motions, errFn);
     }
   }
 
-  return { materials, reliefs3d, cutouts, archetypes };
+  return { materials, reliefs3d, cutouts, archetypes, motions };
 }
 
 /**
@@ -509,6 +533,151 @@ export function resolveBlueprintMaterials(bp, lib, pushErr) {
     cloned.rig = resolveRigArchetype(cloned.rig, 'rig');
   }
 
+  // Resolve motions[].motionRef via each target rig's canonical boneMapping (fail-closed!)
+  const rigList = Array.isArray(cloned.rigs) && cloned.rigs.length > 0 ? cloned.rigs : (cloned.rig ? [cloned.rig] : []);
+  const rigsById = new Map(rigList.filter((r) => r?.id).map((r) => [r.id, r]));
+
+  const mapRoleRecord = (rec, bm) => {
+    const out = {};
+    for (const [role, val] of Object.entries(rec ?? {})) {
+      const bId = bm?.[role];
+      if (bId) out[bId] = structuredClone(val);
+    }
+    return out;
+  };
+
+  if (Array.isArray(cloned.motions)) {
+    cloned.motions = cloned.motions.map((m, mIdx) => {
+      if (!m || typeof m !== 'object' || m.motionRef == null) return m;
+      const mWhere = `motions[${mIdx}].motionRef`;
+      const ref = typeof m.motionRef === 'string' ? { id: m.motionRef } : m.motionRef;
+      if (!ref || typeof ref.id !== 'string' || !SAFE_ID_RE.test(ref.id)) {
+        errFn('BP_MOTION_INVALID', mWhere, 'motionRef must be a valid motion clip ID or { id }');
+        return m;
+      }
+      const clip = lib.motions?.get(ref.id);
+      if (!clip) {
+        errFn(
+          'BP_MOTION_NOT_FOUND',
+          mWhere,
+          `motion clip "${ref.id}" not found. Available: [${[...(lib.motions?.keys() ?? [])].sort().join(', ')}]`,
+        );
+        return m;
+      }
+
+      const targetIds = Array.isArray(m.targets) && m.targets.length > 0
+        ? m.targets
+        : rigList.map((r) => r.id).filter(Boolean);
+      const ov = m.overrides && typeof m.overrides === 'object' ? m.overrides : {};
+
+      const targetRigs = [];
+      for (const tid of targetIds) {
+        const r = rigsById.get(tid);
+        if (!r) {
+          errFn('BP_MOTION_INVALID', `${mWhere}.targets`, `target rig "${tid}" not found in blueprint rigs[]`);
+          continue;
+        }
+        const bm = r.boneMapping && typeof r.boneMapping === 'object' ? r.boneMapping : {};
+        for (const reqRole of clip.requiredRoles ?? []) {
+          if (!bm[reqRole]) {
+            errFn(
+              'BP_MOTION_ROLE_MISSING',
+              `${mWhere}(${clip.id}).rig(${r.id})`,
+              `rig "${r.id}" boneMapping missing required role "${reqRole}" for motion "${clip.id}"`,
+            );
+          }
+        }
+        targetRigs.push(r);
+      }
+
+      if (clip.type === 'harmonic') {
+        const tpl = clip.template ?? {};
+        const rigsOut = {};
+        for (const r of targetRigs) {
+          const bm = r.boneMapping ?? {};
+          rigsOut[r.id] = {
+            ...(tpl.rootWaveX ? { rootWaveX: structuredClone(tpl.rootWaveX) } : {}),
+            ...(tpl.rootWaveY ? { rootWaveY: structuredClone(tpl.rootWaveY) } : {}),
+            ...(tpl.roleBase ? { base: mapRoleRecord(tpl.roleBase, bm) } : {}),
+            ...(tpl.roleWaves ? { waves: mapRoleRecord(tpl.roleWaves, bm) } : {}),
+          };
+        }
+        return {
+          id: m.id ?? clip.id,
+          name: m.name ?? clip.name ?? clip.id,
+          type: 'harmonic',
+          label: m.label ?? clip.label ?? clip.name ?? clip.id,
+          rigs: rigsOut,
+        };
+      }
+
+      // type === 'cycle'
+      const phasesOut = (clip.phases ?? []).map((ph) => {
+        const phaseRigs = {};
+        const events = [];
+        for (const r of targetRigs) {
+          const bm = r.boneMapping ?? {};
+          const rigEntry = {
+            ...(ph.ease ? { ease: ph.ease } : {}),
+            ...(ph.roleBones ? { bones: mapRoleRecord(ph.roleBones, bm) } : {}),
+            ...(ph.roleWaves ? { waves: mapRoleRecord(ph.roleWaves, bm) } : {}),
+          };
+          if (ov.rootXByRig?.[r.id] != null) rigEntry.rootX = structuredClone(ov.rootXByRig[r.id]);
+          if (ov.rootYByRig?.[r.id] != null) rigEntry.rootY = structuredClone(ov.rootYByRig[r.id]);
+          if (ph.gait) {
+            const g = structuredClone(ph.gait);
+            if (g.spineRole && bm[g.spineRole]) { g.spineBone = bm[g.spineRole]; delete g.spineRole; }
+            if (g.headRole && bm[g.headRole]) { g.headBone = bm[g.headRole]; delete g.headRole; }
+            if (Array.isArray(g.swingRoles)) {
+              g.swingBones = g.swingRoles
+                .filter((s) => bm[s.role])
+                .map((s) => ({ bone: bm[s.role], phase: s.phase ?? 0, amp: s.amp ?? 16 }));
+              delete g.swingRoles;
+            }
+            if (Array.isArray(g.chains)) {
+              g.chains = g.chains.map((ch) => {
+                const cOut = { ...ch };
+                if (cOut.footRole && bm[cOut.footRole]) { cOut.footBone = bm[cOut.footRole]; delete cOut.footRole; }
+                return cOut;
+              });
+            }
+            if (r.gait?.groundCurve && !g.groundCurve) g.groundCurve = structuredClone(r.gait.groundCurve);
+            if (r.gait?.strideRatio != null && g.strideRatio == null) g.strideRatio = r.gait.strideRatio;
+            if (r.gait?.liftRatio != null && g.liftRatio == null) g.liftRatio = r.gait.liftRatio;
+            rigEntry.gait = g;
+          }
+          phaseRigs[r.id] = rigEntry;
+
+          if (ph.eventTemplate && ov.propPart && ov.targetPos) {
+            events.push({
+              ...structuredClone(ph.eventTemplate),
+              rig: r.id,
+              propPart: ov.propPart,
+              targetPos: structuredClone(ov.targetPos),
+              ...(ov.ikChain ? { ikChain: ov.ikChain } : {}),
+            });
+          }
+        }
+        return {
+          from: ph.from,
+          to: ph.to,
+          ...(ph.label ? { label: ph.label } : {}),
+          ...(ph.resetToRest ? { resetToRest: true } : {}),
+          rigs: phaseRigs,
+          ...(events.length > 0 ? { events } : {}),
+        };
+      });
+
+      return {
+        id: m.id ?? clip.id,
+        name: m.name ?? clip.name ?? clip.id,
+        type: 'cycle',
+        period: ov.period ?? m.period ?? clip.period ?? 4,
+        phases: phasesOut,
+      };
+    });
+  }
+
   return cloned;
 }
 
@@ -624,6 +793,7 @@ export function verifyLibraryIntegrity(extraLibraryDirs = [], extraKitDirs = [])
       pbrMaterials: matLib.materials.size,
       reliefs3d: matLib.reliefs3d.size,
       archetypes: matLib.archetypes.size,
+      motions: matLib.motions.size,
       cutouts: matLib.cutouts.size,
       styles: styles.length,
     },
