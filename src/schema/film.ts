@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { fail, parseWith, readJsonFile, StudioError } from '../core/errors.ts';
 import { EASING_NAMES } from '../motion/easing.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
+import { rigLegLength, walkSegments } from '../motion/walk.ts';
 import { usesActive } from '../motion/timeline.ts';
 import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps, propTimeline } from '../motion/props.ts';
 import { validateAction, type ActionClip } from './action.ts';
@@ -141,7 +142,20 @@ const Turn = z
   })
   .strict();
 
-const Walk = z.object({ character: Id, start: Frame, durationFrames: z.number().int().min(2), toX: Finite }).strict();
+const WorldSpec = z
+  .object({ gravity: z.number().finite().positive().max(100), pxPerMeter: z.number().finite().positive().max(10000) })
+  .strict();
+
+const Walk = z
+  .object({
+    character: Id,
+    start: Frame,
+    durationFrames: z.number().int().min(2).optional(),
+    toX: Finite,
+    /** Tốc độ hành trình mong muốn dọc mặt đỡ (px thế giới/giây). Khi có `speed`, bật động lực học Đi → Chạy → Hãm. */
+    speed: z.number().finite().positive().max(20000).optional(),
+  })
+  .strict();
 
 const FilmSchema = z
   .object({
@@ -149,6 +163,7 @@ const FilmSchema = z
     id: Id,
     output: z.object({ width: z.literal(1920), height: z.literal(1080), fps: z.literal(24), durationFrames: z.number().int().min(1).max(MAX_FRAMES) }).strict(),
     packs: z.array(z.object({ id: Id, version: Semver, manifestSha256: Sha256 }).strict()).min(1),
+    world: WorldSpec.optional(),
     stage: z.object({ layers: z.array(Layer), surfaces: z.array(Surface) }).strict(),
     props: z.array(Prop),
     characters: z.array(Character),
@@ -315,16 +330,23 @@ export function validateFilm(
     }
   });
 
-  // Đi bộ: nhân vật có thật, trong thời lượng, không chồng nhau, điểm đến nằm trên mặt đỡ của nhân vật.
+  // Đi bộ / chạy: nhân vật có thật, trong thời lượng, không chồng nhau, điểm đến nằm trên mặt đỡ của nhân vật.
   const walkBy = new Map<string, { start: number; end: number; i: number }[]>();
   f.walks.forEach((w, i) => {
     const where = `film.walks[${i}]`;
     const c = chars.get(w.character);
     if (!c) fail('FILM_UNKNOWN_REF', `${where}.character`, `character "${w.character}" does not exist`);
-    if (w.start + w.durationFrames > N) fail('FILM_FRAME_RANGE', where, `ends at ${w.start + w.durationFrames} > durationFrames ${N}`);
+    if (w.durationFrames === undefined && w.speed === undefined) {
+      fail('FILM_SCHEMA', `${where}.durationFrames`, 'durationFrames is required unless speed is set');
+    }
+    if (w.durationFrames !== undefined && w.start + w.durationFrames > N) {
+      fail('FILM_FRAME_RANGE', where, `ends at ${w.start + w.durationFrames} > durationFrames ${N}`);
+    }
     const s = surfaces.get(c.on)!;
     if (w.toX < s.x0 || w.toX > s.x1) fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w.toX} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
-    walkBy.set(w.character, [...(walkBy.get(w.character) ?? []), { start: w.start, end: w.start + w.durationFrames, i }]);
+    if (w.durationFrames !== undefined) {
+      walkBy.set(w.character, [...(walkBy.get(w.character) ?? []), { start: w.start, end: w.start + w.durationFrames, i }]);
+    }
   });
   // Quay tại chỗ: cùng chuỗi locomotion với đi bộ — không chồng nhau trên cùng nhân vật.
   (f.turns ?? []).forEach((t, k) => {
@@ -387,11 +409,11 @@ export function validateFilm(
   if (dropIds) fail('FILM_DUP_ID', 'film.physics', `drop id "${dropIds}" is used more than once`);
   const dropItems = firstDuplicate(f.physics.map((d) => String(d.release)));
   if (dropItems) fail('PHYSICS_CONFLICT', 'film.physics', `timeline[${dropItems}] is referenced by two drops`);
-  // Mọi drop chung MỘT thế giới Rapier (src/physics/drop.ts simulateWorld) ⇒ chung trọng lực và tỷ lệ px/m.
+  // Mọi drop chung MỘT thế giới Rapier (src/physics/drop.ts simulateWorld) ⇒ chung trọng lực và tỷ lệ px/m (kể cả film.world).
   f.physics.forEach((d, i) => {
-    const w0 = f.physics[0]!.world;
+    const w0 = f.world ?? f.physics[0]!.world;
     if (d.world.gravity !== w0.gravity || d.world.pxPerMeter !== w0.pxPerMeter) {
-      fail('PHYSICS_CONFLICT', `film.physics[${i}].world`, `all drops share one world: gravity ${d.world.gravity} / pxPerMeter ${d.world.pxPerMeter} differ from film.physics[0] (${w0.gravity} / ${w0.pxPerMeter})`);
+      fail('PHYSICS_CONFLICT', `film.physics[${i}].world`, `all drops share one world: gravity ${d.world.gravity} / pxPerMeter ${d.world.pxPerMeter} differ from ${f.world ? 'film.world' : 'film.physics[0]'} (${w0.gravity} / ${w0.pxPerMeter})`);
     }
   });
   f.physics.forEach((d, i) => {
@@ -430,6 +452,19 @@ export function validateFilm(
 /** Các kiểm tra cần film đã dựng (chuyển động, đạo cụ, vật lý) — tách ra để validateFilm thu hồi world khi có lỗi. */
 function checkFilm(film: Film, f: Film['data'], N: number): Film {
   propTimeline(film); // phát lại grip/release: HAND_BUSY, PROP_FLOATING, ACTION_EVENT_ORDER… báo sớm
+  // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`, thời lượng suy từ vật lý).
+  f.characters.forEach((c, ci) => {
+    if (!f.walks.some((w) => w.character === c.id && w.speed !== undefined)) return;
+    const segs = walkSegments(film, ci, rigLegLength(film, ci));
+    segs.forEach((seg) => {
+      if (seg.end > N) fail('FILM_FRAME_RANGE', `film.walks(${c.id}@${seg.start})`, `ends at ${seg.end} > durationFrames ${N}`);
+    });
+    for (let j = 1; j < segs.length; j++) {
+      if (segs[j]!.start < segs[j - 1]!.end) {
+        fail('FILM_TIMELINE_OVERLAP', `film.walks(${c.id}@${segs[j]!.start})`, `overlaps previous locomotion ending at ${segs[j - 1]!.end}`);
+      }
+    }
+  });
   checkPickups(film); // nhặt lại sau rơi tự do: vật phải đang nằm yên và được đỡ ở frame trước grip (M3 việc 6)
   checkPlacements(film); // đặt có kiểm soát: khung đã xoay phải có phần nằm trên mặt đỡ (PROP_PLACE_OFF_SURFACE)
   // Giới hạn khớp + tốc độ xoay (ngưỡng riêng từng xương trong rig): lấy mẫu mọi frame của mọi nhân vật.
@@ -444,7 +479,9 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
     if (bad.code === 'ACTION_SPEED_EXCEEDED') {
       const fr = bad.frame;
       const cands: string[] = [];
-      f.walks.forEach((w, i) => { if (w.character === c.id && fr >= w.start && fr <= w.start + w.durationFrames) cands.push(hint(film, ci, 'walks', i)); });
+      f.walks.forEach((w, i) => {
+        if (w.character === c.id && w.durationFrames !== undefined && fr >= w.start && fr <= w.start + w.durationFrames) cands.push(hint(film, ci, 'walks', i));
+      });
       f.timeline.forEach((t, i) => { if (t.character === c.id && fr >= t.start && fr <= t.start + t.durationFrames) cands.push(hint(film, ci, 'timeline', i)); });
       fail(bad.code, bad.path, `${bad.detail}${cands.filter(Boolean).join(';') || '; no single item can be lengthened to fix this'}`);
     }
@@ -497,6 +534,7 @@ function motionFault(film: Film, ci: number, from: number, to: number): MotionFa
 function hint(film: Film, ci: number, kind: 'walks' | 'timeline', index: number): string {
   const item = film.data[kind][index]!;
   const cur = item.durationFrames;
+  if (cur === undefined) return '';
   const ok = (D: number) => {
     const data = {
       ...film.data,

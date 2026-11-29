@@ -62,7 +62,7 @@ test('flat control: the same scene without the arch — feet at y 0, the loaded 
   const res = footing(f);
   for (let ci = 0; ci < 2; ci++) for (const fr of [0, 100, 200, 329]) for (const c of ['sole.l', 'sole.r']) {
     const w = f.data.walks[ci]!;
-    if (fr < w.start || fr >= w.start + w.durationFrames) assert.ok(Math.abs(contactWorld(f, ci, fr, c)[1]) < 1e-9, `${fr} ${c}`);
+    if (fr < w.start || fr >= w.start + w.durationFrames!) assert.ok(Math.abs(contactWorld(f, ci, fr, c)[1]) < 1e-9, `${fr} ${c}`);
   }
   // đế nhìn thấy trên mặt phẳng: hình giày cao hơn anchor sole đúng 1 px art (art demo-cast) × scale
   assert.ok(Math.abs(res[0]!.gapMin - 1.4) < 1e-6 && Math.abs(res[1]!.gapMin - 1.1) < 1e-6, JSON.stringify(res));

@@ -33,6 +33,50 @@ const IkChainSchema = z
   .object({ upper: BoneId, lower: BoneId, end: BoneId, contact: AnchorName, bend: z.union([z.literal(1), z.literal(-1)]), endWorldAngle: Angle.optional() })
   .strict();
 
+const LeanBoneSchema = z
+  .object({
+    bone: BoneId,
+    /** Góc nghiêng (độ, local nhân vật) ở tốc độ Froude = maxFroude. */
+    speedDeg: z.number().finite().min(-45).max(45),
+    /** Góc nghiêng thêm (độ) cho mỗi 1g gia tốc dọc mặt (dương khi tăng tốc, âm khi hãm). */
+    accelDegPerG: z.number().finite().min(-60).max(60),
+  })
+  .strict();
+
+const LimbSwingSchema = z
+  .object({
+    bone: BoneId,
+    /** Biên độ đung đưa theo nhịp bước khi đi bộ → chạy (độ; hai bên ngược dấu để vung đối bên). */
+    walkDeg: z.number().finite().min(-60).max(60),
+    runDeg: z.number().finite().min(-90).max(90),
+    /** Góc gập nền cộng thêm khi chạy ở maxFroude (vd. gập khuỷu về trước). */
+    runBiasDeg: z.number().finite().min(-120).max(120),
+    /** Độ trễ pha theo phần của một bước (∈ [0, 1]) để tạo follow-through quán tính. */
+    phaseLag: z.number().finite().min(0).max(1),
+  })
+  .strict();
+
+const DynamicsSchema = z
+  .object({
+    /** Ngưỡng số Froude không thứ nguyên Fr = v / √(g·L) bắt đầu chuyển từ đi bộ sang chạy (có pha bay). */
+    runFroude: z.number().finite().positive().max(2),
+    /** Tốc độ Froude tối đa khả dĩ của rig (vượt ngưỡng ⇒ LOCOMOTION_OVERSPEED). */
+    maxFroude: z.number().finite().positive().max(5),
+    /** Tỷ lệ sải bước tối đa khi chạy hết tốc lực (theo chiều dài chân L; ≥ strideRatio). */
+    maxStrideRatio: z.number().finite().positive().max(2),
+    /** Tỷ lệ thời gian chống chân nhỏ nhất mỗi bước khi chạy (∈ [0.25, 0.95]; phần còn lại là pha bay). */
+    minStanceRatio: z.number().finite().min(0.25).max(0.95),
+    /** Độ nhấc chân tối đa khi chạy (tỷ lệ theo L). */
+    runLiftRatio: z.number().finite().min(0).max(0.75),
+    /** Gia tốc đẩy/hãm sinh học tối đa (theo đơn vị g); thực tế bị chặn thêm bởi ma sát mặt đỡ μ·g. */
+    maxAccelG: z.number().finite().positive().max(3),
+    /** Độ nhún hông chịu tải khi chân trụ hấp thụ lực đáp (tỷ lệ theo L). */
+    compressionRatio: z.number().finite().min(0).max(0.25),
+    leanBones: z.array(LeanBoneSchema),
+    limbSwing: z.array(LimbSwingSchema),
+  })
+  .strict();
+
 /** Tham số dáng đi, tính theo tỷ lệ chiều dài chân (lấy từ art) — không có số đo tuyệt đối. */
 const GaitSchema = z
   .object({
@@ -45,6 +89,8 @@ const GaitSchema = z
     /** Xương đung đưa theo nhịp bước (cùng chiều, ±armSwingDeg) — dữ liệu, không gắn tên trong code. */
     swingBones: z.array(BoneId),
     armSwingDeg: z.number().finite().min(0).max(45),
+    /** Động lực học Đi → Chạy → Hãm (M3 mở rộng đợt 2, tùy chọn). */
+    dynamics: DynamicsSchema.optional(),
     /** Trường mở rộng v5.1 (tùy chọn): bám đường cong sàn & retarget tỷ lệ chân. */
     lockToTravel: z.boolean().optional(),
     strideScaleByLegLength: z.boolean().optional(),
@@ -153,6 +199,15 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
     if (data.contacts[ch.contact]?.bone !== ch.end) fail('RIG_IK_INVALID', where, `contact "${ch.contact}" must be on bone "${ch.end}"`);
   }
   for (const b of data.gait?.swingBones ?? []) if (!bones.has(b)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.swingBones', `bone "${b}" does not exist`);
+  if (data.gait?.dynamics) {
+    const dyn = data.gait.dynamics;
+    if (!(dyn.maxFroude > dyn.runFroude)) fail('RIG_SCHEMA', 'rig.gait.dynamics.maxFroude', `maxFroude ${dyn.maxFroude} must exceed runFroude ${dyn.runFroude}`);
+    if (dyn.maxStrideRatio < data.gait.strideRatio) {
+      fail('RIG_SCHEMA', 'rig.gait.dynamics.maxStrideRatio', `maxStrideRatio ${dyn.maxStrideRatio} must be ≥ strideRatio ${data.gait.strideRatio}`);
+    }
+    for (const lb of dyn.leanBones) if (!bones.has(lb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.leanBones', `bone "${lb.bone}" does not exist`);
+    for (const ls of dyn.limbSwing) if (!bones.has(ls.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.limbSwing', `bone "${ls.bone}" does not exist`);
+  }
   if (data.gait?.groundCurve) {
     for (let i = 1; i < data.gait.groundCurve.length; i++) {
       if (!(data.gait.groundCurve[i]![0] > data.gait.groundCurve[i - 1]![0])) {
