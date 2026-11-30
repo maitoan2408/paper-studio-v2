@@ -54,7 +54,9 @@ const GOLDEN: Record<string, string> = {
   'm3-workflow-demo': '2240361b9ff493458f8f31179766c6cb9dbe600a6401ef98f83c734fa42f13da',
   // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
   // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
-  'm3-chase': 'bd4fe1d12b6d2987f54e6e7cb963861e9ba06a66392bd373e67c02d46f02b8d1',
+  // Tính bằng Node 24 (engines trong package.json, = CI): pow(x, 1.5) của V8 Node 22 khác bit cuối (walk.ts runWave) ⇒
+  // f59/f311 lệch 1 ULP góc đùi nếu tính bằng Node 22.
+  'm3-chase': '187a0a5121724a537de2b4da8eaa84b50a09b23e749869fad6fc817745de5211',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
