@@ -182,3 +182,29 @@ test('bake root must be an object: JSON null / scalar / array with the right SHA
   r.m.physics.bake.formatVersion = 1;
   assert.throws(() => verifyPhysicsBake(r.manifestPath, r.m, f), (e: Error) => /^AUDIT_BAKE_FORMAT: /.test(e.message) && /re-render/.test(e.message));
 });
+
+// ─── M3 mở rộng đợt 5–6: bake của film.interactions phải chứng minh cả pose nhân vật (ngã ragdoll) lẫn cấu hình solver ───
+test('interactions bake: ragdoll pose and solver config are part of the record; edits re-hashed are caught by re-simulation', () => {
+  const f = load('m3-push-impact');
+  const rec = physicsBakeRecord(f)!;
+  const ok = renderDir(f, rec);
+  assert.equal(verifyPhysicsBake(ok.manifestPath, ok.m, f), bakeSha256(rec));
+  assert.ok(typeof rec.config.fallSolverIterations === 'number' && typeof rec.config.interactSolverIterations === 'number');
+
+  const fall = rec.interactions!.find((x) => x.characterPoses.some((q) => q.mode === 'fall'))!;
+  const q = fall.characterPoses.filter((p) => p.mode === 'fall').at(-1)!;
+  const r1 = structuredClone(rec);
+  const q1 = r1.interactions!.find((x) => x.id === fall.id)!.characterPoses.find((p) => p.frame === q.frame)!;
+  q1.angles![0]![1] += 3; // bẻ một khớp của tư thế nằm nghỉ rồi băm lại
+  const e1 = renderDir(f, r1);
+  assert.throws(() => verifyPhysicsBake(e1.manifestPath, e1.m, f), (e: Error) =>
+    e.message.startsWith('AUDIT_BAKE_MISMATCH: ') && e.message.includes(`$.interactions[${fall.id}].characterPoses`));
+
+  const r2 = structuredClone(rec);
+  r2.config.fallSolverIterations = 8;
+  const e2 = renderDir(f, r2);
+  assert.throws(() => verifyPhysicsBake(e2.manifestPath, e2.m, f), (e: Error) => /^AUDIT_BAKE_CONFIG: .*\$\.config\.fallSolverIterations/.test(e.message));
+
+  // phim không có interactions: config không có khóa mới ⇒ SHA bake cũ giữ nguyên
+  assert.equal('fallSolverIterations' in physicsBakeRecord(load('m3-drop'))!.config, false);
+});

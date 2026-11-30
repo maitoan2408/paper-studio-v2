@@ -23,7 +23,7 @@
 import type { Film } from '../schema/film.ts';
 import { canonicalSha256 } from '../core/hash.ts';
 import { dropBake, LAND_GAP_PX, REST_FRAMES, REST_SPEED_PX, REST_SPIN_DEG, SLAB_PX, SOLVER_ITERATIONS, SUBSTEPS, SUPPORT_MIN_NY } from './drop.ts';
-import { interactionBake } from './interact.ts';
+import { FALL_SOLVER_ITERS, INTERACT_SOLVER_ITERS, interactionBake } from './interact.ts';
 import { RAPIER_VERSION } from './rapier.ts';
 
 export const BAKE_FORMAT = 'paper-studio-physics-bake';
@@ -33,6 +33,8 @@ export const BAKE_FILE = 'physics-bake.json';
 export const RAPIER_PACKAGE = '@dimforge/rapier2d-deterministic-compat';
 
 const z0 = (v: number) => (Object.is(v, -0) ? 0 : v);
+
+export interface CharacterPoseRecord { frame: number; mode: string; rootX?: number; root?: [number, number]; angles?: [string, number][] }
 
 export interface PhysicsBakeRecord {
   format: typeof BAKE_FORMAT;
@@ -50,6 +52,9 @@ export interface PhysicsBakeRecord {
     landGapPx: number;
     supportMinNy: number;
     slabPx: number;
+    /** Chỉ có khi film.interactions khác rỗng (giữ nguyên SHA mọi phim cũ). */
+    interactSolverIterations?: number;
+    fallSolverIterations?: number;
   };
   inputs: {
     filmSha256: string;
@@ -76,16 +81,23 @@ export interface PhysicsBakeRecord {
     prop: string;
     character: string;
     poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+    /** Trạng thái nhân vật do tương tác điều khiển (đẩy/kéo/bước bù: rootX; ngã: root + góc mọi xương) — audit bắt sửa pose ragdoll. */
+    characterPoses: CharacterPoseRecord[];
   }[];
 }
 
 /** Các phần cấu hình/engine hiện hành (audit so bake trên đĩa với chúng). */
 export function currentConfig(film: Film): PhysicsBakeRecord['config'] {
   const w = film.data.physics[0]?.world ?? film.data.world ?? { gravity: 9.81, pxPerMeter: 140 };
-  return {
+  const cfg: PhysicsBakeRecord['config'] = {
     fps: film.data.output.fps, substeps: SUBSTEPS, solverIterations: SOLVER_ITERATIONS, gravity: w.gravity, pxPerMeter: w.pxPerMeter,
     restSpeedPx: REST_SPEED_PX, restSpinDeg: REST_SPIN_DEG, restFrames: REST_FRAMES, landGapPx: LAND_GAP_PX, supportMinNy: SUPPORT_MIN_NY, slabPx: SLAB_PX,
   };
+  if ((film.data.interactions ?? []).length > 0) {
+    cfg.interactSolverIterations = INTERACT_SOLVER_ITERS;
+    cfg.fallSolverIterations = FALL_SOLVER_ITERS;
+  }
+  return cfg;
 }
 
 export function filmInputs(film: Film): PhysicsBakeRecord['inputs'] {
@@ -138,6 +150,16 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
         poses: b.propPoses
           .filter((q): q is NonNullable<typeof q> => q !== undefined)
           .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+        characterPoses: b.charOverrides.flatMap((o, frame) => {
+          if (!o) return [];
+          const rec: CharacterPoseRecord = { frame, mode: o.mode };
+          if (o.rootX !== undefined) rec.rootX = z0(o.rootX);
+          if (o.ragdoll) {
+            rec.root = [z0(o.ragdoll.root[0]), z0(o.ragdoll.root[1])];
+            rec.angles = [...o.ragdoll.angles.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, z0(v)]);
+          }
+          return [rec];
+        }),
       };
     });
   }
