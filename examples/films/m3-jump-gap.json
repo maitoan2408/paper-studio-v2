@@ -40,7 +40,7 @@
       {
         "id": "left-bank",
         "y": 0,
-        "x0": -900,
+        "x0": -1400,
         "x1": -115,
         "friction": 0.85,
         "plane": "main",
@@ -50,7 +50,7 @@
         "id": "right-ledge",
         "y": 55,
         "x0": 105,
-        "x1": 900,
+        "x1": 1400,
         "friction": 0.85,
         "plane": "main",
         "look": { "fill": "#6a472f", "thickness": 475, "depth": 1 }
@@ -58,8 +58,8 @@
       {
         "id": "pit-floor",
         "y": -95,
-        "x0": -900,
-        "x1": 900,
+        "x0": -1400,
+        "x1": 1400,
         "friction": 0.85,
         "plane": "main",
         "look": { "fill": "#4a3222", "thickness": 340, "depth": 1.4 }

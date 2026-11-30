@@ -35,14 +35,17 @@ const GOLDEN: Record<string, string> = {
   'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
   'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
   // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
-  // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p.
-  'm3-jump-gap': '2231e7436bc09eaa8942bfb1718faa09a5afae477be453fa37f332a2177d6ed2',
+  // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p;
+  // kéo mép NGOÀI hai bờ và sàn hố ±900 → ±1400 (camera thấy tới x≈−1101…+1070: hai góc dưới khung từng đen). Pose nhân vật 0 frame khác.
+  'm3-jump-gap': '9950e86ec0b57df2c21c57136d81403704c888a73ab6cf5d52bd14ae78ef8777',
   // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
   'm3-heavy-carry': '6c2d343217734904298b153695a2977a5dc98b9e2488683cfd59941fbf16e663',
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
   'm3-push-impact': 'c88e2103eb6bea75d1952d8e26f2df356466f8a3a6a94c5087b746cb7661e644',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
-  'm3-workflow-demo': '9448b4fac3f4903331b6f725c16a800dab9c7a674885a619a5c63d9dbbabd93a',
+  // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
+  // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
+  'm3-workflow-demo': '897f184a21019a2fcdbfa0df527e2d9199fa4a48c46dce591d7d6d21bc78ebba',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
