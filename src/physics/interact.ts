@@ -9,7 +9,7 @@
  *  - Ragdoll đa đoạn sinh trực tiếp từ cây xương `rig.order`, anchor `attach`, bao lồi nét SVG thật từng bộ phận,
  *    `bone.limits` (∩ gập một chiều) và vật liệu/ma sát khớp `rig.balance.fall`.
  */
-import { fail } from '../core/errors.ts';
+import { fail, StudioError } from '../core/errors.ts';
 import { convexHull } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
@@ -106,10 +106,14 @@ export interface InteractionBake {
     reaction: 'none' | 'brace' | 'recover' | 'fall';
     recoverySteps: number;
     recoveryDisplacementPx: number;
+    /** Khác rỗng khi bước bù bị loại vì rig không thực hiện được (giới hạn khớp / maxDegPerFrame / IK) ⇒ chuyển sang ngã. */
+    recoveryRejected: string;
     /** Độ cao đáy thấp nhất của mọi bộ phận cơ thể so với mặt đất trong toàn bộ cú ngã (px; ≥ −2 là không xuyên sàn). */
     minFloorClearancePx: number;
-    /** Nâng bù root lớn nhất để pose FK (góc đã kẹp vào bone.limits) không xuyên sàn (px): đo độ lệch pose vẽ so với pose vật lý. */
+    /** Nâng bù root lớn nhất để hình vẽ không lún sàn (px) = lệch pose + độ lún tiếp xúc mềm của Rapier ở frame va đập. */
     maxPoseCorrectionPx: number;
+    /** Lệch lớn nhất giữa vị trí khớp vẽ ra (FK từ góc đã kẹp) và vị trí thân Rapier tương ứng (px): pose vẽ = pose vật lý. */
+    maxPoseErrorPx: number;
     /** Frame ragdoll đạt trạng thái nằm yên trên sàn (−1 nếu không ngã hoặc chưa nghỉ). */
     fallRestFrame: number;
     /** Vận tốc liên tục lúc chuyển điều khiển (px/s): preImpactVx vs postImpactVx. */
@@ -535,6 +539,7 @@ function simulateArticulatedFall(
   frames: Map<number, { root: V2; angles: Map<string, number> }>;
   minFloorClearancePx: number;
   maxPoseCorrectionPx: number;
+  maxPoseErrorPx: number;
   restFrame: number;
 } {
   const N = film.data.output.durationFrames;
@@ -663,9 +668,10 @@ function simulateArticulatedFall(
 
   const frames = new Map<number, { root: V2; angles: Map<string, number> }>();
   const rootId = rig.order[0]!.id;
-  const T = terrainOf(surf);
+  const grounds = surfaces.map((s) => terrainOf(s));
   let minFloorClearancePx = Infinity;
   let maxPoseCorrectionPx = 0;
+  let maxPoseErrorPx = 0;
   let calmFrames = 0;
   let restFrame = -1;
 
@@ -709,8 +715,16 @@ function simulateArticulatedFall(
         angle: (b) => localAngles.get(b)!,
         variant: (b) => preState.variants.get(b) ?? 'default',
       });
-      let frameMinY = Infinity;
-      let refGroundY = surf.y;
+      for (const pt of fk) {
+        const rb = bodies.get(pt.bone);
+        if (!rb) continue;
+        const t = rb.translation();
+        const e = Math.hypot(rootWorld[0] + preState.fx * pt.pos[0] * c.scale - t.x * ppm, rootWorld[1] + pt.pos[1] * c.scale - t.y * ppm);
+        if (e > maxPoseErrorPx) maxPoseErrorPx = e;
+      }
+      // Đúng hình học collider môi trường: một đỉnh chỉ bị ràng buộc khi nằm trên một mặt đỡ THẬT của mặt phẳng (trong
+      // [x0, x1] của mặt đó) và không sâu hơn tấm SLAB_PX; đỉnh lơ lửng trên khe / ngoài mép không có sàn bên dưới.
+      let frameClear = Infinity;
       for (const pt of fk) {
         const hullPts = boneHullLocal.get(pt.bone);
         if (!hullPts) continue;
@@ -721,21 +735,19 @@ function simulateArticulatedFall(
           const r = rotate(q, wAng);
           const wy = py + r[1];
           const wx = px + r[0];
-          const gy = T.height(clamp(wx, T.x0, T.x1));
-          const clr = wy - gy;
-          if (clr < frameMinY - refGroundY) {
-            frameMinY = wy;
-            refGroundY = gy;
+          for (const G of grounds) {
+            if (wx < G.x0 || wx > G.x1) continue;
+            const clr = wy - G.height(wx);
+            if (clr > -SLAB_PX && clr < frameClear) frameClear = clr;
           }
         }
       }
       // Nếu khớp giới hạn kẹp làm một đầu chi tụt nhẹ < 0 px → nâng rootWorld.y đúng phần bù để đảm bảo tuyệt đối không xuyên sàn.
-      const frameClear = frameMinY - refGroundY;
       if (frameClear < 0) {
         rootWorld[1] -= frameClear;
         maxPoseCorrectionPx = Math.max(maxPoseCorrectionPx, -frameClear);
         minFloorClearancePx = Math.min(minFloorClearancePx, 0);
-      } else {
+      } else if (Number.isFinite(frameClear)) {
         minFloorClearancePx = Math.min(minFloorClearancePx, frameClear);
       }
 
@@ -753,11 +765,46 @@ function simulateArticulatedFall(
     frames,
     minFloorClearancePx: Number.isFinite(minFloorClearancePx) ? minFloorClearancePx : 0,
     maxPoseCorrectionPx,
+    maxPoseErrorPx,
     restFrame,
   };
 }
 
 /** Mô phỏng va chạm đạo cụ bay vào nhân vật: lướt qua lớp khác / trụ vững / bước bù / ngã đa đoạn Rapier. */
+/**
+ * Thử chuyển động do một tương tác ĐỊNH sinh cho nhân vật ci: tạm ghi override ứng viên vào thế giới đang dựng (các
+ * tương tác trước đã có), tính tư thế thật bằng characterState trên [from, to) và kiểm bone.limits + maxDegPerFrame — đúng
+ * phép kiểm của validator. Trả mô tả lỗi đầu tiên ('' nếu khả thi). Luôn khôi phục thế giới (hàm thuần với bên ngoài).
+ */
+function probeCharacterMotion(film: Film, ci: number, ov: (CharFrameOverride | undefined)[], from: number, to: number): string {
+  const world = cache.get(film)!;
+  const before = world.charByFrame.get(ci);
+  const merged = before ? [...before] : new Array<CharFrameOverride | undefined>(ov.length);
+  for (let fr = 0; fr < ov.length; fr++) if (ov[fr]) merged[fr] = ov[fr];
+  world.charByFrame.set(ci, merged);
+  const rig = film.rigs.get(film.data.characters[ci]!.pack)!;
+  try {
+    let prev: Map<string, number> | undefined;
+    for (let fr = Math.max(0, from); fr < to; fr++) {
+      const angles = characterState(film, ci, fr).angles;
+      for (const b of rig.order) {
+        const a = angles.get(b.id)!;
+        if (a < b.limits.min - 1e-9 || a > b.limits.max + 1e-9) return `${b.id} = ${a.toFixed(2)}° outside [${b.limits.min}, ${b.limits.max}] at frame ${fr}`;
+        const d = prev ? Math.abs(a - prev.get(b.id)!) : 0;
+        if (d > b.maxDegPerFrame + 1e-9) return `${b.id} turns ${d.toFixed(2)}°/frame > ${b.maxDegPerFrame} at frame ${fr}`;
+      }
+      prev = angles;
+    }
+    return '';
+  } catch (e) {
+    if (e instanceof StudioError) return `${e.code} at ${e.path}: ${e.detail}`;
+    throw e;
+  } finally {
+    if (before) world.charByFrame.set(ci, before);
+    else world.charByFrame.delete(ci);
+  }
+}
+
 function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBake {
   const N = film.data.output.durationFrames;
   const fps = film.data.output.fps;
@@ -921,8 +968,11 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let reaction: 'none' | 'brace' | 'recover' | 'fall' = 'none';
   let recoverySteps = 0;
   let recoveryDisplacementPx = 0;
+  let recoveryRejected = '';
+  let recoverOverrides: (CharFrameOverride | undefined)[] | null = null;
   let minFloorClearancePx = 0;
   let maxPoseCorrectionPx = 0;
+  let maxPoseErrorPx = 0;
   let fallRestFrame = -1;
 
   if (impactFrame >= 0) {
@@ -958,6 +1008,41 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
 
     const dirLocal = impactDir * sign; // +1 = đẩy về phía trước mặt nhân vật, −1 = đẩy ngược ra sau lưng
 
+    if (reaction === 'recover') {
+      // Bước bù vật lý: thân bắt đầu trôi đúng bằng vận tốc sau va v0 = J / m (liên tục vận tốc tại frame va) rồi
+      // giảm tốc đều về 0 trên quãng D ⇒ T = 2D / v0 (không thời lượng cứng theo frame).
+      const v0 = (impulseNs / (balance.bodyMassKg * c.scale)) * ppm;
+      const D = Math.abs(recoveryDisplacementPx);
+      const durF = Math.max(1, (2 * D / v0) * fps);
+      const charXs = new Array<number>(N).fill(preChar.root[0]);
+      for (let fr = impactFrame; fr < N; fr++) {
+        const u = clamp((fr - impactFrame) / durF, 0, 1);
+        charXs[fr] = preChar.root[0] + recoveryDisplacementPx * (1 - (1 - u) * (1 - u));
+      }
+      const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
+      const tau = 0.3;
+      const ov: (CharFrameOverride | undefined)[] = new Array(N);
+      for (let fr = impactFrame; fr < N; fr++) {
+        const t = (fr - impactFrame) / fps;
+        const w = (t / tau) * Math.exp(1 - t / tau);
+        const boneOffsets = new Map<string, number>();
+        for (const rb of balance.recoilBones) {
+          boneOffsets.set(rb.bone, -dirLocal * rb.deg * w);
+        }
+        ov[fr] = { mode: 'recover', rootX: charXs[fr]!, fx: sign, boneOffsets, feet: steps[fr] };
+      }
+      // "Khả năng đặt chân để hồi phục" (PLAN Đợt 5): thử tư thế thật của chính rig; không kịp bước ⇒ ngã.
+      const fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, Math.min(N, impactFrame + Math.ceil(durF) + fps));
+      if (fault) {
+        recoveryRejected = fault;
+        reaction = 'fall';
+        recoverySteps = 0;
+        recoveryDisplacementPx = 0;
+      } else {
+        recoverOverrides = ov;
+      }
+    }
+
     if (reaction === 'brace') {
       const amp = clamp(impulseNs / balance.braceImpulseNs, 0.35, 1);
       const tau = 0.22; // đỉnh giật mượt ở 0.22 s rồi tắt dần
@@ -972,31 +1057,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         charOverrides[fr] = { mode: 'brace', boneOffsets };
       }
     } else if (reaction === 'recover') {
-      const durF = recoverySteps === 2 ? 24 : 16;
-      const charXs = new Array<number>(N).fill(preChar.root[0]);
-      for (let fr = impactFrame; fr < N; fr++) {
-        const u = clamp((fr - impactFrame) / durF, 0, 1);
-        // Giảm tốc nhanh kiểu phản xạ bước hãm (ease-out cubic), liên tục vị trí tại impactFrame.
-        const e = 1 - Math.pow(1 - u, 3);
-        charXs[fr] = preChar.root[0] + recoveryDisplacementPx * e;
-      }
-      const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
-      const tau = 0.3;
-      for (let fr = impactFrame; fr < N; fr++) {
-        const t = (fr - impactFrame) / fps;
-        const w = (t / tau) * Math.exp(1 - t / tau);
-        const boneOffsets = new Map<string, number>();
-        for (const rb of balance.recoilBones) {
-          boneOffsets.set(rb.bone, -dirLocal * rb.deg * w);
-        }
-        charOverrides[fr] = {
-          mode: 'recover',
-          rootX: charXs[fr]!,
-          fx: sign,
-          boneOffsets,
-          feet: steps[fr],
-        };
-      }
+      for (let fr = impactFrame; fr < N; fr++) charOverrides[fr] = recoverOverrides![fr];
     } else if (reaction === 'fall') {
       const preImpactState = characterState(film, ci, impactFrame, undefined, true);
       const fall = simulateArticulatedFall(
@@ -1013,6 +1074,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       );
       minFloorClearancePx = fall.minFloorClearancePx;
       maxPoseCorrectionPx = fall.maxPoseCorrectionPx;
+      maxPoseErrorPx = fall.maxPoseErrorPx;
       fallRestFrame = fall.restFrame;
       for (const [fr, pose] of fall.frames) {
         charOverrides[fr] = { mode: 'fall', fx: sign, ragdoll: pose };
@@ -1038,8 +1100,10 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       reaction,
       recoverySteps,
       recoveryDisplacementPx,
+      recoveryRejected,
       minFloorClearancePx,
       maxPoseCorrectionPx,
+      maxPoseErrorPx,
       fallRestFrame,
       transitionVxPx,
     },

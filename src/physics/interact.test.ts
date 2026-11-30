@@ -197,7 +197,8 @@ test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides
     assert.ok(restPose.root[1] < beforeFall.root[1] - 60, `fallen root.y ${restPose.root[1]} vs standing ${beforeFall.root[1]}`);
     // Pose vẽ ra phải là pose vật lý: khớp Rapier tôn trọng bone.limits nên góc kẹp ≈ góc mô phỏng và
     // không cần "nâng bù" root để chữa xuyên sàn (đã có lỗi giới hạn không được áp → nâng 82 px/frame, lộn nhào).
-    assert.ok(heavy.info.maxPoseCorrectionPx <= 1, `${target} pose/physics mismatch: root lifted ${heavy.info.maxPoseCorrectionPx.toFixed(2)} px`);
+    assert.ok(heavy.info.maxPoseErrorPx <= 1, `${target} pose/physics mismatch: ${heavy.info.maxPoseErrorPx.toFixed(2)} px`);
+    assert.ok(heavy.info.maxPoseCorrectionPx <= 1, `${target} root lifted ${heavy.info.maxPoseCorrectionPx.toFixed(2)} px`);
     // Ngã không lộn nhào: tổng góc quay (gỡ vòng) của xương gốc trong cú ngã ≤ 120°.
     const rootBone = heavy.f.rigs.get('xuong-giay')!.order[0]!.id;
     let prev = characterState(heavy.f, 0, heavy.info.impactFrame).angles.get(rootBone)!;
@@ -220,6 +221,70 @@ test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides
   const t0 = characterState(passBy.f, 0, 0);
   const t80 = characterState(passBy.f, 0, 80);
   assert.equal(t80.root[0], t0.root[0]);
+});
+
+test('recovery steps are physical and feasible for the rig: sweep of medium impacts on Tam & Lan from both sides never yields a motion the validator rejects', () => {
+  // Kịch bản đuổi bắt (m3-chase) lộ lỗi: bước bù dùng thời lượng cứng 24/16 frame → cẳng chân Tam quay 15,6°/frame > 12.
+  // Hợp đồng: (1) mọi phim nạp được (validator đầy đủ không chặn chuyển động do engine tự sinh); (2) khi chọn bước bù, thân
+  // bắt đầu lùi đúng bằng vận tốc sau va v0 = J / m (liên tục vận tốc); (3) rig không kịp bước ⇒ ngã, kèm lý do.
+  const rawRig = JSON.parse(readFileSync('assets/xuong-giay/rig.json', 'utf8'));
+  let recovers = 0;
+  let rejected = 0;
+  for (const target of ['tam', 'lan'] as const) {
+    for (const fromSide of ['left', 'right'] as const) {
+      for (const massKg of [6, 9, 12, 16, 20]) {
+        const isTam = target === 'tam';
+        const cx = isTam ? -200 : 200;
+        const dir = fromSide === 'left' ? 1 : -1;
+        const scale = isTam ? 1.3 : 1.08;
+        const f = makeFilm((d) => {
+          d.output.durationFrames = 150;
+          d.characters = [{ id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: cx, scale, depth: 1, facing: isTam ? 'right' : 'left', on: 'floor' }];
+          d.props = [{ id: 'bag', asset: 'lantern', x: cx - dir * 240, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg }];
+          d.interactions = [{ type: 'impact', id: 'hit-1', prop: 'bag', target, launchFrame: 8, velocity: [dir * 900, -60], angularVel: -dir * 60, onto: 'floor', body: { massKg, friction: 0.65, restitution: 0.2 } }];
+        })(); // loadFilm = validator đầy đủ (giới hạn khớp + maxDegPerFrame)
+        const info = interactionBake(f, 'hit-1').impact!;
+        const label = `${target} from ${fromSide} ${massKg} kg J=${info.impulseNs.toFixed(1)} → ${info.reaction}`;
+        if (info.recoveryRejected) rejected++;
+        if (info.reaction !== 'recover') continue;
+        recovers++;
+        const v0 = (info.impulseNs / (rawRig.balance.bodyMassKg * scale)) * 140; // px/s
+        const x0 = characterState(f, 0, info.impactFrame).root[0];
+        const x1 = characterState(f, 0, info.impactFrame + 1).root[0];
+        const vStart = Math.abs(x1 - x0) * 24;
+        assert.ok(Math.abs(vStart - v0) / v0 < 0.12, `${label}: start speed ${vStart.toFixed(0)} px/s vs v0 ${v0.toFixed(0)} px/s`);
+      }
+    }
+  }
+  assert.ok(recovers > 0, 'sweep must contain at least one recovery-step case');
+  assert.ok(recovers + rejected > 0);
+});
+
+test('fall near a ledge edge: body parts hanging over the gap are not "under the floor" (pose stays the physical pose)', () => {
+  // m3-chase: Tam ngã trên bậc y=45 rồi trượt ra mép; phép đo xuyên sàn kẹp x vào [x0, x1] của mặt đang đứng nên phần
+  // thân lơ lửng trên khe bị coi là lún 70 px ⇒ root bị nâng sai. Đúng hình học collider: chỉ điểm nằm trên một mặt đỡ
+  // thật (trong [x0, x1] của nó) và lún trong tấm mới bị chặn; điểm trên khe tự do.
+  for (const [target, scale, facing, dir] of [['tam', 1.3, 'right', -1], ['lan', 1.08, 'left', 1]] as const) {
+    const edgeX = dir < 0 ? 95 : -95;
+    const cx = edgeX - dir * 150;
+    const f = makeFilm((d) => {
+      d.output.durationFrames = 170;
+      d.stage.surfaces = [
+        { id: 'low', y: -95, x0: -900, x1: 900, friction: 0.85, plane: 'main' },
+        dir < 0 ? { id: 'ledge', y: 45, x0: 95, x1: 900, friction: 0.85, plane: 'main' } : { id: 'ledge', y: 45, x0: -900, x1: -95, friction: 0.85, plane: 'main' },
+      ];
+      d.characters = [{ id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: cx, scale, depth: 1, facing, on: 'ledge' }];
+      d.props = [{ id: 'bag', asset: 'lantern', x: cx - dir * 240, y: 420, scale: 0.9, rotation: 0, depth: 1, massKg: 26 }];
+      d.interactions = [{ type: 'impact', id: 'hit-1', prop: 'bag', target, launchFrame: 8, velocity: [dir * 1300, 40], angularVel: dir * 80, onto: 'low', body: { massKg: 26, friction: 0.65, restitution: 0.2 } }];
+    })();
+    const info = interactionBake(f, 'hit-1').impact!;
+    assert.equal(info.reaction, 'fall', `${target}: J=${info.impulseNs.toFixed(1)}`);
+    // Pose vẽ = pose vật lý (FK so với thân Rapier) — ngưỡng chặt 1 px.
+    assert.ok(info.maxPoseErrorPx <= 1, `${target} near edge: pose/physics mismatch ${info.maxPoseErrorPx.toFixed(2)} px`);
+    // Nâng bù còn lại = độ lún tiếp xúc mềm của Rapier ở frame đập sàn (đo: Lan 1,68 px tại f38, lệch pose 0,01 px); trước
+    // khi sửa phép đo mép là 140 px. Giới hạn ở mức một bước tiếp xúc, không phải lệch tư thế.
+    assert.ok(info.maxPoseCorrectionPx <= 2, `${target} near edge: root lifted ${info.maxPoseCorrectionPx.toFixed(2)} px`);
+  }
 });
 
 test('determinism across random frame seek and deterministic physicsBakeRecord SHA', () => {
