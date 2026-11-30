@@ -89,22 +89,25 @@ export function cameraAt(film: Film, frame: number): Camera {
   return { x: lerp(a.x, b.x), y: lerp(a.y, b.y), zoom: lerp(a.zoom, b.zoom) };
 }
 
+/** Chiếu một điểm thế giới (y-lên) ở depth cho trước lên màn hình tại camera `cam` (multiplane, tương đối key camera đầu);
+ * trả về cả hệ số zoom của lớp. Hàm chiếu duy nhất của renderer — validator dùng lại để đo hình ảnh trên màn hình. */
+export function projectAt(film: Film, cam: Camera, x: number, y: number, depth: number): { sx: number; sy: number; zoomL: number } {
+  const { width: W, height: H } = film.data.output;
+  const cam0 = film.data.camera.keys[0]!;
+  const p = 1 / (1 + depth);
+  const zoomL = cam0.zoom * (1 + (cam.zoom / cam0.zoom - 1) * p);
+  const dx = x - cam0.x - (cam.x - cam0.x) * p;
+  const dy = y - cam0.y - (cam.y - cam0.y) * p;
+  return { sx: W / 2 + dx * zoomL, sy: H / 2 - dy * zoomL, zoomL }; // thế giới y-lên → màn hình y-xuống
+}
+
 export function sampleFrame(film: Film, frame: number): SceneFrame {
   const { width: W, height: H, durationFrames } = film.data.output;
   if (!Number.isInteger(frame) || frame < 0 || frame >= durationFrames) {
     fail('SCENE_FRAME_RANGE', 'frame', `${frame} not in [0, ${durationFrames - 1}]`);
   }
   const cam = cameraAt(film, frame);
-  const cam0 = film.data.camera.keys[0]!;
-
-  /** Chiếu một điểm thế giới (y-lên) ở depth cho trước lên màn hình; trả về cả hệ số zoom của lớp. */
-  const project = (x: number, y: number, depth: number) => {
-    const p = 1 / (1 + depth);
-    const zoomL = cam0.zoom * (1 + (cam.zoom / cam0.zoom - 1) * p);
-    const dx = x - cam0.x - (cam.x - cam0.x) * p;
-    const dy = y - cam0.y - (cam.y - cam0.y) * p;
-    return { sx: W / 2 + dx * zoomL, sy: H / 2 - dy * zoomL, zoomL }; // thế giới y-lên → màn hình y-xuống
-  };
+  const project = (x: number, y: number, depth: number) => projectAt(film, cam, x, y, depth);
   const base = (id: string, asset: Asset) => ({
     id, asset: asset.id, assetSha256: asset.sha256, width: asset.width, height: asset.height, pivot: asset.pivot, opacity: 1,
   });
@@ -219,15 +222,18 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     const soles = groundContacts.map((g) => contactWorld(film, ci, frame, g, st));
     const footX = soles.length ? soles.reduce((acc, p) => acc + p[0], 0) / soles.length : st.root[0];
     const footMinY = soles.length ? Math.min(...soles.map((p) => p[1])) : st.root[1];
+    // Cao độ đường nối hai đế TẠI footX (= trung bình y vì footX là trung bình x): so mặt đỡ tại cùng vị trí x đó. So với đế
+    // thấp nhất (ở x khác) làm loại mặt cầu trên sườn đổ xuống trong pha bay ⇒ bóng rơi xuống mặt thấp hơn.
+    const footLineY = soles.length ? soles.reduce((acc, p) => acc + p[1], 0) / soles.length : st.root[1];
 
-    // Tìm mặt đỡ cao nhất trên cùng plane bao hàm footX và có cao độ ≤ footMinY + 12 px.
+    // Tìm mặt đỡ cao nhất trên cùng plane bao hàm footX và có cao độ ≤ (đường nối hai đế tại footX) + 12 px.
     let bestY = -Infinity;
     let bestSurf: (typeof film.data.stage.surfaces)[number] | null = null;
     for (const s of film.data.stage.surfaces) {
       if ((s.plane ?? 'main') !== plane) continue;
       if (footX < s.x0 || footX > s.x1) continue;
       const y = terrainOf(s).height(footX);
-      if (y <= footMinY + 12 && y > bestY) {
+      if (y <= footLineY + 12 && y > bestY) {
         bestY = y;
         bestSurf = s;
       }

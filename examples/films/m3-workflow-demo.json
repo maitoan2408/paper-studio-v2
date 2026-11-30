@@ -234,7 +234,7 @@
       "character": "lan",
       "x": 755,
       "scale": 1.08,
-      "depth": 1.25,
+      "depth": 1,
       "facing": "right",
       "on": "ledge"
     }

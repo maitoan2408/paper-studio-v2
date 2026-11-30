@@ -1,0 +1,81 @@
+[
+  {
+    "id": "lan-run-bridge",
+    "type": "moveTo",
+    "character": "lan",
+    "toX": -175,
+    "speed": 158
+  },
+  {
+    "id": "tam-run-bridge",
+    "type": "moveTo",
+    "character": "tam",
+    "toX": -175,
+    "speed": 124,
+    "start": 30
+  },
+  {
+    "id": "lan-jump-gap",
+    "type": "jumpTo",
+    "character": "lan",
+    "toSurface": "ledge",
+    "toX": 185
+  },
+  {
+    "id": "tam-jump-gap",
+    "type": "jumpTo",
+    "character": "tam",
+    "toSurface": "ledge",
+    "toX": 195
+  },
+  {
+    "id": "lan-run-ledge",
+    "type": "moveTo",
+    "character": "lan",
+    "toX": 560,
+    "speed": 150
+  },
+  {
+    "id": "lan-push-crate",
+    "type": "push",
+    "character": "lan",
+    "prop": "crate-1",
+    "forceN": 150,
+    "durationFrames": 56,
+    "direction": 1,
+    "hand": "l"
+  },
+  {
+    "id": "tam-run-ledge",
+    "type": "moveTo",
+    "character": "tam",
+    "toX": 420,
+    "speed": 120
+  },
+  {
+    "id": "lantern-hits-tam",
+    "type": "impact",
+    "prop": "lantern-fall",
+    "target": "tam",
+    "velocity": [
+      -260,
+      -120
+    ],
+    "angularVel": 60,
+    "plane": "main",
+    "onto": "ledge",
+    "body": {
+      "massKg": 26.0,
+      "friction": 0.65,
+      "restitution": 0.2
+    }
+  },
+  {
+    "id": "lan-look-back",
+    "type": "turnTo",
+    "character": "lan",
+    "face": {
+      "character": "tam"
+    }
+  }
+]

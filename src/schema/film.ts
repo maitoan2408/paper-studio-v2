@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { fail, parseWith, readJsonFile, StudioError } from '../core/errors.ts';
 import { EASING_NAMES } from '../motion/easing.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
-import { rigLegLength, walkSegments } from '../motion/walk.ts';
+import { groundOf, rigLegLength, walkSegments } from '../motion/walk.ts';
 import { usesActive } from '../motion/timeline.ts';
 import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps, propTimeline } from '../motion/props.ts';
 import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
@@ -17,6 +17,7 @@ import { validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
 import { interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
 import { checkFallingProps } from '../physics/hits.ts';
+import { cameraAt, projectAt } from '../scene/sample.ts';
 import { AnchorName, loadArtPack, type ArtPack, type Asset } from './art-pack.ts';
 import { BoneId, validateRig, type Rig } from './rig.ts';
 import { Finite, Id, Semver, Sha256, firstDuplicate } from './common.ts';
@@ -640,6 +641,7 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
     }
     fail(bad.code, bad.path, bad.detail);
   });
+  checkParallaxFootSlip(film, N);
   for (let fr = 0; fr < N; fr++) checkHeldAboveSurface(film, fr, (ci, contact) => contactWorld(film, ci, fr, contact));
   checkLiftClearance(film, (ci, contact, f) => contactWorld(film, ci, f, contact));
   checkProps(film, (ci, contact, fr) => contactWorld(film, ci, fr, contact));
@@ -653,6 +655,39 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
   // Vật đang rơi trúng nhân vật (M3 việc 5) — theo collider + quỹ đạo bake và vùng cơ thể theo pose rig.
   checkFallingProps(film);
   return film;
+}
+
+/** Ngưỡng trượt chân nhìn thấy trên màn hình (px khung xuất) — cùng ngưỡng trượt chân trụ của Đợt 1 (PLAN §6 M3). */
+const PARALLAX_SLIP_PX = 0.5;
+
+/**
+ * Chân khóa đúng trong thế giới vẫn TRƯỢT TRÊN MÀN HÌNH nếu nhân vật vẽ ở depth khác mặt đỡ đang đứng (multiplane: lớp
+ * depth d dịch theo camera với hệ số 1/(1+d)). Với mọi frame nhân vật đứng trên mặt có `look`, chiếu cùng điểm chân
+ * (x gốc, mặt đất) ở depth nhân vật và depth mặt bằng chính hàm chiếu của renderer; lệch > 0,5 px ⇒ fail closed.
+ * Bỏ qua frame bay (nhảy) và ngã ragdoll (không đứng trên mặt), mặt không vẽ (không có gì để trượt so với).
+ */
+function checkParallaxFootSlip(film: Film, N: number): void {
+  const surfaces = new Map(film.data.stage.surfaces.map((s) => [s.id, s]));
+  film.data.characters.forEach((c, ci) => {
+    if (film.data.stage.surfaces.every((s) => s.look === undefined || s.look.depth === c.depth)) return;
+    for (let fr = 0; fr < N; fr++) {
+      if (isRagdollFrame(film, ci, fr)) continue;
+      const st = characterState(film, ci, fr);
+      if (st.walk.jump?.airborne) continue;
+      const sid = st.walk.surfaceId ?? c.on;
+      const s = surfaces.get(sid);
+      if (!s?.look || s.look.depth === c.depth) continue;
+      const x = st.root[0];
+      const y = groundOf(film, ci, sid).height(x);
+      const cam = cameraAt(film, fr);
+      const a = projectAt(film, cam, x, y, c.depth);
+      const b = projectAt(film, cam, x, y, s.look.depth);
+      const slip = Math.hypot(a.sx - b.sx, a.sy - b.sy);
+      if (slip > PARALLAX_SLIP_PX) {
+        fail('PARALLAX_FOOT_SLIP', `film.characters[${ci}](${c.id}) frame ${fr}`, `drawn at depth ${c.depth} but stands on surface "${sid}" drawn at look.depth ${s.look.depth}: feet slide ${slip.toFixed(2)} px on screen (> ${PARALLAX_SLIP_PX}) as the camera moves — give the character the depth of its surface, or a surface drawn at its own depth`);
+      }
+    }
+  });
 }
 
 interface MotionFault { code: string; path: string; detail: string; frame: number }

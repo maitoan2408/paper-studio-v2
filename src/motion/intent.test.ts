@@ -259,3 +259,37 @@ test('Impossible variants stop at the exact failing intent with structured FAILE
   assert.equal(rForce.failedStepIndex, 0);
   assert.equal(rForce.steps[0]!.code, 'INTERACTION_OVERFORCE');
 });
+
+// ─── Kịch bản đuổi bắt m3-chase (chỉ dữ liệu: examples/intents/m3-chase/{setup,intents}.json → CLI compile-intents) ───
+test('m3-chase: committed film is exactly the compiler output of its setup + intents; each beat has the scripted outcome', () => {
+  const setup = JSON.parse(readFileSync('examples/intents/m3-chase/setup.json', 'utf8')) as FilmData;
+  const intents = JSON.parse(readFileSync('examples/intents/m3-chase/intents.json', 'utf8')) as PhysicsIntent[];
+  const res = compilePhysicsIntents(setup, intents, { assetsRoot: 'assets' });
+  // Phim đã commit = đúng byte đầu ra của CLI (tất định, không chỉnh tay sau biên dịch).
+  assert.equal(`${JSON.stringify(res.filmData, null, 2)}\n`, readFileSync('examples/films/m3-chase.json', 'utf8'));
+  assert.equal(res.status, 'INTERRUPTED');
+  assert.equal(res.failedStepIndex, -1);
+  const by = new Map(res.steps.map((s) => [s.id, s]));
+  for (const id of ['lan-run-bridge', 'tam-run-bridge', 'lan-jump-gap', 'tam-jump-gap', 'lan-run-ledge', 'tam-run-ledge', 'lan-look-back']) {
+    assert.equal(by.get(id)!.status, 'SUCCESS', id);
+  }
+  assert.equal(by.get('lan-push-crate')!.code, 'WALL_BLOCKED'); // chậu kẹt vào gốc cây ⇒ Lan cũng dừng
+  const hit = by.get('lantern-hits-tam')!;
+  assert.equal(hit.code, 'IMPACT_FALL'); // đèn rơi trúng Tam ⇒ ngã đa đoạn
+  // Lan (nhẹ, nhanh) qua khe trước Tam.
+  assert.ok(by.get('lan-jump-gap')!.endFrame < by.get('tam-jump-gap')!.startFrame);
+});
+
+test('m3-chase variant: a gap wider than the run-up allows stops at the exact jump intent with JUMP_UNREACHABLE; later intents are not attempted', () => {
+  const setup = JSON.parse(readFileSync('examples/intents/m3-chase/setup.json', 'utf8')) as FilmData;
+  const intents = JSON.parse(readFileSync('examples/intents/m3-chase/intents.json', 'utf8')) as PhysicsIntent[];
+  const ledge = setup.stage.surfaces.find((s) => s.id === 'ledge')!;
+  ledge.x0 = 560; // khe 110 → 670 px (chậu x=700 vẫn trên bậc)
+  const shifted = intents.map((i) => (i.type === 'jumpTo' ? { ...i, toX: 620 } : i));
+  const res = compilePhysicsIntents(setup, shifted, { assetsRoot: 'assets' });
+  assert.equal(res.status, 'FAILED');
+  assert.equal(res.steps[res.failedStepIndex]!.id, 'lan-jump-gap');
+  assert.equal(res.steps[res.failedStepIndex]!.code, 'JUMP_UNREACHABLE');
+  assert.match(res.steps[res.failedStepIndex]!.reason!, /exceeds max jump reach/);
+  assert.equal(res.steps.length, res.failedStepIndex + 1); // dừng ngay; CLI exit 1, không ghi film
+});

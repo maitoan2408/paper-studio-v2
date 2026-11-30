@@ -37,7 +37,9 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
   // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p;
   // kéo mép NGOÀI hai bờ và sàn hố ±900 → ±1400 (camera thấy tới x≈−1101…+1070: hai góc dưới khung từng đen). Pose nhân vật 0 frame khác.
-  'm3-jump-gap': '9950e86ec0b57df2c21c57136d81403704c888a73ab6cf5d52bd14ae78ef8777',
+  // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (mặt đỡ vẽ ở depth 1), đáy hố vẽ ở depth 1 và xếp đầu danh sách (vẫn nằm sau hai
+  // bờ) — chân không còn trượt trên màn hình khi camera dịch (trước: 10,6 px trên bờ, 9,5 px dưới đáy hố). Pose thế giới 0 frame khác.
+  'm3-jump-gap': '54995e3af75cb948dd42398da4bedc4e3ff267499a1680496e1d10c41067fa53',
   // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
   'm3-heavy-carry': '6c2d343217734904298b153695a2977a5dc98b9e2488683cfd59941fbf16e663',
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
@@ -47,7 +49,12 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
   // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
   // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
-  'm3-workflow-demo': '897f184a21019a2fcdbfa0df527e2d9199fa4a48c46dce591d7d6d21bc78ebba',
+  // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (trước: chân trượt 24 px so với bậc trên màn hình). Pose thế giới không đổi.
+  // Bóng tiếp xúc: chọn mặt đỡ theo đường nối hai đế tại footX (trước: so với đế thấp nhất ⇒ f35 bóng rơi xuống đáy hố).
+  'm3-workflow-demo': '2240361b9ff493458f8f31179766c6cb9dbe600a6401ef98f83c734fa42f13da',
+  // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
+  // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
+  'm3-chase': 'bd4fe1d12b6d2987f54e6e7cb963861e9ba06a66392bd373e67c02d46f02b8d1',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
