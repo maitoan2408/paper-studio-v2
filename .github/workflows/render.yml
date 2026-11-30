@@ -5,9 +5,53 @@ on:
 permissions:
   contents: read
 jobs:
+  # Render + audit mọi phim mẫu, chia 4 phần song song theo tổng số frame (src/cli/shard-films.ts — tất định,
+  # mỗi phim thuộc đúng một phần). Một job tuần tự vượt 90 phút khi có 20 phim (~7 200 frame).
   render:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install pinned Chrome for Testing
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: 153.0.8010.12
+      - run: npm ci
+      - name: render + audit films of shard ${{ matrix.shard }}/4
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          set -euo pipefail
+          films=$(npm run --silent shard:films -- ${{ matrix.shard }} 4)
+          test -n "$films"
+          for f in $films; do
+            id=$(basename "$f" .json)
+            npm run render -- "$f"
+            npm run audit -- "out/$id/render-manifest.json"
+          done
+      - name: upload renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders-${{ github.sha }}-shard-${{ matrix.shard }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: warn
+  # Tự kiểm renderer + kiểm audit bắt bake hỏng/cũ/sửa (qua CLI audit thật trên bản render thật).
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,27 +70,23 @@ jobs:
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
         run: npm run check:renderer
-      - name: render + audit every example film
+      - name: render the films check:bake uses
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
         run: |
           set -euo pipefail
-          for f in examples/films/*.json; do
-            id=$(basename "$f" .json)
-            npm run render -- "$f"
-            npm run audit -- "out/$id/render-manifest.json"
-          done
+          for id in m0-static m3-drop m3-collide; do npm run render -- "examples/films/$id.json"; done
       - name: check:bake (audit CLI on tampered copies of real renders)
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
         run: |
           set -o pipefail
           npm run check:bake -- out/m3-drop out/m3-collide --plain out/m0-static | tee out/check-bake.log
-      - name: upload renders
+      - name: upload check logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: renders-${{ github.sha }}
-          path: out/
+          name: checks-${{ github.sha }}
+          path: out/check-bake.log
           retention-days: 14
           if-no-files-found: warn
