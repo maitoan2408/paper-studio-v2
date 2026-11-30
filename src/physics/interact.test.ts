@@ -195,6 +195,21 @@ test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides
     // Cơ thể thực sự ngã xuống thấp hơn tư thế đứng.
     const restPose = characterState(heavy.f, 0, heavy.info.fallRestFrame);
     assert.ok(restPose.root[1] < beforeFall.root[1] - 60, `fallen root.y ${restPose.root[1]} vs standing ${beforeFall.root[1]}`);
+    // Pose vẽ ra phải là pose vật lý: khớp Rapier tôn trọng bone.limits nên góc kẹp ≈ góc mô phỏng và
+    // không cần "nâng bù" root để chữa xuyên sàn (đã có lỗi giới hạn không được áp → nâng 82 px/frame, lộn nhào).
+    assert.ok(heavy.info.maxPoseCorrectionPx <= 1, `${target} pose/physics mismatch: root lifted ${heavy.info.maxPoseCorrectionPx.toFixed(2)} px`);
+    // Ngã không lộn nhào: tổng góc quay (gỡ vòng) của xương gốc trong cú ngã ≤ 120°.
+    const rootBone = heavy.f.rigs.get('xuong-giay')!.order[0]!.id;
+    let prev = characterState(heavy.f, 0, heavy.info.impactFrame).angles.get(rootBone)!;
+    let turned = 0;
+    let maxTurn = 0;
+    for (let fr = heavy.info.impactFrame + 1; fr < heavy.f.data.output.durationFrames; fr++) {
+      const a = characterState(heavy.f, 0, fr).angles.get(rootBone)!;
+      turned += ((a - prev + 540) % 360) - 180;
+      maxTurn = Math.max(maxTurn, Math.abs(turned));
+      prev = a;
+    }
+    assert.ok(maxTurn <= 120, `${target} root bone tumbled ${maxTurn.toFixed(0)}° during fall`);
   }
 
   // 4. Lướt qua ở mặt phẳng khác (plane: 'bg' vs 'main'): KHÔNG va chạm dù bay thẳng qua tọa độ màn ảnh nhân vật!
@@ -247,4 +262,12 @@ test('fail-closed: INTERACTION_OVERFORCE and invalid rig.balance schema are reje
   const badBone = structuredClone(rawRig);
   badBone.balance.pushBones.push({ bone: 'no-such-spine', deg: 5 });
   assert.throws(() => validateRig(badBone, xgPack), code('RIG_UNKNOWN_PARENT', /no-such-spine/));
+
+  const badChain = structuredClone(rawRig);
+  badChain.balance.fall.oneWayChains = ['leg.l', 'tail'];
+  assert.throws(() => validateRig(badChain, xgPack), code('RIG_SCHEMA', /ik chain "tail"/));
+
+  const noFall = structuredClone(rawRig);
+  delete noFall.balance.fall;
+  assert.throws(() => validateRig(noFall, xgPack), code('RIG_SCHEMA', /fall/));
 });

@@ -6,12 +6,16 @@
  *
  * Không hardcode tên nhân vật, tên đạo cụ hay tên xương:
  *  - Giới hạn lực đẩy, ngưỡng xung lực trụ vững / bước bù / ngã, và nhóm xương nghiêng/giật đều đọc từ `rig.balance`.
- *  - Ragdoll đa đoạn sinh trực tiếp từ cây xương `rig.order`, anchor `attach`, hộp art từng bộ phận và `bone.limits`.
+ *  - Ragdoll đa đoạn sinh trực tiếp từ cây xương `rig.order`, anchor `attach`, bao lồi nét SVG thật từng bộ phận,
+ *    `bone.limits` (∩ gập một chiều) và vật liệu/ma sát khớp `rig.balance.fall`.
  */
 import { fail } from '../core/errors.ts';
+import { convexHull } from '../core/hull.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 import { forwardKinematics, type PoseInput } from '../rig/pose.ts';
+import type { Asset } from '../schema/art-pack.ts';
 import type { Film, InteractionSpec, PushPullSpec, ImpactSpec } from '../schema/film.ts';
 import { characterState, legsOf } from '../motion/character.ts';
 import { propOutlineArt } from '../motion/load.ts';
@@ -19,7 +23,10 @@ import { propTimeline } from '../motion/props.ts';
 import { RAPIER } from './rapier.ts';
 import { SLAB_PX, SUBSTEPS } from './drop.ts';
 
-const INTERACT_SOLVER_ITERS = 8;
+/** Vòng lặp solver của thế giới đẩy/kéo/va (ghi vào config bake khi phim có interactions). */
+export const INTERACT_SOLVER_ITERS = 8;
+/** Vòng lặp solver của ragdoll ngã: chuỗi 15 khớp có giới hạn cần hội tụ chặt để pose vẽ (FK) trùng pose vật lý (≤ 1 px). */
+export const FALL_SOLVER_ITERS = 32;
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const smooth01 = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -101,6 +108,8 @@ export interface InteractionBake {
     recoveryDisplacementPx: number;
     /** Độ cao đáy thấp nhất của mọi bộ phận cơ thể so với mặt đất trong toàn bộ cú ngã (px; ≥ −2 là không xuyên sàn). */
     minFloorClearancePx: number;
+    /** Nâng bù root lớn nhất để pose FK (góc đã kẹp vào bone.limits) không xuyên sàn (px): đo độ lệch pose vẽ so với pose vật lý. */
+    maxPoseCorrectionPx: number;
     /** Frame ragdoll đạt trạng thái nằm yên trên sàn (−1 nếu không ngã hoặc chưa nghỉ). */
     fallRestFrame: number;
     /** Vận tốc liên tục lúc chuyển điều khiển (px/s): preImpactVx vs postImpactVx. */
@@ -115,6 +124,16 @@ interface WorldResult {
 }
 
 const cache = new WeakMap<Film, WorldResult>();
+
+const boneHullCache = new Map<string, V2[]>();
+/** Bao lồi các điểm nét vẽ thật của asset đốt xương (tọa độ art, y-xuống), cache theo sha256 asset. */
+function boneOutlineHull(asset: Asset): V2[] {
+  const hit = boneHullCache.get(asset.sha256);
+  if (hit) return hit;
+  const hull = convexHull(svgOutlinePaths(asset.absPath).flat());
+  boneHullCache.set(asset.sha256, hull);
+  return hull;
+}
 
 /** Thêm mặt đỡ tĩnh (phẳng hoặc cong) và tường vật cản cùng mặt phẳng vào Rapier World. */
 function addStaticEnvironment(
@@ -515,6 +534,7 @@ function simulateArticulatedFall(
 ): {
   frames: Map<number, { root: V2; angles: Map<string, number> }>;
   minFloorClearancePx: number;
+  maxPoseCorrectionPx: number;
   restFrame: number;
 } {
   const N = film.data.output.durationFrames;
@@ -525,10 +545,24 @@ function simulateArticulatedFall(
   const rig = film.rigs.get(c.pack)!;
   const pack = film.packs.get(c.pack)!;
   const balance = rig.data.balance!;
+  const mat = balance.fall;
   const sign = preState.fx >= 0 ? 1 : -1;
 
+  // Giới hạn khớp khi ngã = bone.limits ∩ ràng buộc gập một chiều của các chuỗi rig.ik khai báo trong balance.fall.oneWayChains:
+  // xương `lower` gập về phía −bend (cùng quy ước IK), duỗi ngược tối đa hyperextensionDeg. Luôn chứa góc tại frame va
+  // (không giật khớp lúc chuyển điều khiển).
+  const fallLimits = new Map<string, { min: number; max: number }>();
+  for (const b of rig.order) fallLimits.set(b.id, { min: b.limits.min, max: b.limits.max });
+  for (const chName of mat.oneWayChains) {
+    const ch = rig.data.ik![chName]!;
+    const lim = fallLimits.get(ch.lower)!;
+    const a0 = preState.angles.get(ch.lower)!;
+    if (ch.bend > 0) lim.max = Math.max(a0, Math.min(lim.max, mat.hyperextensionDeg));
+    else lim.min = Math.min(a0, Math.max(lim.min, -mat.hyperextensionDeg));
+  }
+
   const world = new RAPIER.World({ x: 0, y: -g });
-  world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
+  world.integrationParameters.numSolverIterations = FALL_SOLVER_ITERS;
   const dt = 1 / (fps * SUBSTEPS);
   world.integrationParameters.dt = dt;
 
@@ -547,7 +581,8 @@ function simulateArticulatedFall(
 
   const allowedSet = balance.fallBones ? new Set(balance.fallBones) : null;
   const bodies = new Map<string, ReturnType<typeof world.createRigidBody>>();
-  const boneBoxWorld = new Map<string, { cx: number; cy: number; hw: number; hh: number }>();
+  /** Bao lồi nét vẽ SVG thật của từng đốt, trong khung xương (px thế giới, đã lật gương sign và nhân scale). */
+  const boneHullLocal = new Map<string, V2[]>();
 
   // Khối lượng phân bổ theo diện tích hình art của từng đốt, tổng = bodyMassKg * scale.
   const totalMass = balance.bodyMassKg * c.scale;
@@ -577,13 +612,14 @@ function simulateArticulatedFall(
     const wy = preState.root[1] + pt.pos[1] * c.scale;
     const hFrac = clamp((wy - minY0) / Math.max(1, maxY0 - minY0), 0, 1);
     const wAngRad = (sign * pt.angle) * DEG;
-    // Tâm hình chữ nhật art trong khung xương (đã tính lật gương sign).
-    const centerArt = artToLocal([pt.asset.width / 2, pt.asset.height / 2], pt.asset.pivot);
-    const cx = sign * centerArt[0] * c.scale;
-    const cy = centerArt[1] * c.scale;
-    const hw = Math.max(4, (pt.asset.width * 0.44) * c.scale);
-    const hh = Math.max(4, (pt.asset.height * 0.44) * c.scale);
-    boneBoxWorld.set(b.id, { cx, cy, hw, hh });
+    // Collider = bao lồi đường nét SVG thật của đốt (không dùng khung chữ nhật art: lề trong suốt và bàn tay/đầu
+    // phóng đại sẽ kê thân lơ lửng khi nằm). Cùng cơ chế đường bao thật với đạo cụ (Đợt 4).
+    const hull = boneOutlineHull(pt.asset).map((q) => {
+      const l = artToLocal(q, pt.asset.pivot);
+      return [sign * l[0] * c.scale, l[1] * c.scale] as V2;
+    });
+    if (hull.length < 3) fail('PHYSICS_COLLIDER', `${c.id}.${b.id}`, `asset "${pt.asset.id}" outline has no area`);
+    boneHullLocal.set(b.id, hull);
 
     const mass = Math.max(0.4, totalMass * ((areas.get(b.id) ?? 100) / Math.max(1, areaSum)));
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
@@ -591,16 +627,17 @@ function simulateArticulatedFall(
       .setRotation(wAngRad)
       .setLinvel(vx0M * (0.35 + 0.85 * hFrac), 0.08 * Math.abs(vx0M))
       .setAngvel(omega0)
-      .setLinearDamping(0.25)
-      .setAngularDamping(1.15)
+      .setLinearDamping(mat.linearDamping)
+      .setAngularDamping(mat.angularDamping)
       .setCcdEnabled(true)
       .setCanSleep(false);
     const rb = world.createRigidBody(rbDesc);
-    const col = RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm)
-      .setTranslation(cx / ppm, cy / ppm)
+    const hullDesc = RAPIER.ColliderDesc.convexHull(new Float32Array(hull.flatMap((q) => [q[0] / ppm, q[1] / ppm])));
+    if (!hullDesc) fail('PHYSICS_COLLIDER', `${c.id}.${b.id}`, `asset "${pt.asset.id}" outline hull is degenerate`);
+    const col = hullDesc
       .setMass(mass)
-      .setFriction(0.85)
-      .setRestitution(0.05)
+      .setFriction(mat.friction)
+      .setRestitution(mat.restitution)
       .setCollisionGroups(LIMB_GROUP);
     world.createCollider(col, rb);
     bodies.set(b.id, rb);
@@ -612,11 +649,15 @@ function simulateArticulatedFall(
       const ax = (sign * attArt[0] * c.scale) / ppm;
       const ay = (attArt[1] * c.scale) / ppm;
       const jData = RAPIER.JointData.revolute({ x: ax, y: ay }, { x: 0, y: 0 });
-      jData.limitsEnabled = true;
-      const loDeg = sign >= 0 ? b.limits.min : -b.limits.max;
-      const hiDeg = sign >= 0 ? b.limits.max : -b.limits.min;
-      jData.limits = [loDeg * DEG, hiDeg * DEG];
-      world.createImpulseJoint(jData, parentRb, rb, true);
+      const lim = fallLimits.get(b.id)!;
+      const loDeg = sign >= 0 ? lim.min : -lim.max;
+      const hiDeg = sign >= 0 ? lim.max : -lim.min;
+      // rapier2d 0.21: gán JointData.limitsEnabled/limits KHÔNG được áp vào khớp (limitsEnabled() = false) →
+      // phải đặt giới hạn trên chính RevoluteImpulseJoint, nếu không ragdoll xoay tự do và pose vẽ (đã kẹp) lệch pose vật lý.
+      const joint = world.createImpulseJoint(jData, parentRb, rb, true) as InstanceType<typeof RAPIER.RevoluteImpulseJoint>;
+      joint.setLimits(loDeg * DEG, hiDeg * DEG);
+      if (!joint.limitsEnabled()) fail('PHYSICS_JOINT_LIMITS', `rig ${rig.data.id} bone ${b.id}`, 'revolute joint limits were not applied');
+      if (mat.jointDampingPerKg > 0) joint.configureMotorVelocity(0, mat.jointDampingPerKg * mass);
     }
   }
 
@@ -624,6 +665,7 @@ function simulateArticulatedFall(
   const rootId = rig.order[0]!.id;
   const T = terrainOf(surf);
   let minFloorClearancePx = Infinity;
+  let maxPoseCorrectionPx = 0;
   let calmFrames = 0;
   let restFrame = -1;
 
@@ -657,11 +699,12 @@ function simulateArticulatedFall(
           const pDeg = worldDeg.get(b.parent)!;
           const relWorld = wrapDeg(wDeg - pDeg);
           const rawLocal = sign * relWorld;
-          localAngles.set(b.id, clamp(rawLocal, b.limits.min, b.limits.max));
+          const lim = fallLimits.get(b.id)!;
+          localAngles.set(b.id, clamp(rawLocal, lim.min, lim.max));
         }
       }
 
-      // Kiểm chống xuyên sàn trên mọi góc hộp xương sau bước mô phỏng.
+      // Kiểm chống xuyên sàn trên mọi đỉnh bao lồi của từng đốt (đúng hình collider) sau bước mô phỏng.
       const fk = forwardKinematics(rig, pack, c.character, {
         angle: (b) => localAngles.get(b)!,
         variant: (b) => preState.variants.get(b) ?? 'default',
@@ -669,18 +712,12 @@ function simulateArticulatedFall(
       let frameMinY = Infinity;
       let refGroundY = surf.y;
       for (const pt of fk) {
-        const box = boneBoxWorld.get(pt.bone);
-        if (!box) continue;
+        const hullPts = boneHullLocal.get(pt.bone);
+        if (!hullPts) continue;
         const px = rootWorld[0] + preState.fx * pt.pos[0] * c.scale;
         const py = rootWorld[1] + pt.pos[1] * c.scale;
         const wAng = sign * pt.angle;
-        const corners: V2[] = [
-          [box.cx - box.hw, box.cy - box.hh],
-          [box.cx + box.hw, box.cy - box.hh],
-          [box.cx + box.hw, box.cy + box.hh],
-          [box.cx - box.hw, box.cy + box.hh],
-        ];
-        for (const q of corners) {
+        for (const q of hullPts) {
           const r = rotate(q, wAng);
           const wy = py + r[1];
           const wx = px + r[0];
@@ -696,6 +733,7 @@ function simulateArticulatedFall(
       const frameClear = frameMinY - refGroundY;
       if (frameClear < 0) {
         rootWorld[1] -= frameClear;
+        maxPoseCorrectionPx = Math.max(maxPoseCorrectionPx, -frameClear);
         minFloorClearancePx = Math.min(minFloorClearancePx, 0);
       } else {
         minFloorClearancePx = Math.min(minFloorClearancePx, frameClear);
@@ -714,6 +752,7 @@ function simulateArticulatedFall(
   return {
     frames,
     minFloorClearancePx: Number.isFinite(minFloorClearancePx) ? minFloorClearancePx : 0,
+    maxPoseCorrectionPx,
     restFrame,
   };
 }
@@ -883,6 +922,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let recoverySteps = 0;
   let recoveryDisplacementPx = 0;
   let minFloorClearancePx = 0;
+  let maxPoseCorrectionPx = 0;
   let fallRestFrame = -1;
 
   if (impactFrame >= 0) {
@@ -972,6 +1012,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         impulseNs,
       );
       minFloorClearancePx = fall.minFloorClearancePx;
+      maxPoseCorrectionPx = fall.maxPoseCorrectionPx;
       fallRestFrame = fall.restFrame;
       for (const [fr, pose] of fall.frames) {
         charOverrides[fr] = { mode: 'fall', fx: sign, ragdoll: pose };
@@ -998,6 +1039,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       recoverySteps,
       recoveryDisplacementPx,
       minFloorClearancePx,
+      maxPoseCorrectionPx,
       fallRestFrame,
       transitionVxPx,
     },

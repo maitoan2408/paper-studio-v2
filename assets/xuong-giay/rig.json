@@ -521,6 +521,15 @@
       { "bone": "pelvis", "deg": 5 },
       { "bone": "torso", "deg": 14 },
       { "bone": "head", "deg": -10 }
-    ]
+    ],
+    "fall": {
+      "jointDampingPerKg": 3,
+      "linearDamping": 0.25,
+      "angularDamping": 1.15,
+      "friction": 0.85,
+      "restitution": 0.05,
+      "oneWayChains": ["leg.l", "leg.r"],
+      "hyperextensionDeg": 4
+    }
   }
 }

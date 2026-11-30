@@ -196,6 +196,20 @@ const BalanceSpecSchema = z
     recoilBones: z.array(BalanceBoneSchema),
     /** Tập xương tham gia mô phỏng ngã đa đoạn Rapier (mặc định toàn bộ rig.order). */
     fallBones: z.array(BoneId).optional(),
+    /** Vật liệu & khớp của ragdoll khi ngã (dữ liệu, không hằng số trong code). */
+    fall: z
+      .object({
+        /** Ma sát khớp ("trương lực cơ"): motor vận tốc 0 với hệ số = jointDampingPerKg × khối lượng đốt con (N·m·s/rad/kg). */
+        jointDampingPerKg: z.number().finite().min(0).max(100),
+        linearDamping: z.number().finite().min(0).max(20),
+        angularDamping: z.number().finite().min(0).max(20),
+        friction: z.number().finite().min(0).max(5),
+        restitution: z.number().finite().min(0).max(1),
+        /** Chuỗi rig.ik chỉ gập một chiều khi ngã (vd. gối): xương `lower` không duỗi quá hyperextensionDeg ngược chiều gập (suy từ `bend`). */
+        oneWayChains: z.array(z.string().min(1).max(64)),
+        hyperextensionDeg: z.number().finite().min(0).max(45),
+      })
+      .strict(),
   })
   .strict();
 
@@ -328,6 +342,9 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
     }
     for (const fb of data.balance.fallBones ?? []) {
       if (!bones.has(fb)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.fallBones', `bone "${fb}" does not exist`);
+    }
+    for (const ch of data.balance.fall.oneWayChains) {
+      if (!data.ik?.[ch]) fail('RIG_SCHEMA', 'rig.balance.fall.oneWayChains', `ik chain "${ch}" does not exist`);
     }
   }
   if (data.gait?.groundCurve) {
