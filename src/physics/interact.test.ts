@@ -46,7 +46,8 @@ function makeFilm(mutate: (d: any) => void): () => Film {
       obstacles: [],
     },
     props: [
-      { id: 'crate', asset: 'plant', x: -160, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', massKg: 4.0 },
+      // Vật đẩy/kéo: bàn (thân chịu lực cao 181–247 px) — chậu cây thấp hơn tầm tay thấp nhất của rig khi đứng (A0 phiếu 02-12).
+      { id: 'crate', asset: 'table', x: 50, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', massKg: 4.0 },
     ],
     characters: [
       { id: 'tam', pack: 'xuong-giay', rig: 'biped-demo', character: 'tam', x: -300, scale: 1.3, depth: 1, facing: 'right', on: 'floor' },
@@ -68,8 +69,8 @@ const code = (c: string, re?: RegExp) => (e: Error) => e.message.startsWith(`${c
 
 test('push light vs heavy under identical force & duration (Tam & Lan): light prop slides much farther; pull reverses cleanly', () => {
   for (const [charId, startX, propX, dir] of [
-    ['tam', -300, -160, 1],
-    ['lan', 320, 190, -1],
+    ['tam', -300, 50, 1],
+    ['lan', 320, 80, -1],
   ] as const) {
     const runPush = (massKg: number) => {
       const f = makeFilm((d) => {
@@ -93,7 +94,7 @@ test('push light vs heavy under identical force & duration (Tam & Lan): light pr
     assert.equal(Math.sign(light.charDisplacementPx), dir);
   }
 
-  // Kéo (pull): Tam đứng bên trái (-300), kéo thùng (-160) sang trái (−1).
+  // Kéo (pull): Tam đứng bên trái (-300), kéo bàn (50) sang trái (−1).
   const fPull = makeFilm((d) => {
     d.interactions = [
       { type: 'pull', id: 'pull-1', character: 'tam', prop: 'crate', start: 10, durationFrames: 36, forceN: 120, direction: -1, hand: 'l' },
@@ -115,7 +116,7 @@ test('wall-blocked push: static obstacle on same plane stops BOTH crate AND push
     ];
   })();
   const fWall = makeFilm((d) => {
-    d.stage.obstacles = [{ id: 'stop-wall', x0: -20, x1: 30, y0: 0, y1: 300, plane: 'main' }];
+    d.stage.obstacles = [{ id: 'stop-wall', x0: 330, x1: 380, y0: 0, y1: 300, plane: 'main' }];
     d.interactions = [
       { type: 'push', id: 'p-wall', character: 'tam', prop: 'crate', start: 10, durationFrames: 60, forceN: 150, direction: 1, hand: 'l' },
     ];

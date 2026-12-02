@@ -45,18 +45,25 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
   // Sửa ngã: rapier2d 0.21 bỏ qua JointData.limits → đặt setLimits trên khớp; collider = bao lồi nét SVG thật; ma sát khớp +
   // gối gập một chiều từ rig.balance.fall. Trước: lộn ~280°, root nâng bù tới 82 px/frame; sau: ngã ngửa ngồi tựa cọc, nâng bù ≤ 1 px.
-  'm3-push-impact': 'c7423c20a04e4b6eb895b23503f6a9542ed28a21f0e7e0ea3dc3502e94fd701f',
+  // A0 (phiếu 02-12): tay phải bám điểm THẬT trước khi có lực; chậu cây thấp hơn tầm tay thấp nhất của rig khi đứng ⇒
+  // INTERACTION_UNREACHABLE. Biến thể trong tầm: Tam (x −470 → −735) đẩy bàn (x −385) tới đúng cọc cũ; khác từ f0 (crate-1, tam).
+  // Phần va/ngã của Lan: 0 frame khác.
+  'm3-push-impact': '30569b8be365dcee68da5193aca97fa76fb590148daef6f992868e5da3c184ca',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
   // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
   // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
   // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (trước: chân trượt 24 px so với bậc trên màn hình). Pose thế giới không đổi.
   // Bóng tiếp xúc: chọn mặt đỡ theo đường nối hai đế tại footX (trước: so với đế thấp nhất ⇒ f35 bóng rơi xuống đáy hố).
-  'm3-workflow-demo': '2240361b9ff493458f8f31179766c6cb9dbe600a6401ef98f83c734fa42f13da',
+  // A0: Tam đẩy chậu ở đây là đẩy giả (tay lơ lửng) và không có cấu hình trong tầm vừa bậc phải ⇒ bỏ bước đẩy (chậu + cọc
+  // giữ làm cảnh). Khác từ f222 (tam, crate-1).
+  'm3-workflow-demo': '62c2d4344567f6070a8aaa89ccddd5e7416265ff1fabff0cfccaa37bd171f894',
   // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
   // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
   // Tính bằng Node 24 (engines trong package.json, = CI): pow(x, 1.5) của V8 Node 22 khác bit cuối (walk.ts runWave) ⇒
   // f59/f311 lệch 1 ULP góc đùi nếu tính bằng Node 22.
-  'm3-chase': '187a0a5121724a537de2b4da8eaa84b50a09b23e749869fad6fc817745de5211',
+  // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
+  // examples/intents/m3-chase/setup-out-of-reach.json (đối chứng âm). Khác từ f0 (crate-1, stump, lan); Tam không đổi.
+  'm3-chase': '5d7ac62b30247dd12d993f0b2fd6478f78e5614b696729075439b093e16159ec',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

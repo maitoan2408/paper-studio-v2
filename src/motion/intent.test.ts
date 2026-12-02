@@ -114,12 +114,12 @@ test('Scene B (pick up → carry → place with mass adaptation + push crate to 
           { id: 'bench', y: 140, x0: -40, x1: 120, plane: 'main' },
         ],
         obstacles: [
-          { id: 'wall', x0: -380, x1: -340, y0: 0, y1: 240, plane: 'main' },
+          { id: 'wall', x0: -860, x1: -820, y0: 0, y1: 300, plane: 'main' },
         ],
       },
       props: [
         { id: 'lantern-1', asset: 'lantern', x: 330, y: 246, scale: 0.86, rotation: 0, depth: 1, on: 'table-top', massKg },
-        { id: 'crate-1', asset: 'plant', x: -240, y: 0, scale: 0.95, rotation: 0, depth: 1, on: 'floor', massKg: 4.0 },
+        { id: 'crate-1', asset: 'table', x: -460, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', massKg: 4.0 },
       ],
       characters: [
         { id: 'lan', pack: 'xuong-giay', rig: 'biped-demo', character: 'lan', x: 150, scale: 1.1, depth: 1.2, facing: 'right', on: 'floor' },
@@ -165,8 +165,10 @@ test('Generalization proof: brand-new 3rd character ("minh") defined purely in J
   const clips = new Map([['xuong-giay', xgClips]]);
 
   const setup = bridgeGapSetup({ charId: 'minh', rigChar: 'minh', scale: 1.22, rise: 36 });
+  // Vật đẩy là bàn (thân chịu lực trong tầm tay khi đứng); chậu cây thấp hơn tầm tay thấp nhất của rig (A0 phiếu 02-12).
+  setup.stage.surfaces[1]!.x1 = 1200;
   setup.props = [
-    { id: 'crate-1', asset: 'plant', x: 430, y: 45, scale: 0.9, rotation: 0, depth: 1, on: 'ledge', massKg: 5.0 },
+    { id: 'crate-1', asset: 'table', x: 645, y: 45, scale: 1.0, rotation: 0, depth: 1, on: 'ledge', massKg: 8.0 },
   ];
   const intents: PhysicsIntent[] = [
     { type: 'moveTo', character: 'minh', toX: -175, speed: 120 },

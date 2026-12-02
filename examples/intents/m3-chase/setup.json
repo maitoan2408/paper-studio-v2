@@ -143,10 +143,10 @@
     "obstacles": [
       {
         "id": "stump",
-        "x0": 900,
-        "x1": 940,
+        "x0": 1150,
+        "x1": 1190,
         "y0": 45,
-        "y1": 230,
+        "y1": 300,
         "plane": "main",
         "look": {
           "fill": "#5b3b26",
@@ -170,14 +170,14 @@
   "props": [
     {
       "id": "crate-1",
-      "asset": "plant",
-      "x": 700,
+      "asset": "table",
+      "x": 800,
       "y": 45,
       "scale": 1.0,
       "rotation": 0,
       "depth": 1,
       "on": "ledge",
-      "massKg": 4.5,
+      "massKg": 12,
       "shadow": {
         "dx": 7,
         "dy": -5,

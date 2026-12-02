@@ -334,18 +334,5 @@
       "toSurface": "ledge",
       "toX": 185
     }
-  ],
-  "interactions": [
-    {
-      "type": "push",
-      "id": "tam-push-crate",
-      "character": "tam",
-      "prop": "crate-1",
-      "start": 222,
-      "durationFrames": 56,
-      "forceN": 150,
-      "direction": 1,
-      "hand": "l"
-    }
   ]
 }

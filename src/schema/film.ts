@@ -223,6 +223,9 @@ const PushPullInteraction = z
     direction: z.union([z.literal(1), z.literal(-1)]).optional(),
     hand: z.enum(['l', 'r', 'both']).optional(),
     propFriction: z.number().finite().min(0.01).max(2).optional(),
+    /** Anchor của asset đạo cụ làm điểm tay bám (tùy chọn). Mặc định: điểm trên đường bao nét SVG thật, phía đối diện nhân
+     * vật, ở độ cao với tới được gần tâm vật nhất (src/physics/interact.ts). */
+    contactAnchor: AnchorName.optional(),
   })
   .strict();
 

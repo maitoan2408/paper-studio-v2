@@ -1,0 +1,20 @@
+[
+  {
+    "id": "lan-push-crate",
+    "type": "push",
+    "character": "lan",
+    "prop": "crate-1",
+    "forceN": 150,
+    "durationFrames": 56,
+    "direction": 1,
+    "hand": "l"
+  },
+  {
+    "id": "lan-turn-to-tam",
+    "type": "turnTo",
+    "character": "lan",
+    "face": {
+      "character": "tam"
+    }
+  }
+]

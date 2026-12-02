@@ -409,7 +409,11 @@ export function characterState(
       if (!chainEntry) continue;
       const [chainName, ch] = chainEntry;
       const localTarget: V2 = [(ht.world[0] - root[0]) / (walk.fx * c.scale), (ht.world[1] - root[1]) / c.scale];
-      // Kẹp mục tiêu tay vào vùng với an toàn của chuỗi tay để tư thế đẩy/kéo luôn hợp lệ theo bone.limits.
+      // Tay ĐÃ BÁM vật (trọng số 1, pha có lực): đích là điểm thật trên vật — không kẹp, không bỏ qua; IK phải đúng trong
+      // bone.limits với chiều khuỷu của rig hoặc chiều 'flip' (hình chiếu tay xoay theo chiều sâu, như reach.bend), nếu
+      // không ⇒ fail closed (simulatePushPull đã thử trước bằng chính hàm này nên phim hợp lệ không chạm tới nhánh lỗi).
+      // Pha vươn/nhả (trọng số < 1): kẹp vào vùng với an toàn để đường tay mượt; không hợp lệ thì giữ FK.
+      const attached = ht.weight >= 1 - 1e-9;
       const fkArm = forwardKinematics(rig, pack, c.character, curArm);
       const up = fkArm.find((p) => p.bone === ch.upper)!;
       const lo = fkArm.find((p) => p.bone === ch.lower)!;
@@ -421,22 +425,38 @@ export function characterState(
       const dist = Math.hypot(dx, dy);
       const maxR = (L1 + L2) * 0.94;
       const minR = Math.abs(L1 - L2) + 8;
-      let clamped: V2 = localTarget;
-      if (dist > maxR && dist > 1e-6) clamped = [up.pos[0] + (dx * maxR) / dist, up.pos[1] + (dy * maxR) / dist];
-      else if (dist < minR && dist > 1e-6) clamped = [up.pos[0] + (dx * minR) / dist, up.pos[1] + (dy * minR) / dist];
-      try {
-        const solved = solveChain(rig, pack, c.character, curArm, chainName, clamped, ht.weight, false);
-        let withinLimits = true;
+      let goal: V2 = localTarget;
+      if (!attached) {
+        if (dist > maxR && dist > 1e-6) goal = [up.pos[0] + (dx * maxR) / dist, up.pos[1] + (dy * maxR) / dist];
+        else if (dist < minR && dist > 1e-6) goal = [up.pos[0] + (dx * minR) / dist, up.pos[1] + (dy * minR) / dist];
+      }
+      let applied = false;
+      const rejected: string[] = [];
+      for (const flip of [false, true]) {
+        let solved: Map<string, number>;
+        try {
+          solved = solveChain(rig, pack, c.character, curArm, chainName, goal, ht.weight, flip);
+        } catch (e) {
+          if (attached && !(e instanceof StudioError)) throw e;
+          rejected.push(`${flip ? 'flip' : 'rig'} bend: ${(e as Error).message}`);
+          continue;
+        }
+        const over: string[] = [];
         for (const [b, v] of solved) {
           const bone = rig.order.find((x) => x.id === b)!;
-          if (v < bone.limits.min || v > bone.limits.max) withinLimits = false;
+          if (v < bone.limits.min || v > bone.limits.max) over.push(`${b} ${v.toFixed(1)}° ∉ [${bone.limits.min}, ${bone.limits.max}]`);
         }
-        if (withinLimits) {
-          for (const [b, v] of solved) angles.set(b, v);
-          curArm = { angle: (b) => angles.get(b)!, variant: curArm.variant };
+        if (over.length) {
+          rejected.push(`${flip ? 'flip' : 'rig'} bend: ${over.join(', ')}`);
+          continue;
         }
-      } catch {
-        // Bỏ qua khi tay đối diện không với tới phía bên kia — tay chính vẫn bám chắc vào vật.
+        for (const [b, v] of solved) angles.set(b, v);
+        curArm = { angle: (b) => angles.get(b)!, variant: curArm.variant };
+        applied = true;
+        break;
+      }
+      if (attached && !applied) {
+        fail('INTERACTION_CONTACT_LOST', `film.characters[${ci}](${c.id}) frame ${frame}`, `${ht.contact} cannot hold the contact point (${ht.world[0].toFixed(1)}, ${ht.world[1].toFixed(1)}) within bone.limits — ${rejected.join('; ')}`);
       }
     }
   }

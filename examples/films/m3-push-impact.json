@@ -55,8 +55,8 @@
   "props": [
     {
       "id": "crate-1",
-      "asset": "plant",
-      "x": -330,
+      "asset": "table",
+      "x": -385,
       "y": 0,
       "scale": 1.0,
       "rotation": 0,
@@ -89,7 +89,7 @@
     }
   ],
   "characters": [
-    { "id": "tam", "pack": "xuong-giay", "rig": "biped-demo", "character": "tam", "x": -470, "scale": 1.3, "depth": 1, "facing": "right", "on": "floor" },
+    { "id": "tam", "pack": "xuong-giay", "rig": "biped-demo", "character": "tam", "x": -735, "scale": 1.3, "depth": 1, "facing": "right", "on": "floor" },
     { "id": "lan", "pack": "xuong-giay", "rig": "biped-demo", "character": "lan", "x": 380, "scale": 1.08, "depth": 1.15, "facing": "left", "on": "floor" }
   ],
   "camera": {

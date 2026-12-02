@@ -11,7 +11,7 @@
  */
 import { join } from 'node:path';
 import { fail } from '../core/errors.ts';
-import { convexHull } from '../core/hull.ts';
+import { convexHull, polygonArea } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
@@ -39,6 +39,33 @@ export function propOutlineArt(film: Film, propId: string): V2[] {
   const hull = convexHull(pts);
   outlineCache.set(a.sha256, hull);
   return hull;
+}
+
+const bodyOutlineCache = new Map<string, V2[]>();
+
+/**
+ * Bao lồi của THÂN CHỊU LỰC của đạo cụ: nét SVG khép kín có diện tích bao lớn nhất (chậu của cây, thân đèn, mặt bàn) —
+ * suy từ art, không theo tên vật. Dùng cho điểm tay đẩy/kéo (lá cây, dây đèn không chịu được lực tay). Cache theo sha256.
+ */
+export function propBodyOutlineArt(film: Film, propId: string): V2[] {
+  const p = film.data.props.find((x) => x.id === propId)!;
+  const a = film.assets.get(p.asset)!;
+  const hit = bodyOutlineCache.get(a.sha256);
+  if (hit) return hit;
+  const pack = film.packs.get(a.packId)!;
+  let best: V2[] = [];
+  let bestArea = -1;
+  for (const path of svgOutlinePaths(join(pack.dir, a.file))) {
+    const hull = convexHull(path);
+    const area = polygonArea(hull);
+    if (area > bestArea + 1e-9) {
+      bestArea = area;
+      best = hull;
+    }
+  }
+  if (best.length < 3) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no closed outline path with area');
+  bodyOutlineCache.set(a.sha256, best);
+  return best;
 }
 
 /** Kiểm giới hạn tải trọng của mọi lần cầm/trao/bê trong phim (fail closed LOAD_OVERWEIGHT). */
