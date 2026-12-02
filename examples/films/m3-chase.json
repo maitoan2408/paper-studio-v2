@@ -374,7 +374,11 @@
       "durationFrames": 56,
       "forceN": 150,
       "direction": 1,
-      "hand": "l"
+      "hand": "l",
+      "handover": {
+        "x": 700.0009536743164,
+        "facing": "right"
+      }
     },
     {
       "type": "impact",

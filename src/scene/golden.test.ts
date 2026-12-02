@@ -48,7 +48,9 @@ const GOLDEN: Record<string, string> = {
   // A0 (phiếu 02-12): tay phải bám điểm THẬT trước khi có lực; chậu cây thấp hơn tầm tay thấp nhất của rig khi đứng ⇒
   // INTERACTION_UNREACHABLE. Biến thể trong tầm: Tam (x −470 → −735) đẩy bàn (x −385) tới đúng cọc cũ; khác từ f0 (crate-1, tam).
   // Phần va/ngã của Lan: 0 frame khác.
-  'm3-push-impact': '30569b8be365dcee68da5193aca97fa76fb590148daef6f992868e5da3c184ca',
+  // A1: bước khép chân về thế đứng nghỉ trong pha nhả (không có di chuyển sau ⇒ giữ nguyên vị trí tới hết phim).
+  // Khác bản A0 từ f98 (tam, bóng tam).
+  'm3-push-impact': '14e4bbd81bf8cc6eadc562ab44829ad7915fe2d8598e0d0ff33084d15ba1f873',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
   // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
   // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
@@ -63,7 +65,9 @@ const GOLDEN: Record<string, string> = {
   // f59/f311 lệch 1 ULP góc đùi nếu tính bằng Node 22.
   // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
   // examples/intents/m3-chase/setup-out-of-reach.json (đối chứng âm). Khác từ f0 (crate-1, stump, lan); Tam không đổi.
-  'm3-chase': '5d7ac62b30247dd12d993f0b2fd6478f78e5614b696729075439b093e16159ec',
+  // A1: đẩy trả quyền điều khiển ở f336 (handover x 700,00095, phải) ⇒ lan-look-back quay TRÁI thật; chân khép về thế
+  // đứng trong pha nhả. Khác bản A0 từ f324 (lan, bóng lan).
+  'm3-chase': '754b2c7bc35110d3b207cd000cdb0ed5307a03405ebf0f503e069d3f5b21f26e',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

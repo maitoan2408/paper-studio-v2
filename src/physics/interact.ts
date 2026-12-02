@@ -16,6 +16,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 import { forwardKinematics, type PoseInput } from '../rig/pose.ts';
 import { solveChain } from '../motion/ik.ts';
+import { INTERACTION_SETTLE_FRAMES, pushControlEnd } from '../motion/handover.ts';
 import type { Asset } from '../schema/art-pack.ts';
 import type { Film, InteractionSpec, PushPullSpec, ImpactSpec } from '../schema/film.ts';
 import { characterState, contactWorld, legsOf } from '../motion/character.ts';
@@ -103,6 +104,11 @@ export interface InteractionBake {
     blockedFrame: number;
     /** Frame tay đạt điểm tiếp xúc thật trên vật (sai số ≤ CONTACT_TOL_PX) — lực của nhân vật chỉ bắt đầu từ đây. */
     attachFrame: number;
+    /** Frame trả quyền điều khiển cho chuỗi di chuyển (hết lực + nhả tay) — A1. */
+    controlEnd: number;
+    /** Gốc x và hướng của nhân vật khi trả quyền (= `handover` mà dữ liệu phải khai báo nếu có di chuyển sau). */
+    finalRootX: number;
+    facing: 'left' | 'right';
     /** Điểm tiếp xúc trong khung pivot vật (px thế giới), theo từng tay. */
     contacts: { contact: string; local: V2 }[];
     /** Sai số tay–điểm tiếp xúc lớn nhất trên mọi frame có lực (px thế giới), đo trên pose thật. */
@@ -467,13 +473,39 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
 
   // Sinh bước chân khóa sàn từ quỹ đạo charXs.
   const steps = synthesizeSteps(charXs, spec.start, [legs[0]!.restSole[0], legs[1]!.restSole[0]], faceSign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
+  // Trả quyền điều khiển (A1): controlEnd = hết lực + nhả tay. Trong pha nhả, khép từng chân còn lệch về đúng thế đứng nghỉ
+  // quanh gốc cuối (đế = gốc + hướng·scale·restSole) để chuỗi di chuyển nhận lại tư thế liên tục, không giật chân.
+  const controlEnd = pushControlEnd(spec, N);
+  const finalRootX = charXs[controlEnd - 1]!;
+  {
+    const lift = rig.data.gait?.liftRatio ?? 0.14;
+    const restX = [0, 1].map((k) => finalRootX + faceSign * c.scale * legs[k]!.restSole[0]);
+    let lastMove = spec.start;
+    for (let fr = spec.start + 1; fr < controlEnd; fr++) if (Math.abs(charXs[fr]! - charXs[fr - 1]!) > 1e-9) lastMove = fr;
+    const w0 = Math.max(lastMove + 1, controlEnd - INTERACTION_SETTLE_FRAMES);
+    const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
+    const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);
+    const span = Math.max(1, Math.floor((controlEnd - w0) / Math.max(1, moving.length)));
+    for (let fr = w0; fr < N; fr++) {
+      const worldX: [number, number] = [planted.worldX[0], planted.worldX[1]];
+      const lifts: [number, number] = [0, 0];
+      moving.forEach((k, idx) => {
+        const u = clamp((fr - (w0 + idx * span) + 1) / span, 0, 1);
+        worldX[k] = planted.worldX[k]! + (restX[k]! - planted.worldX[k]!) * smooth01(u);
+        const sC = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
+        lifts[k] = lift * legL * 0.28 * sC * sC * sC;
+      });
+      steps[fr] = { worldX, lift: lifts };
+    }
+  }
+  const overrideEnd = spec.handover ? controlEnd : N;
 
   // Xây dựng ghi đè nhân vật: lean (pushBones) + bước chân + tay bám ĐIỂM THẬT trên vật.
   const forceNorm = clamp(spec.forceN / maxForce, 0.2, 1);
   const leanSign = spec.type === 'push' ? 1 : -0.85;
   const handMode = spec.hand ?? 'l';
   const contacts = (handMode === 'both' ? ['grip.l', 'grip.r'] : [handMode === 'r' ? 'grip.r' : 'grip.l']).filter((ct) => rig.data.contacts[ct]);
-  const settleAfter = 12;
+  const settleAfter = INTERACTION_SETTLE_FRAMES;
   const pivotY0 = propPoses[spec.start]!.y;
 
   const buildOverrides = (locals: V2[]): (CharFrameOverride | undefined)[] => {
@@ -482,7 +514,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       const pp = propPoses[Math.min(fr, endFrame - 1)]!;
       return [pp.x + locals[k]![0], pp.y + locals[k]![1]];
     };
-    for (let fr = spec.start; fr < N; fr++) {
+    for (let fr = spec.start; fr < overrideEnd; fr++) {
       let env = 0;
       if (fr >= attachFrame && fr < endFrame) env = Math.min(smooth01((fr - attachFrame + 1) / rampF), smooth01((endFrame - fr) / rampF));
       const boneOffsets = new Map<string, number>();
@@ -634,6 +666,9 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       blockedByWall,
       blockedFrame,
       attachFrame,
+      controlEnd,
+      finalRootX,
+      facing: faceSign > 0 ? 'right' : 'left',
       contacts: contacts.map((ct, k) => ({ contact: ct, local: chosen.locs[k]! })),
       maxContactErrorPx: chosen.err,
     },

@@ -15,7 +15,7 @@ import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps,
 import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
 import { validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
-import { interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
+import { interactionBake, interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
 import { checkFallingProps } from '../physics/hits.ts';
 import { cameraAt, projectAt } from '../scene/sample.ts';
 import { AnchorName, loadArtPack, type ArtPack, type Asset } from './art-pack.ts';
@@ -226,6 +226,10 @@ const PushPullInteraction = z
     /** Anchor của asset đạo cụ làm điểm tay bám (tùy chọn). Mặc định: điểm trên đường bao nét SVG thật, phía đối diện nhân
      * vật, ở độ cao với tới được gần tâm vật nhất (src/physics/interact.ts). */
     contactAnchor: AnchorName.optional(),
+    /** Vị trí/hướng THẬT của nhân vật khi tương tác trả quyền điều khiển (controlEnd = hết lực + 12 frame nhả tay), làm
+     * điểm bắt đầu cho walks/turns/jumps sau đó. Compiler ghi từ mô phỏng; validator đối chiếu (INTERACTION_HANDOVER_*).
+     * Không có và không có di chuyển nào sau ⇒ nhân vật đứng yên ở vị trí đã dịch tới hết phim. */
+    handover: z.object({ x: Finite, facing: z.enum(['left', 'right']) }).strict().optional(),
   })
   .strict();
 
@@ -644,6 +648,7 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
     }
     fail(bad.code, bad.path, bad.detail);
   });
+  checkInteractionHandovers(film);
   checkParallaxFootSlip(film, N);
   for (let fr = 0; fr < N; fr++) checkHeldAboveSurface(film, fr, (ci, contact) => contactWorld(film, ci, fr, contact));
   checkLiftClearance(film, (ci, contact, f) => contactWorld(film, ci, f, contact));
@@ -658,6 +663,34 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
   // Vật đang rơi trúng nhân vật (M3 việc 5) — theo collider + quỹ đạo bake và vùng cơ thể theo pose rig.
   checkFallingProps(film);
   return film;
+}
+
+/**
+ * Bàn giao đẩy/kéo → chuỗi di chuyển (A1): trong cửa sổ điều khiển [start, controlEnd) không được có walk/turn/jump của
+ * cùng nhân vật; `handover` phải trùng vị trí/hướng mô phỏng để lại; có di chuyển sau mà thiếu `handover` ⇒ lỗi kèm giá
+ * trị đúng (không để nhân vật bật về vị trí trước khi đẩy hay bị override đè im lặng).
+ */
+function checkInteractionHandovers(film: Film): void {
+  for (const spec of film.data.interactions ?? []) {
+    if (spec.type !== 'push' && spec.type !== 'pull') continue;
+    const info = interactionBake(film, spec.id).push!;
+    const at = `film.interactions(${spec.id})`;
+    const expected = `handover: { "x": ${info.finalRootX}, "facing": "${info.facing}" }`;
+    const later = [
+      ...film.data.walks.filter((w) => w.character === spec.character).map((w) => ({ kind: 'walk', start: w.start })),
+      ...(film.data.turns ?? []).filter((t) => t.character === spec.character).map((t) => ({ kind: 'turn', start: t.start })),
+      ...(film.data.jumps ?? []).filter((j) => j.character === spec.character).map((j) => ({ kind: 'jump', start: j.start })),
+    ];
+    const inside = later.find((e) => e.start >= spec.start && e.start < info.controlEnd);
+    if (inside) fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.character} ${inside.kind}@${inside.start} starts while the ${spec.type} still controls the character [${spec.start}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
+    if (spec.handover) {
+      if (Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
+        fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: ${expected.replace('handover: ', '').replace(/"x": /, 'x=')}`);
+      }
+    } else if (later.some((e) => e.start >= info.controlEnd)) {
+      fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.character} moves again after the ${spec.type}; declare where it hands over (frame ${info.controlEnd}): ${expected.replace(/"x": /, 'x=')}`);
+    }
+  }
 }
 
 /** Ngưỡng trượt chân nhìn thấy trên màn hình (px khung xuất) — cùng ngưỡng trượt chân trụ của Đợt 1 (PLAN §6 M3). */

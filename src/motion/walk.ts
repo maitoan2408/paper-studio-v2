@@ -15,6 +15,7 @@
  *    - Khi Fr > runFroude: tỷ lệ chống σ_i < 1 mở ra CỬA SỔ BAY [t_off, t_on] nơi cả hai chân cùng rời mặt đất và
  *      hông đi theo đúng parabol trọng trường ÿ = −g_px nối liền chiều cao lúc cất/chạm đất.
  */
+import { handoverEvents } from './handover.ts';
 import { fail } from '../core/errors.ts';
 import { ease } from './easing.ts';
 import type { Film } from '../schema/film.ts';
@@ -411,7 +412,7 @@ function buildDynamicPlan(
 
 const segCache = new WeakMap<Film, Map<number, WalkSegment[]>>();
 
-/** Vị trí x của nhân vật theo các lần đi và nhảy — đủ để biết hướng tương đối khi quay mặt, không đệ quy qua lần quay. */
+/** Vị trí x của nhân vật theo các lần đi, nhảy và mốc bàn giao sau đẩy/kéo — vị trí thật để quay mặt tương đối, không đệ quy qua lần quay. */
 function walkOnlyX(film: Film, ci: number, frame: number): number {
   const c = film.data.characters[ci]!;
   const L = rigLegLength(film, ci);
@@ -420,10 +421,18 @@ function walkOnlyX(film: Film, ci: number, frame: number): number {
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
   const items = [
-    ...film.data.walks.filter((v) => v.character === c.id).map((w) => ({ start: w.start, walk: w, jump: undefined })),
-    ...(film.data.jumps ?? []).filter((v) => v.character === c.id).map((j) => ({ start: j.start, walk: undefined, jump: j })),
+    ...handoverEvents(film.data.interactions, c.id, film.data.output.durationFrames).map((h) => ({ start: h.start, walk: undefined, jump: undefined, handover: h })),
+    ...film.data.walks.filter((v) => v.character === c.id).map((w) => ({ start: w.start, walk: w, jump: undefined, handover: undefined })),
+    ...(film.data.jumps ?? []).filter((v) => v.character === c.id).map((j) => ({ start: j.start, walk: undefined, jump: j, handover: undefined })),
   ].sort((a, b) => a.start - b.start);
   for (const it of items) {
+    if (it.handover) {
+      if (frame >= it.handover.start) {
+        x = it.handover.x;
+        sign = it.handover.sign;
+      }
+      continue;
+    }
     if (it.jump) {
       const jp = planSingleJump(film, ci, it.jump, curSurfaceId, x, sign, L, `film.jumps(${c.id}@${it.jump.start})`);
       if (frame >= jp.end) {
@@ -494,15 +503,24 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
   if ((walks.length > 0 || jumps.length > 0 || turns.some((t) => t.durationFrames === undefined)) && !gait) {
     fail('ACTION_PRECONDITION', `film.walks/turns(${c.id})`, `rig ${rig.data.id} has no gait`);
   }
+  // Mốc bàn giao từ đẩy/kéo (A1): xếp TRƯỚC sự kiện cùng frame (sort ổn định) — bước kế bắt đầu từ vị trí sau đẩy.
+  const handovers = handoverEvents(film.data.interactions, c.id, film.data.output.durationFrames);
   const events = [
-    ...walks.map((w) => ({ start: w.start, walk: w, turn: undefined, jump: undefined })),
-    ...turns.map((t) => ({ start: t.start, walk: undefined, turn: t, jump: undefined })),
-    ...jumps.map((j) => ({ start: j.start, walk: undefined, turn: undefined, jump: j })),
+    ...handovers.map((h) => ({ start: h.start, walk: undefined, turn: undefined, jump: undefined, handover: h })),
+    ...walks.map((w) => ({ start: w.start, walk: w, turn: undefined, jump: undefined, handover: undefined })),
+    ...turns.map((t) => ({ start: t.start, walk: undefined, turn: t, jump: undefined, handover: undefined })),
+    ...jumps.map((j) => ({ start: j.start, walk: undefined, turn: undefined, jump: j, handover: undefined })),
   ].sort((a, b) => a.start - b.start).filter((e) => e.start <= upTo);
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
   let curSurfaceId = c.on;
-  const out = events.map(({ walk: w, turn: t, jump: j }) => {
+  const out = events.map(({ walk: w, turn: t, jump: j, handover: h }) => {
+    if (h) {
+      const seg: WalkSegment = { start: h.start, end: h.start, fromX: x, toX: h.x, fromSign: sign, dir: h.sign, turnFrames: 0, steps: 0, surfaceId: curSurfaceId };
+      x = h.x;
+      sign = h.sign;
+      return seg;
+    }
     if (t) {
       const dir = faceSign(film, ci, t.face, x, t.start, sign);
       const dur = t.durationFrames ?? gait!.turnFrames;

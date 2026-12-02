@@ -32,6 +32,9 @@ import {
 } from '../schema/film.ts';
 import { rigLegLength, walkSegments } from './walk.ts';
 import { dropBake } from '../physics/drop.ts';
+import { pushControlEnd } from './handover.ts';
+import { characterState, contactWorld } from './character.ts';
+import { propPivot } from './props.ts';
 import { interactionBake } from '../physics/interact.ts';
 
 export type PhysicsIntent =
@@ -121,6 +124,8 @@ export type PhysicsIntent =
       direction?: 1 | -1;
       hand?: 'l' | 'r' | 'both';
       propFriction?: number;
+      /** Anchor đạo cụ làm điểm tay bám (tùy chọn, A0). */
+      contactAnchor?: string;
       start?: number;
       gapFrames?: number;
     }
@@ -137,6 +142,9 @@ export type PhysicsIntent =
       start?: number;
       gapFrames?: number;
     };
+
+/** Dung sai đích của moveTo khi kiểm lại trên cảnh cuối (px thế giới). */
+export const MOVE_TOL_PX = 0.5;
 
 export type IntentStatus = 'SUCCESS' | 'FAILED' | 'INTERRUPTED';
 
@@ -428,8 +436,9 @@ export function compilePhysicsIntents(
           ...(intent.direction !== undefined ? { direction: intent.direction } : {}),
           ...(intent.hand !== undefined ? { hand: intent.hand } : {}),
           ...(intent.propFriction !== undefined ? { propFriction: intent.propFriction } : {}),
+          ...(intent.contactAnchor !== undefined ? { contactAnchor: intent.contactAnchor } : {}),
         });
-        expectedEnd = startFrame + intent.durationFrames + 12;
+        expectedEnd = pushControlEnd({ start: startFrame, durationFrames: intent.durationFrames }, Number.MAX_SAFE_INTEGER);
         ensureDuration(nextDraft, expectedEnd + tailFrames, autoExtend);
         break;
       }
@@ -490,6 +499,19 @@ export function compilePhysicsIntents(
       };
     }
 
+    // Đẩy/kéo (A1): ghi vị trí/hướng THẬT mô phỏng để lại làm mốc bàn giao cho bước kế, rồi kiểm lại phim với mốc đó.
+    if ((intent.type === 'push' || intent.type === 'pull') && interactionId) {
+      const info = interactionBake(validated, interactionId).push!;
+      const spec = nextDraft.interactions!.find((x) => x.id === interactionId)! as Extract<NonNullable<FilmData['interactions']>[number], { type: 'push' | 'pull' }>;
+      spec.handover = { x: info.finalRootX, facing: info.facing };
+      try {
+        validated = validateFilm(nextDraft, packs, rigs, clips);
+      } catch (e) {
+        steps.push({ index: i, id: stepId, type: intent.type, character: charId, status: 'FAILED', startFrame, endFrame: startFrame, code: e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR', reason: e instanceof Error ? e.message : String(e) });
+        return { status: 'FAILED', failedStepIndex: i, steps, ...(lastValidFilm ? { filmData: draft, film: lastValidFilm } : {}) };
+      }
+    }
+
     // Bước hợp lệ → trích xuất thời điểm kết thúc thực & trạng thái gián đoạn vật lý (nếu có).
     let actualEnd = expectedEnd;
     let stepStatus: IntentStatus = 'SUCCESS';
@@ -518,7 +540,7 @@ export function compilePhysicsIntents(
       }
     } else if ((intent.type === 'push' || intent.type === 'pull') && interactionId) {
       const info = interactionBake(validated, interactionId).push!;
-      actualEnd = info.end + 12;
+      actualEnd = info.controlEnd;
       metrics.displacementPx = Number(info.displacementPx.toFixed(1));
       metrics.charDisplacementPx = Number(info.charDisplacementPx.toFixed(1));
       metrics.blockedByWall = info.blockedByWall;
@@ -601,6 +623,44 @@ export function compilePhysicsIntents(
   if (draft.interactions?.length === 0) delete draft.interactions;
 
   const finalFilm = validateFilm(draft, packs, rigs, clips);
+
+  // Kết quả mỗi lệnh lấy từ CẢNH CUỐI (A1): pose thật sau khi ghép mọi bước — không tin số liệu khai báo.
+  for (const st of steps) {
+    const intent = intents[st.index]!;
+    if (intent.type !== 'moveTo' && intent.type !== 'turnTo') continue;
+    const ci = finalFilm.data.characters.findIndex((c) => c.id === intent.character);
+    const at = (fr: number) => characterState(finalFilm, ci, Math.min(fr, finalFilm.data.output.durationFrames - 1));
+    const s0 = at(st.startFrame), s1 = at(st.endFrame);
+    const m = (st.metrics ??= {});
+    m.fromX = Number(s0.root[0].toFixed(1));
+    m.toX = Number(s1.root[0].toFixed(1));
+    let miss = '';
+    if (intent.type === 'moveTo' && Math.abs(s1.root[0] - intent.toX) > MOVE_TOL_PX) {
+      miss = `${intent.character} ends at x=${s1.root[0].toFixed(2)} at frame ${st.endFrame}, target ${intent.toX} (tolerance ${MOVE_TOL_PX} px)`;
+    }
+    if (intent.type === 'turnTo') {
+      const face = intent.face;
+      let want: 1 | -1 | 0;
+      if (face === 'left' || face === 'right') want = face === 'left' ? -1 : 1;
+      else {
+        const tx = 'character' in face
+          ? characterState(finalFilm, finalFilm.data.characters.findIndex((c) => c.id === face.character), st.startFrame).root[0]
+          : propPivot(finalFilm, face.prop, st.startFrame, (oci, ct) => contactWorld(finalFilm, oci, st.startFrame, ct))[0];
+        want = tx === s0.root[0] ? 0 : tx > s0.root[0] ? 1 : -1;
+      }
+      m.face = s1.fx > 0 ? 'right' : 'left';
+      if (want !== 0 && Math.sign(s1.fx) !== want) {
+        miss = `${intent.character} faces ${m.face} at frame ${st.endFrame}, expected ${want > 0 ? 'right' : 'left'} (target at the real pose of frame ${st.startFrame})`;
+      }
+    }
+    if (miss) {
+      st.status = 'FAILED';
+      st.code = 'INTENT_NOT_ACHIEVED';
+      st.reason = `INTENT_NOT_ACHIEVED: ${miss}`;
+      return { status: 'FAILED', failedStepIndex: st.index, steps, filmData: draft, film: finalFilm };
+    }
+  }
+
   return {
     status: overallStatus,
     failedStepIndex: -1,
