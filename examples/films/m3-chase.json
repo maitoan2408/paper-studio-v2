@@ -330,7 +330,7 @@
     {
       "character": "lan",
       "start": 186,
-      "toX": 560,
+      "toX": 530,
       "speed": 150
     },
     {
@@ -344,7 +344,7 @@
   "turns": [
     {
       "character": "lan",
-      "start": 338,
+      "start": 333,
       "face": {
         "character": "tam"
       }
@@ -370,13 +370,13 @@
       "id": "lan-push-crate",
       "character": "lan",
       "prop": "crate-1",
-      "start": 268,
+      "start": 263,
       "durationFrames": 56,
       "forceN": 150,
       "direction": 1,
       "hand": "l",
       "handover": {
-        "x": 700.0009536743164,
+        "x": 670.0009536743164,
         "facing": "right"
       }
     },

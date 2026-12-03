@@ -69,9 +69,10 @@ const GOLDEN: Record<string, string> = {
   // examples/intents/m3-chase/setup-out-of-reach.json (đối chứng âm). Khác từ f0 (crate-1, stump, lan); Tam không đổi.
   // A1: đẩy trả quyền điều khiển ở f336 (handover x 700,00095, phải) ⇒ lan-look-back quay TRÁI thật; chân khép về thế
   // đứng trong pha nhả. Khác bản A0 từ f324 (lan, bóng lan).
-  // Lượt 1: điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05) — khác bản A1 ở f268–f334, chỉ lan/upper-arm.l,
-  // forearm.l, hand.l; vật, gốc, chân, bóng, handover không đổi.
-  'm3-chase': 'f5e0707dffa5f92a8e02f30934a094e2444e630a4a338bb07b1501387f365f7a',
+  // Lượt 1: điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05). Dữ liệu cảnh: Lan chạy tới x=530 (thay 560) — ở 560
+  // hông/thân chồng mặt bàn f268–335 và đùi/cẳng chân/bàn chân chồng chân bàn f281–302 (bodyPropOverlaps); ở 530 sạch.
+  // Đẩy bắt đầu f263 (thay f268), handover x 670,00095. Khác bản trước ở f187–459 (lan), f263–322 (bàn).
+  'm3-chase': '17b85487e9baf9476f9ba8fb21401956c57d4b38521bad76d5297a8ee0e365c7',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

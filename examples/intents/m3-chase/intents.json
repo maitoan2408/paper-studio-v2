@@ -32,7 +32,7 @@
     "id": "lan-run-ledge",
     "type": "moveTo",
     "character": "lan",
-    "toX": 560,
+    "toX": 530,
     "speed": 150
   },
   {
