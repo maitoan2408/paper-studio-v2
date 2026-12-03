@@ -10,7 +10,7 @@
  *    `bone.limits` (∩ gập một chiều) và vật liệu/ma sát khớp `rig.balance.fall`.
  */
 import { fail, StudioError } from '../core/errors.ts';
-import { convexHull } from '../core/hull.ts';
+import { convexHull, distToFilledPolygon } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
@@ -20,7 +20,7 @@ import { INTERACTION_SETTLE_FRAMES, pushControlEnd } from '../motion/handover.ts
 import type { Asset } from '../schema/art-pack.ts';
 import type { Film, InteractionSpec, PushPullSpec, ImpactSpec } from '../schema/film.ts';
 import { characterState, contactWorld, legsOf } from '../motion/character.ts';
-import { propBodyOutlineArt, propOutlineArt } from '../motion/load.ts';
+import { propBodyRingArt, propOutlineArt } from '../motion/load.ts';
 import { propTimeline } from '../motion/props.ts';
 import { RAPIER } from './rapier.ts';
 import { SLAB_PX, SUBSTEPS } from './drop.ts';
@@ -337,6 +337,29 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const p = film.data.props.find((x) => x.id === spec.prop)!;
   const propAsset = film.assets.get(p.asset)!;
   const endFrame = Math.min(N, spec.start + spec.durationFrames);
+
+  // Vùng chịu lực (hợp đồng tiếp xúc đẩy/kéo, cả anchor khai báo lẫn điểm chọn tự động): ĐA GIÁC THẬT, tô kín, của vòng SVG
+  // thân chịu lực (propBodyRingArt — vòng có bao lồi lớn nhất), đặt theo khung pivot của vật: artToLocal(pivot) → ×scale →
+  // xoay rotation (y lên, px thế giới). Điểm tay hợp lệ khi cách đa giác đó ≤ CONTACT_TOL_PX (0 nếu ở trong); khoảng rỗng
+  // trong chỗ lõm của bao lồi KHÔNG là vật liệu. Điểm sai ⇒ dừng trước mọi mô phỏng/lực, không tự dời điểm.
+  const toPropLocal = (q: V2): V2 => {
+    const l = artToLocal(q, propAsset.pivot);
+    return rotate([l[0] * p.scale, l[1] * p.scale], p.rotation);
+  };
+  const body = propBodyRingArt(film, p.id);
+  const bodyRing = body.ring.map(toPropLocal);
+  const bodyLabel = `SVG ring #${body.index} of ${propAsset.file} (filled, after pivot, scale ${p.scale}, rotation ${p.rotation}°)`;
+  const inkGap = (loc: V2): number => distToFilledPolygon(loc, bodyRing);
+  let anchorLocal: V2 | undefined;
+  if (spec.contactAnchor !== undefined) {
+    const an = propAsset.anchors[spec.contactAnchor];
+    if (!an) fail('INTERACTION_CONTACT_ANCHOR', `film.interactions(${spec.id}).contactAnchor`, `asset "${propAsset.id}" has no anchor "${spec.contactAnchor}"`);
+    anchorLocal = toPropLocal(an);
+    const d = inkGap(anchorLocal);
+    if (d > CONTACT_TOL_PX) {
+      fail('INTERACTION_CONTACT_OFF_BODY', `film.interactions(${spec.id}).contactAnchor`, `anchor "${spec.contactAnchor}" of prop "${p.id}" (asset "${propAsset.id}") is ${d.toFixed(2)} px world from the load-bearing ink (${bodyLabel}); allowed ≤ ${CONTACT_TOL_PX} px — no force is applied, the anchor is not moved`);
+    }
+  }
   // Kiểm tra vật không bị ai cầm trong khoảng đẩy/kéo.
   const tl = propTimeline(film).get(p.id) ?? [];
   for (let fr = spec.start; fr < endFrame; fr++) {
@@ -548,21 +571,14 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     return ov;
   };
 
-  // Ứng viên điểm tiếp xúc: anchor dữ liệu chỉ định, hoặc điểm trên đường bao THÂN CHỊU LỰC (nét SVG thật) phía đối diện nhân vật,
-  // độ cao gần tâm vật trước. Mỗi ứng viên thử bằng pose THẬT (contactWorld) trên mọi frame có lực: sai số ≤ 1 px.
-  const outline = propBodyOutlineArt(film, p.id).map((q) => {
-    const l = artToLocal(q, propAsset.pivot);
-    return rotate([l[0] * p.scale, l[1] * p.scale], p.rotation);
-  });
+  // Ứng viên điểm tiếp xúc: anchor dữ liệu chỉ định (đã kiểm nằm trên vùng chịu lực), hoặc điểm trên VÒNG THẬT của thân chịu
+  // lực phía đối diện nhân vật (nét ngoài cùng ở độ cao đó — trong chỗ lõm là thành trong, không phải miệng lõm), độ cao gần
+  // tâm vật trước. Mỗi ứng viên thử bằng pose THẬT (contactWorld) trên mọi frame có lực: sai số ≤ 1 px.
   const candidates: V2[][] = [];
-  if (spec.contactAnchor !== undefined) {
-    const an = propAsset.anchors[spec.contactAnchor];
-    if (!an) fail('INTERACTION_CONTACT_ANCHOR', `film.interactions(${spec.id}).contactAnchor`, `asset "${propAsset.id}" has no anchor "${spec.contactAnchor}"`);
-    const l = artToLocal(an, propAsset.pivot);
-    const loc = rotate([l[0] * p.scale, l[1] * p.scale], p.rotation);
-    candidates.push(contacts.map(() => loc));
+  if (anchorLocal !== undefined) {
+    candidates.push(contacts.map(() => anchorLocal!));
   } else {
-    const ys = outline.map((q) => q[1]);
+    const ys = bodyRing.map((q) => q[1]);
     const yLo = Math.min(...ys), yHi = Math.max(...ys);
     const margin = 0.08 * (yHi - yLo);
     const yMid = (yLo + yHi) / 2;
@@ -577,11 +593,16 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
         any = true;
         const pts = contacts.map((_, i) => {
           const y = y0 + (contacts.length === 2 ? (i === 0 ? handGap / 2 : -handGap / 2) : 0);
-          return [nearOutlineX(outline, y, faceSign), y] as V2;
+          return [nearOutlineX(bodyRing, y, faceSign), y] as V2;
         });
         if (pts.every((q) => Number.isFinite(q[0]))) candidates.push(pts);
       }
       if (!any) break;
+    }
+    // Cùng hợp đồng với anchor khai báo: điểm tự động nằm trên cạnh vòng thật theo cách dựng; lệch ⇒ lỗi nội bộ, dừng.
+    for (const pts of candidates) for (const q of pts) {
+      const d = inkGap(q);
+      if (d > CONTACT_TOL_PX) fail('INTERACTION_CONTACT_OFF_BODY', `film.interactions(${spec.id})`, `automatic contact (${q[0].toFixed(2)}, ${q[1].toFixed(2)}) on prop "${p.id}" is ${d.toFixed(2)} px world from the load-bearing ink (${bodyLabel}); allowed ≤ ${CONTACT_TOL_PX} px`);
     }
   }
 
@@ -701,7 +722,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     const lowestOf = (ps: Posture): number => Math.max(...reachesAt(ps).map((r) => (r ? rootYOf(ps) + r.shoulder[1] - REACH_FRAC * r.R : -Infinity)));
     const deepest = okPostures.length ? okPostures.reduce((a, b2) => (lowestOf(b2) < lowestOf(a) ? b2 : a)) : postures[0]!;
     const lowestHand = lowestOf(deepest);
-    const bodyTop = pivotY0 + Math.max(...outline.map((q) => q[1]));
+    const bodyTop = pivotY0 + Math.max(...bodyRing.map((q) => q[1]));
     const leanNote = leanRejected.length ? `; torso lean postures rejected by bone.limits: ${leanRejected.join(', ')}` : '';
     const tooLow = bodyTop < lowestHand
       ? `; the load-bearing body top y=${bodyTop.toFixed(1)} is below the lowest hand reach y=${lowestHand.toFixed(1)} of this rig (deepest allowed posture: knee squat ${deepest.squatRatio}·leg, lean ×${deepest.leanScale}; needs a waist/hip bend — PLAN M1b — or a foot push)${leanNote}`
@@ -998,7 +1019,7 @@ function simulateArticulatedFall(
  * tương tác trước đã có), tính tư thế thật bằng characterState trên [from, to) và kiểm bone.limits + maxDegPerFrame — đúng
  * phép kiểm của validator. Trả mô tả lỗi đầu tiên ('' nếu khả thi). Luôn khôi phục thế giới (hàm thuần với bên ngoài).
  */
-/** x của đường bao (đa giác lồi, khung pivot) tại độ cao y, phía đối diện nhân vật (faceSign: vật ở bên phải ⇒ cạnh trái). */
+/** x của nét ngoài cùng trên vòng thật (có thể lõm, khung pivot) tại độ cao y, phía đối diện nhân vật (faceSign: vật ở bên phải ⇒ cạnh trái). */
 function nearOutlineX(poly: V2[], y: number, faceSign: 1 | -1): number {
   let best = faceSign > 0 ? Infinity : -Infinity;
   for (let i = 0; i < poly.length; i++) {

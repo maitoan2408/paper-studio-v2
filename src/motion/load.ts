@@ -41,31 +41,41 @@ export function propOutlineArt(film: Film, propId: string): V2[] {
   return hull;
 }
 
-const bodyOutlineCache = new Map<string, V2[]>();
+const bodyRingCache = new Map<string, { ring: V2[]; index: number; hull: V2[] }>();
 
 /**
- * Bao lồi của THÂN CHỊU LỰC của đạo cụ: nét SVG khép kín có diện tích bao lớn nhất (chậu của cây, thân đèn, mặt bàn) —
- * suy từ art, không theo tên vật. Dùng cho điểm tay đẩy/kéo (lá cây, dây đèn không chịu được lực tay). Cache theo sha256.
+ * VÒNG SVG THẬT của thân chịu lực: vòng khép kín có diện tích bao lồi lớn nhất (chậu của cây, thân đèn, thân bàn) — suy từ
+ * art, không theo tên vật. `ring` là đa giác gốc (có thể lõm, tọa độ art y-xuống), `index` là thứ tự vòng trong file SVG.
+ * Đây là vùng chịu lực của hợp đồng tiếp xúc đẩy/kéo (src/physics/interact.ts). Cache theo sha256.
  */
-export function propBodyOutlineArt(film: Film, propId: string): V2[] {
+export function propBodyRingArt(film: Film, propId: string): { ring: V2[]; index: number } {
+  return bodyRingOf(film, propId);
+}
+
+function bodyRingOf(film: Film, propId: string): { ring: V2[]; index: number; hull: V2[] } {
   const p = film.data.props.find((x) => x.id === propId)!;
   const a = film.assets.get(p.asset)!;
-  const hit = bodyOutlineCache.get(a.sha256);
+  const hit = bodyRingCache.get(a.sha256);
   if (hit) return hit;
   const pack = film.packs.get(a.packId)!;
-  let best: V2[] = [];
+  let best: { ring: V2[]; index: number; hull: V2[] } = { ring: [], index: -1, hull: [] };
   let bestArea = -1;
-  for (const path of svgOutlinePaths(join(pack.dir, a.file))) {
-    const hull = convexHull(path);
+  svgOutlinePaths(join(pack.dir, a.file)).forEach((ring, index) => {
+    const hull = convexHull(ring);
     const area = polygonArea(hull);
     if (area > bestArea + 1e-9) {
       bestArea = area;
-      best = hull;
+      best = { ring, index, hull };
     }
-  }
-  if (best.length < 3) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no closed outline path with area');
-  bodyOutlineCache.set(a.sha256, best);
+  });
+  if (best.hull.length < 3) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no closed outline path with area');
+  bodyRingCache.set(a.sha256, best);
   return best;
+}
+
+/** Bao lồi của vòng thân chịu lực (propBodyRingArt) — khung hình học (dải cao) của thân, KHÔNG phải vùng vật liệu. */
+export function propBodyOutlineArt(film: Film, propId: string): V2[] {
+  return bodyRingOf(film, propId).hull;
 }
 
 /** Kiểm giới hạn tải trọng của mọi lần cầm/trao/bê trong phim (fail closed LOAD_OVERWEIGHT). */
