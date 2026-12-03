@@ -210,6 +210,15 @@ const BalanceSpecSchema = z
         hyperextensionDeg: z.number().finite().min(0).max(45),
       })
       .strict(),
+    /** Tư thế với tay khi đẩy/kéo (Lượt 1): các mức chùng gối (hạ hông = tỷ lệ × chiều dài chân) và mức nghiêng thân
+     * (bội số của pushBones) được phép thử, theo thứ tự ít gắng sức trước. Thiếu ⇒ chỉ chùng 0,035 × chân, không nghiêng thêm. */
+    pushReach: z
+      .object({
+        squatRatios: z.array(z.number().finite().min(0).max(0.6)).min(1).max(12),
+        leanScales: z.array(z.number().finite().min(0).max(2)).min(1).max(6),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

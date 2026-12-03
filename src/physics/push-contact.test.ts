@@ -105,8 +105,9 @@ test('A0 negative control: a knee-high pot is below the lowest hand reach of the
     assert.equal(step.code, 'INTERACTION_UNREACHABLE', `${label}: ${step.reason}`);
     assert.match(step.reason!, /below the lowest hand reach/, `${label}: reason must name the height cause: ${step.reason}`);
   }
-  // Ngoài tầm theo phương ngang (vật đủ cao): thông báo nêu dải chỗ đứng.
-  const far = compilePhysicsIntents(setupWith((d) => { d.props.find((p) => p.id === 'crate-1')!.x = 900; }), [push()], { assetsRoot: 'assets' });
+  // Ngoài tầm theo phương ngang (vật đủ cao): thông báo nêu dải chỗ đứng. (Lượt 1: chùng gối hạ vai nên Lan ở x=560 đã với
+  // tới bàn x=900 — đặt Lan lùi tới x=480 để giữ một ca thật sự ngoài tầm ở mọi tư thế của rig.balance.pushReach.)
+  const far = compilePhysicsIntents(setupWith((d) => { d.props.find((p) => p.id === 'crate-1')!.x = 900; d.characters.find((c) => c.id === 'lan')!.x = 480; }), [push()], { assetsRoot: 'assets' });
   assert.equal(far.steps[0]!.code, 'INTERACTION_UNREACHABLE');
   assert.match(far.steps[0]!.reason!, /stand at x ∈ \[\d+, \d+\]/, far.steps[0]!.reason);
 });

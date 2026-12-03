@@ -113,6 +113,8 @@ export interface InteractionBake {
     contacts: { contact: string; local: V2 }[];
     /** Sai số tay–điểm tiếp xúc lớn nhất trên mọi frame có lực (px thế giới), đo trên pose thật. */
     maxContactErrorPx: number;
+    /** Tư thế với tay đã chọn (rig.balance.pushReach): chùng gối (× chiều dài chân) và nghiêng thân (× pushBones). */
+    posture: { squatRatio: number; leanScale: number };
   };
   /** Thông số chẩn đoán/kiểm thử (impact). */
   impact?: {
@@ -366,28 +368,6 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const muChar = surf.friction ?? 0.85;
   const fEff = Math.min(spec.forceN, mChar * g * muChar);
 
-  const world = new RAPIER.World({ x: 0, y: -g });
-  world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
-  const dt = 1 / (fps * SUBSTEPS);
-  world.integrationParameters.dt = dt;
-
-  const { wallHandles } = addStaticEnvironment(world, film, [surf], plane, ppm);
-
-  const initX = p.x + cxOff;
-  const initY = Math.max(terrainOf(surf).height(p.x) + hh, p.y + cyOff);
-  const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
-    .setTranslation(initX / ppm, initY / ppm)
-    .setCcdEnabled(true)
-    .setCanSleep(false)
-    .lockRotations()
-    .setLinearDamping(0.06);
-  const body = world.createRigidBody(bodyDesc);
-  const colDesc = RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm)
-    .setMass(mProp)
-    .setFriction(muProp)
-    .setRestitution(0);
-  const propCol = world.createCollider(colDesc, body);
-
   // Chặn người lùi đụng tường khi kéo (pull).
   const rearWallLimit = (() => {
     const relevant = (film.data.stage.obstacles ?? []).filter((o) => (o.plane ?? 'main') === plane && o.y0 < preChar.root[1] + 80 * c.scale && o.y1 > surf.y + 10);
@@ -399,106 +379,138 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     return rightWalls.length ? Math.min(...rightWalls.map((o) => o.x0)) - 35 * c.scale : surf.x1 - 35 * c.scale;
   })();
 
-  const propPoses: (PropFramePose | undefined)[] = new Array(N);
-  const charXs = new Array<number>(N).fill(preChar.root[0]);
-  let blockedByWall = false;
-  let blockedFrame = -1;
+
   const rampF = Math.min(8, Math.max(4, Math.floor(spec.durationFrames / 4)));
   // Pha vươn tay (không lực) → bám (tay đã chạm vật thật) mới truyền lực → nhả (vật còn trôi theo động lượng).
-  const reachRampF = Math.min(12, Math.max(8, Math.floor(spec.durationFrames / 3)));
-  const attachFrame = spec.start + reachRampF - 1;
-  if (endFrame - attachFrame < 2) {
-    fail('INTERACTION_TOO_SHORT', `film.interactions(${spec.id})`, `${spec.type} needs ≥ ${reachRampF + 1} frames (${reachRampF - 1} to reach the prop, ≥ 2 with force), got ${endFrame - spec.start}`);
+  const baseReachF = Math.min(12, Math.max(8, Math.floor(spec.durationFrames / 3)));
+  if (endFrame - (spec.start + baseReachF - 1) < 2) {
+    fail('INTERACTION_TOO_SHORT', `film.interactions(${spec.id})`, `${spec.type} needs ≥ ${baseReachF + 1} frames (${baseReachF - 1} to reach the prop, ≥ 2 with force), got ${endFrame - spec.start}`);
   }
   // Đường cong lực–vận tốc cơ sinh học (Hill): vận tốc đẩy tối đa tỷ lệ theo √(g·L_world) để người không bao giờ
   // đẩy vật nhẹ nhanh quá tốc độ bước chân sinh lý của chính mình.
   const legWorldM = (legL * c.scale) / ppm;
   const vMaxPushM = Math.max(0.7, 0.36 * Math.sqrt(g * legWorldM));
 
-  try {
-    for (let fr = spec.start; fr < N; fr++) {
-      const active = fr < endFrame;
-      let env = 0;
-      if (active && fr >= attachFrame) {
-        const uIn = smooth01((fr - attachFrame + 1) / rampF);
-        const uOut = smooth01((endFrame - fr) / rampF);
-        env = Math.min(uIn, uOut);
-      }
-      let hitWallNow = false;
-      for (let sub = 0; sub < SUBSTEPS; sub++) {
-        // Nếu kéo mà người đã chạm tường/mép phía sau → ngừng lực kéo.
-        const curPropX = body.translation().x * ppm - cxOff;
-        const curCharX = preChar.root[0] + (curPropX - p.x);
-        const charBlocked = spec.type === 'pull' && ((dir < 0 && curCharX <= rearWallLimit) || (dir > 0 && curCharX >= rearWallLimit));
-        body.resetForces(true);
-        if (active && !charBlocked && env > 0) {
-          const vAlong = body.linvel().x * dir;
-          const hill = clamp(1 - Math.max(0, vAlong) / vMaxPushM, 0, 1);
-          body.addForce({ x: dir * fEff * env * hill, y: 0 }, true);
+  // Mô phỏng vật + quỹ đạo gốc/bước chân cho một độ dài pha vươn (lực chỉ từ attachFrame). Pha vươn cơ sở như cũ; chỉ khi
+  // tư thế với tay vượt maxDegPerFrame mới thử vươn chậm hơn (mốc bám muộn hơn ⇒ mô phỏng lại, vẫn tất định).
+  const simulatePlan = (reachRampF: number) => {
+    const propPoses: (PropFramePose | undefined)[] = new Array(N);
+    const charXs = new Array<number>(N).fill(preChar.root[0]);
+    let blockedByWall = false;
+    let blockedFrame = -1;
+    const attachFrame = spec.start + reachRampF - 1;
+    const world = new RAPIER.World({ x: 0, y: -g });
+    world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
+    const dt = 1 / (fps * SUBSTEPS);
+    world.integrationParameters.dt = dt;
+
+    const { wallHandles } = addStaticEnvironment(world, film, [surf], plane, ppm);
+
+    const initX = p.x + cxOff;
+    const initY = Math.max(terrainOf(surf).height(p.x) + hh, p.y + cyOff);
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(initX / ppm, initY / ppm)
+      .setCcdEnabled(true)
+      .setCanSleep(false)
+      .lockRotations()
+      .setLinearDamping(0.06);
+    const body = world.createRigidBody(bodyDesc);
+    const colDesc = RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm)
+      .setMass(mProp)
+      .setFriction(muProp)
+      .setRestitution(0);
+    const propCol = world.createCollider(colDesc, body);
+
+    try {
+      for (let fr = spec.start; fr < N; fr++) {
+        const active = fr < endFrame;
+        let env = 0;
+        if (active && fr >= attachFrame) {
+          const uIn = smooth01((fr - attachFrame + 1) / rampF);
+          const uOut = smooth01((endFrame - fr) / rampF);
+          env = Math.min(uIn, uOut);
         }
-        world.step();
-        if (active) {
-          for (const wh of wallHandles) {
-            const wc = world.getCollider(wh);
-            if (!wc) continue;
-            world.contactPair(propCol, wc, (m) => {
-              for (let k = 0; k < m.numContacts(); k++) {
-                if (m.contactImpulse(k) > 1e-4) hitWallNow = true;
-              }
-            });
+        let hitWallNow = false;
+        for (let sub = 0; sub < SUBSTEPS; sub++) {
+          // Nếu kéo mà người đã chạm tường/mép phía sau → ngừng lực kéo.
+          const curPropX = body.translation().x * ppm - cxOff;
+          const curCharX = preChar.root[0] + (curPropX - p.x);
+          const charBlocked = spec.type === 'pull' && ((dir < 0 && curCharX <= rearWallLimit) || (dir > 0 && curCharX >= rearWallLimit));
+          body.resetForces(true);
+          if (active && !charBlocked && env > 0) {
+            const vAlong = body.linvel().x * dir;
+            const hill = clamp(1 - Math.max(0, vAlong) / vMaxPushM, 0, 1);
+            body.addForce({ x: dir * fEff * env * hill, y: 0 }, true);
+          }
+          world.step();
+          if (active) {
+            for (const wh of wallHandles) {
+              const wc = world.getCollider(wh);
+              if (!wc) continue;
+              world.contactPair(propCol, wc, (m) => {
+                for (let k = 0; k < m.numContacts(); k++) {
+                  if (m.contactImpulse(k) > 1e-4) hitWallNow = true;
+                }
+              });
+            }
           }
         }
+        const tr = body.translation();
+        const lv = body.linvel();
+        const px = tr.x * ppm - cxOff;
+        const py = tr.y * ppm - cyOff;
+        const vx = lv.x * ppm;
+        const vy = lv.y * ppm;
+        propPoses[fr] = { frame: fr, x: px, y: py, angle: p.rotation, vx, vy };
+        if (hitWallNow && Math.abs(vx) < 4) {
+          blockedByWall = true;
+          if (blockedFrame < 0) blockedFrame = fr;
+        }
+        if (active) {
+          const nextCharX = preChar.root[0] + (px - p.x);
+          charXs[fr] = dir < 0 ? Math.max(rearWallLimit, nextCharX) : Math.min(rearWallLimit, nextCharX);
+        } else {
+          charXs[fr] = charXs[fr - 1]!;
+        }
       }
-      const tr = body.translation();
-      const lv = body.linvel();
-      const px = tr.x * ppm - cxOff;
-      const py = tr.y * ppm - cyOff;
-      const vx = lv.x * ppm;
-      const vy = lv.y * ppm;
-      propPoses[fr] = { frame: fr, x: px, y: py, angle: p.rotation, vx, vy };
-      if (hitWallNow && Math.abs(vx) < 4) {
-        blockedByWall = true;
-        if (blockedFrame < 0) blockedFrame = fr;
-      }
-      if (active) {
-        const nextCharX = preChar.root[0] + (px - p.x);
-        charXs[fr] = dir < 0 ? Math.max(rearWallLimit, nextCharX) : Math.min(rearWallLimit, nextCharX);
-      } else {
-        charXs[fr] = charXs[fr - 1]!;
-      }
+    } finally {
+      world.free();
     }
-  } finally {
-    world.free();
-  }
 
-  // Sinh bước chân khóa sàn từ quỹ đạo charXs.
-  const steps = synthesizeSteps(charXs, spec.start, [legs[0]!.restSole[0], legs[1]!.restSole[0]], faceSign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
-  // Trả quyền điều khiển (A1): controlEnd = hết lực + nhả tay. Trong pha nhả, khép từng chân còn lệch về đúng thế đứng nghỉ
-  // quanh gốc cuối (đế = gốc + hướng·scale·restSole) để chuỗi di chuyển nhận lại tư thế liên tục, không giật chân.
-  const controlEnd = pushControlEnd(spec, N);
-  const finalRootX = charXs[controlEnd - 1]!;
-  {
-    const lift = rig.data.gait?.liftRatio ?? 0.14;
-    const restX = [0, 1].map((k) => finalRootX + faceSign * c.scale * legs[k]!.restSole[0]);
-    let lastMove = spec.start;
-    for (let fr = spec.start + 1; fr < controlEnd; fr++) if (Math.abs(charXs[fr]! - charXs[fr - 1]!) > 1e-9) lastMove = fr;
-    const w0 = Math.max(lastMove + 1, controlEnd - INTERACTION_SETTLE_FRAMES);
-    const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
-    const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);
-    const span = Math.max(1, Math.floor((controlEnd - w0) / Math.max(1, moving.length)));
-    for (let fr = w0; fr < N; fr++) {
-      const worldX: [number, number] = [planted.worldX[0], planted.worldX[1]];
-      const lifts: [number, number] = [0, 0];
-      moving.forEach((k, idx) => {
-        const u = clamp((fr - (w0 + idx * span) + 1) / span, 0, 1);
-        worldX[k] = planted.worldX[k]! + (restX[k]! - planted.worldX[k]!) * smooth01(u);
-        const sC = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
-        lifts[k] = lift * legL * 0.28 * sC * sC * sC;
-      });
-      steps[fr] = { worldX, lift: lifts };
+    // Sinh bước chân khóa sàn từ quỹ đạo charXs.
+    const steps = synthesizeSteps(charXs, spec.start, [legs[0]!.restSole[0], legs[1]!.restSole[0]], faceSign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
+    // Trả quyền điều khiển (A1): controlEnd = hết lực + nhả tay. Trong pha nhả, khép từng chân còn lệch về đúng thế đứng nghỉ
+    // quanh gốc cuối (đế = gốc + hướng·scale·restSole) để chuỗi di chuyển nhận lại tư thế liên tục, không giật chân.
+    const controlEnd = pushControlEnd(spec, N);
+    const finalRootX = charXs[controlEnd - 1]!;
+    {
+      const lift = rig.data.gait?.liftRatio ?? 0.14;
+      const restX = [0, 1].map((k) => finalRootX + faceSign * c.scale * legs[k]!.restSole[0]);
+      let lastMove = spec.start;
+      for (let fr = spec.start + 1; fr < controlEnd; fr++) if (Math.abs(charXs[fr]! - charXs[fr - 1]!) > 1e-9) lastMove = fr;
+      const w0 = Math.max(lastMove + 1, controlEnd - INTERACTION_SETTLE_FRAMES);
+      const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
+      const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);
+      const span = Math.max(1, Math.floor((controlEnd - w0) / Math.max(1, moving.length)));
+      for (let fr = w0; fr < N; fr++) {
+        const worldX: [number, number] = [planted.worldX[0], planted.worldX[1]];
+        const lifts: [number, number] = [0, 0];
+        moving.forEach((k, idx) => {
+          const u = clamp((fr - (w0 + idx * span) + 1) / span, 0, 1);
+          worldX[k] = planted.worldX[k]! + (restX[k]! - planted.worldX[k]!) * smooth01(u);
+          const sC = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
+          lifts[k] = lift * legL * 0.28 * sC * sC * sC;
+        });
+        steps[fr] = { worldX, lift: lifts };
+      }
     }
-  }
-  const overrideEnd = spec.handover ? controlEnd : N;
+    const overrideEnd = spec.handover ? controlEnd : N;
+    return { reachRampF, attachFrame, propPoses, charXs, steps, blockedByWall, blockedFrame, controlEnd, finalRootX, overrideEnd };
+  };
+  type Plan = ReturnType<typeof simulatePlan>;
+  const planCache = new Map<number, Plan>();
+  const planFor = (r: number): Plan => planCache.get(r) ?? (planCache.set(r, simulatePlan(r)), planCache.get(r)!);
+  const basePlan = planFor(baseReachF);
 
   // Xây dựng ghi đè nhân vật: lean (pushBones) + bước chân + tay bám ĐIỂM THẬT trên vật.
   const forceNorm = clamp(spec.forceN / maxForce, 0.2, 1);
@@ -506,9 +518,13 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const handMode = spec.hand ?? 'l';
   const contacts = (handMode === 'both' ? ['grip.l', 'grip.r'] : [handMode === 'r' ? 'grip.r' : 'grip.l']).filter((ct) => rig.data.contacts[ct]);
   const settleAfter = INTERACTION_SETTLE_FRAMES;
-  const pivotY0 = propPoses[spec.start]!.y;
+  const pivotY0 = basePlan.propPoses[spec.start]!.y;
 
-  const buildOverrides = (locals: V2[]): (CharFrameOverride | undefined)[] => {
+  // Tư thế với tay (Lượt 1, dữ liệu rig.balance.pushReach): chùng gối = tỷ lệ × chiều dài chân (hạ hông, chân giải IK),
+  // nghiêng thân = bội số pushBones giữ suốt pha vươn + lực. Thử theo thứ tự ít gắng sức trước; tư thế đầu = hành vi cũ.
+  type Posture = { squatRatio: number; leanScale: number };
+  const buildOverrides = (locals: V2[], posture: Posture, plan: Plan): (CharFrameOverride | undefined)[] => {
+    const { propPoses, charXs, steps, attachFrame, reachRampF, overrideEnd } = plan;
     const ov: (CharFrameOverride | undefined)[] = new Array(N);
     const at = (fr: number, k: number): V2 => {
       const pp = propPoses[Math.min(fr, endFrame - 1)]!;
@@ -518,15 +534,16 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       let env = 0;
       if (fr >= attachFrame && fr < endFrame) env = Math.min(smooth01((fr - attachFrame + 1) / rampF), smooth01((endFrame - fr) / rampF));
       const boneOffsets = new Map<string, number>();
-      if (env > 1e-6) for (const pb of balance.pushBones) boneOffsets.set(pb.bone, pb.deg * leanSign * forceNorm * env);
+      const squatEnv = fr < endFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - endFrame + 1) / settleAfter);
+      // Nghiêng tư thế (giữ suốt pha vươn + lực) cộng nghiêng lực; leanScale 0 ⇒ đúng biểu thức nghiêng lực cũ (bit-identical).
+      if (env > 1e-6 || (posture.leanScale > 0 && squatEnv > 1e-6)) for (const pb of balance.pushBones) boneOffsets.set(pb.bone, pb.deg * posture.leanScale * squatEnv + pb.deg * leanSign * forceNorm * env);
       const handTargets: { contact: string; world: V2; weight: number }[] = [];
       if (fr < endFrame + settleAfter) {
         // Vươn tới điểm thật (vật đứng yên) → trọng số 1 từ attachFrame → nhả: tay rời điểm cuối cùng đã bám.
         const reachW = fr < endFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - endFrame + 1) / settleAfter);
         if (reachW > 1e-4) contacts.forEach((ct, k) => handTargets.push({ contact: ct, world: at(fr, k), weight: fr >= attachFrame && fr < endFrame ? 1 : reachW }));
       }
-      const squatEnv = fr < endFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - endFrame + 1) / settleAfter);
-      ov[fr] = { mode: spec.type, rootX: charXs[fr]!, fx: faceSign, boneOffsets, squatArt: 0.035 * legL * squatEnv, feet: steps[fr], handTargets };
+      ov[fr] = { mode: spec.type, rootX: charXs[fr]!, fx: faceSign, boneOffsets, squatArt: posture.squatRatio * legL * squatEnv, feet: steps[fr], handTargets };
     }
     return ov;
   };
@@ -569,8 +586,15 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   }
 
   // Tầm với hình học (vai, cánh tay từ anchor art) — chỉ để xếp/lọc ứng viên; quyết định là phép thử pose thật.
-  const fkPre = forwardKinematics(rig, pack, c.character, { angle: (bn) => preChar.angles.get(bn)!, variant: (bn) => preChar.variants.get(bn) ?? 'default' });
-  const reaches = contacts.map((ct) => {
+  const pushReach = balance.pushReach ?? { squatRatios: [0.035], leanScales: [0] };
+  const postures: Posture[] = pushReach.squatRatios.flatMap((squatRatio) => pushReach.leanScales.map((leanScale) => ({ squatRatio, leanScale })));
+  const leanOf = (posture: Posture, bn: string): number => posture.leanScale * (balance.pushBones.find((pb) => pb.bone === bn)?.deg ?? 0);
+  const postureInput = (posture: Posture): PoseInput => ({ angle: (bn) => preChar.angles.get(bn)! + leanOf(posture, bn), variant: (bn) => preChar.variants.get(bn) ?? 'default' });
+  // Gốc (hông) khi chùng: hạ squatRatio·L chân (đơn vị art) so với tư thế đứng trước tương tác.
+  const rootYOf = (posture: Posture): number => preChar.root[1] - posture.squatRatio * legL * c.scale;
+  const reachesOf = (posture: Posture) => {
+  const fkPre = forwardKinematics(rig, pack, c.character, postureInput(posture));
+  return contacts.map((ct) => {
     const chainEntry = Object.entries(rig.data.ik ?? {}).find(([, ch]) => ch.contact === ct);
     if (!chainEntry) return null;
     const ch = chainEntry[1];
@@ -581,23 +605,35 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     const L = Math.hypot(...artToLocal(up.asset.anchors[loBone.attach!]!, up.asset.pivot)) + Math.hypot(...artToLocal(lo.asset.anchors[enBone.attach!]!, lo.asset.pivot));
     return { shoulder: [preChar.fx * up.pos[0] * c.scale, up.pos[1] * c.scale] as V2, R: L * c.scale };
   });
-  const gapAt = (rootX: number, locs: V2[]): number => Math.max(...locs.map((loc, k) => {
-    const r = reaches[k];
+  };
+  const reachCache = new Map<Posture, ReturnType<typeof reachesOf>>();
+  const reachesAt = (posture: Posture) => reachCache.get(posture) ?? (reachCache.set(posture, reachesOf(posture)), reachCache.get(posture)!);
+  const gapAt = (rootX: number, locs: V2[], posture: Posture = postures[0]!): number => Math.max(...locs.map((loc, k) => {
+    const r = reachesAt(posture)[k];
     if (!r) return Infinity;
     const wx = p.x + loc[0], wy = pivotY0 + loc[1];
-    return Math.hypot(wx - (rootX + r.shoulder[0]), wy - (preChar.root[1] + r.shoulder[1])) - REACH_FRAC * r.R;
+    return Math.hypot(wx - (rootX + r.shoulder[0]), wy - (rootYOf(posture) + r.shoulder[1])) - REACH_FRAC * r.R;
   }));
-  const ordered = candidates.filter((locs) => gapAt(preChar.root[0], locs) <= 0);
+  // Nghiêng thân đỉnh (nghiêng tư thế + nghiêng lực tối đa) phải nằm trong bone.limits, nếu không tư thế bị loại (có lý do).
+  const leanViolation = (posture: Posture): string => {
+    for (const pb of balance.pushBones) {
+      const L = rig.order.find((x) => x.id === pb.bone)!.limits;
+      for (const f of [0, leanSign * forceNorm]) {
+        const v = preChar.angles.get(pb.bone)! + pb.deg * (posture.leanScale + f);
+        if (v < L.min - 1e-9 || v > L.max + 1e-9) return `${pb.bone} ${v.toFixed(1)}° ∉ [${L.min}, ${L.max}]`;
+      }
+    }
+    return '';
+  };
   // Tay giữ được điểm tiếp xúc trong bone.limits (chiều khuỷu rig hoặc flip) khi nhân vật đứng ở rootX — tư thế đứng, cho
   // gợi ý chỗ đứng; phép thử quyết định vẫn là pose thật trên mọi frame có lực.
-  const preInput: PoseInput = { angle: (bn) => preChar.angles.get(bn)!, variant: (bn) => preChar.variants.get(bn) ?? 'default' };
-  const ikHolds = (rootX: number, locs: V2[]): boolean => contacts.every((ct, k) => {
+  const ikHolds = (rootX: number, locs: V2[], posture: Posture = postures[0]!): boolean => contacts.every((ct, k) => {
     const chainName = Object.entries(rig.data.ik ?? {}).find(([, ch]) => ch.contact === ct)?.[0];
     if (!chainName) return false;
-    const local: V2 = [(p.x + locs[k]![0] - rootX) / (preChar.fx * c.scale), (pivotY0 + locs[k]![1] - preChar.root[1]) / c.scale];
+    const local: V2 = [(p.x + locs[k]![0] - rootX) / (preChar.fx * c.scale), (pivotY0 + locs[k]![1] - rootYOf(posture)) / c.scale];
     return [false, true].some((flip) => {
       try {
-        const solved = solveChain(rig, pack, c.character, preInput, chainName, local, 1, flip);
+        const solved = solveChain(rig, pack, c.character, postureInput(posture), chainName, local, 1, flip);
         return [...solved].every(([bn, v]) => { const L = rig.order.find((x) => x.id === bn)!.limits; return v >= L.min && v <= L.max; });
       } catch {
         return false;
@@ -605,24 +641,52 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     });
   });
 
-  let chosen: { locs: V2[]; ov: (CharFrameOverride | undefined)[]; err: number } | null = null;
+  let chosen: { locs: V2[]; ov: (CharFrameOverride | undefined)[]; err: number; posture: Posture; plan: Plan } | null = null;
   let lastErr = Infinity;
-  let lastWhy = '';
-  for (const locs of ordered.slice(0, MAX_CONTACT_PROBES)) {
-    const ov = buildOverrides(locs);
-    const { err, why } = probeHandContact(film, ci, ov, contacts, attachFrame, endFrame, (fr, k) => [propPoses[fr]!.x + locs[k]![0], propPoses[fr]!.y + locs[k]![1]]);
-    if (err < lastErr || !lastWhy) {
-      lastErr = Math.min(lastErr, err);
-      lastWhy = why;
+  // Lý do thất bại theo tư thế: tư thế ít gắng sức nhất (đứng) và tư thế cuối cùng đã thử (sâu nhất) — báo cả hai.
+  const whys: string[] = [];
+  const postureLabel = (ps: Posture): string => `squat ${ps.squatRatio}·leg, lean ×${ps.leanScale}`;
+  let anyInReach = false;
+  const leanRejected: string[] = [];
+  // Pha vươn chậm hơn (chỉ thử khi khớp quay quá maxDegPerFrame): +4 frame mỗi nấc, giữ ≥ 2·rampF frame có lực.
+  const reachLens: number[] = [];
+  for (let r = baseReachF; endFrame - (spec.start + r - 1) >= Math.max(2, 2 * rampF) || r === baseReachF; r += 4) reachLens.push(r);
+  search: for (const posture of postures) {
+    const lv = leanViolation(posture);
+    if (lv) {
+      if (!leanRejected.includes(lv)) leanRejected.push(lv);
+      continue;
     }
-    if (err <= CONTACT_TOL_PX) {
-      chosen = { locs, ov, err };
-      break;
+    const ordered = candidates.filter((locs) => gapAt(preChar.root[0], locs, posture) <= 0);
+    if (ordered.length) anyInReach = true;
+    for (const locs of ordered.slice(0, MAX_CONTACT_PROBES)) {
+      for (const reachLen of reachLens) {
+        const plan = planFor(reachLen);
+        const ov = buildOverrides(locs, posture, plan);
+        const { err, why } = probeHandContact(film, ci, ov, contacts, plan.attachFrame, endFrame, (fr, k) => [plan.propPoses[fr]!.x + locs[k]![0], plan.propPoses[fr]!.y + locs[k]![1]]);
+        lastErr = Math.min(lastErr, err);
+        if (err > CONTACT_TOL_PX) {
+          whys.push(`${postureLabel(posture)}: ${why || `error ${err.toFixed(2)} px > ${CONTACT_TOL_PX}`}`);
+          break;
+        }
+        // Tư thế giữ được điểm tiếp xúc còn phải là chuyển động hợp lệ của rig (bone.limits + maxDegPerFrame) từ frame trước
+        // tương tác tới hết pha nhả — nếu không, thử vươn chậm hơn (chỉ khi lỗi tốc độ) hoặc tư thế/điểm khác thay vì để
+        // validator chặn sau (ACTION_SPEED_EXCEEDED).
+        const motionWhy = probeCharacterMotion(film, ci, ov, spec.start - 1, Math.min(N, endFrame + settleAfter + 1));
+        if (motionWhy) {
+          whys.push(`${postureLabel(posture)}, reach ${reachLen} f: ${motionWhy}`);
+          if (/°\/frame/.test(motionWhy)) continue;
+          break;
+        }
+        chosen = { locs, ov, err, posture, plan };
+        break search;
+      }
     }
   }
   if (!chosen) {
     // Gợi ý chỗ đứng: dải x gốc nhân vật (cùng phía vật) mà về hình học tay với tới đường bao — quét bước 2 px.
-    const gap = candidates.length ? Math.min(...candidates.map((q) => gapAt(preChar.root[0], q))) : NaN;
+    const okPostures = postures.filter((ps) => !leanViolation(ps));
+    const gap = candidates.length && okPostures.length ? Math.min(...candidates.flatMap((q) => okPostures.map((ps) => gapAt(preChar.root[0], q, ps)))) : NaN;
     // Chỗ đứng hợp lệ nằm ngoài bề ngang thân vật (không đứng lồng vào vật), cùng phía hiện tại.
     const fullXs = propOutlineArt(film, p.id).map((q) => rotate([artToLocal(q, propAsset.pivot)[0] * p.scale, artToLocal(q, propAsset.pivot)[1] * p.scale], p.rotation)[0]);
     const nearEdge = p.x + (faceSign > 0 ? Math.min(...fullXs) : Math.max(...fullXs));
@@ -630,21 +694,26 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     for (let dx = -400; dx <= 400; dx += 2) {
       const x = preChar.root[0] + dx;
       if ((nearEdge - x) * faceSign <= 0) continue;
-      if (candidates.some((q) => gapAt(x, q) <= 0 && ikHolds(x, q))) { lo2 = Math.min(lo2, x); hi2 = Math.max(hi2, x); }
+      if (candidates.some((q) => okPostures.some((ps) => gapAt(x, q, ps) <= 0 && ikHolds(x, q, ps)))) { lo2 = Math.min(lo2, x); hi2 = Math.max(hi2, x); }
     }
     // Chẩn đoán độ cao: tay thấp nhất của rig khi đứng (vai − 0,94·cánh tay) so với đỉnh thân chịu lực của vật.
-    const lowestHand = Math.max(...reaches.map((r) => (r ? preChar.root[1] + r.shoulder[1] - REACH_FRAC * r.R : -Infinity)));
+    // Tư thế thấp nhất được phép (chùng gối sâu nhất, nghiêng hợp lệ) — tay thấp nhất = vai − 0,94·cánh tay.
+    const lowestOf = (ps: Posture): number => Math.max(...reachesAt(ps).map((r) => (r ? rootYOf(ps) + r.shoulder[1] - REACH_FRAC * r.R : -Infinity)));
+    const deepest = okPostures.length ? okPostures.reduce((a, b2) => (lowestOf(b2) < lowestOf(a) ? b2 : a)) : postures[0]!;
+    const lowestHand = lowestOf(deepest);
     const bodyTop = pivotY0 + Math.max(...outline.map((q) => q[1]));
+    const leanNote = leanRejected.length ? `; torso lean postures rejected by bone.limits: ${leanRejected.join(', ')}` : '';
     const tooLow = bodyTop < lowestHand
-      ? `; the load-bearing body top y=${bodyTop.toFixed(1)} is below the lowest hand reach y=${lowestHand.toFixed(1)} of this rig standing (needs a waist/hip bend — PLAN M1b — or a foot push)`
-      : '';
+      ? `; the load-bearing body top y=${bodyTop.toFixed(1)} is below the lowest hand reach y=${lowestHand.toFixed(1)} of this rig (deepest allowed posture: knee squat ${deepest.squatRatio}·leg, lean ×${deepest.leanScale}; needs a waist/hip bend — PLAN M1b — or a foot push)${leanNote}`
+      : leanNote;
     const where = Number.isFinite(lo2) ? `stand at x ∈ [${lo2.toFixed(0)}, ${hi2.toFixed(0)}] (reach + arm IK within bone.limits at the standing pose; full motion re-checked on compile)` : `stand at x: no position on this side lets the hand reach the outline within bone.limits${tooLow}`;
     const why = candidates.length === 0
       ? 'no contact point fits the load-bearing outline for these hands'
-      : ordered.length === 0 ? `out of reach by ${gap.toFixed(1)} px world` : `the hand cannot hold the contact within rig limits (${lastWhy || `best error ${lastErr.toFixed(2)} px > ${CONTACT_TOL_PX}`})`;
+      : !anyInReach ? `out of reach by ${gap.toFixed(1)} px world` : `the hand cannot hold the contact within rig limits (${whys.length === 0 ? `best error ${lastErr.toFixed(2)} px > ${CONTACT_TOL_PX}` : whys.length === 1 ? whys[0] : `first posture ${whys[0]} … last posture ${whys[whys.length - 1]}`})`;
     fail('INTERACTION_UNREACHABLE', `film.interactions(${spec.id})`, `${c.id} ${contacts.join('+')} cannot reach the real outline of "${p.id}" from x=${preChar.root[0].toFixed(1)}: ${why}; ${where}`);
   }
   const charOverrides = chosen.ov;
+  const { propPoses, charXs, blockedByWall, blockedFrame, attachFrame, controlEnd, finalRootX } = chosen.plan;
 
   const endPropX = propPoses[N - 1]?.x ?? p.x;
   const endCharX = charXs[N - 1] ?? preChar.root[0];
@@ -671,6 +740,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       facing: faceSign > 0 ? 'right' : 'left',
       contacts: contacts.map((ct, k) => ({ contact: ct, local: chosen.locs[k]! })),
       maxContactErrorPx: chosen.err,
+      posture: chosen.posture,
     },
   };
 }
