@@ -16,6 +16,10 @@ import { convexHull } from '../core/hull.ts';
 import { propAngle, propPivot } from '../motion/props.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { sampleFrame, spriteToScreen } from '../scene/sample.ts';
+import { characterState } from '../motion/character.ts';
+import { forwardKinematics } from '../rig/pose.ts';
+import { svgOutlinePoints } from '../core/outline.ts';
+import { intersects } from './hits.ts';
 
 export const distToPolygon = (pt: V2, poly: readonly V2[]): number => {
   let best = Infinity;
@@ -113,3 +117,52 @@ export function traceContact(film: Film, id: string): ContactTrace {
     maxWorld, maxWorldFrame, maxSprite, maxSpriteFrame, reachStartDist, posture: info.posture, blockedFrame: info.blockedFrame,
   };
 }
+
+/**
+ * Chồng hình thân–vật trong [start, controlEnd): bao lồi nét SVG của từng phần cơ thể (đặt như renderer, cùng phép biến đổi
+ * với hits.ts bodyParts) giao bao lồi một nét SVG của vật (SAT, diện tích chung > 0). Bỏ qua chuỗi tay đang bám (upper,
+ * lower, end). Trả về `bone×pathK` → các frame.
+ */
+export function bodyPropOverlaps(film: Film, id: string): Map<string, number[]> {
+  const spec = film.data.interactions!.find((x) => x.id === id)!;
+  if (spec.type !== 'push' && spec.type !== 'pull') throw new Error(`${id} is not push/pull`);
+  const info = interactionBake(film, id).push!;
+  const ci = film.data.characters.findIndex((c) => c.id === spec.character);
+  const c = film.data.characters[ci]!;
+  const rig = film.rigs.get(c.pack)!;
+  const pack = film.packs.get(c.pack)!;
+  const skip = new Set<string>();
+  for (const ct of info.contacts) {
+    const ch = Object.values(rig.data.ik ?? {}).find((q) => q.contact === ct.contact);
+    if (ch) for (const bn of [ch.upper, ch.lower, ch.end]) skip.add(bn);
+  }
+  const hulls = new Map<string, V2[]>();
+  const hits = new Map<string, number[]>();
+  for (let fr = spec.start; fr < Math.min(film.data.output.durationFrames, info.controlEnd); fr++) {
+    const st = characterState(film, ci, fr);
+    const parts = forwardKinematics(rig, pack, c.character, { angle: (bn) => st.angles.get(bn)!, variant: (bn) => st.variants.get(bn) ?? 'default' });
+    const sign = st.fx >= 0 ? 1 : -1, paper = Math.abs(st.fx), s = c.scale;
+    const ink = propInkWorld(film, spec.prop, fr);
+    for (const part of parts) {
+      if (skip.has(part.bone)) continue;
+      const a = part.asset;
+      if (!hulls.has(a.id)) hulls.set(a.id, convexHull(svgOutlinePoints(a.absPath)));
+      const P: V2 = [st.root[0] + st.fx * part.pos[0] * s, st.root[1] + part.pos[1] * s];
+      const sq = st.squash.get(part.bone) ?? 1;
+      const poly = hulls.get(a.id)!.map((q0) => {
+        const q = artToLocal(q0, a.pivot);
+        const r = rotate([sign * sq * s * q[0], s * q[1]], sign * part.angle);
+        return [P[0] + paper * r[0], P[1] + r[1]] as V2;
+      });
+      ink.forEach((ip, k) => {
+        if (intersects(poly, ip)) {
+          const key = `${part.bone}×path${k}`;
+          hits.set(key, [...(hits.get(key) ?? []), fr]);
+        }
+      });
+    }
+  }
+  return hits;
+}
+export const describeOverlaps = (hits: Map<string, number[]>): string =>
+  hits.size === 0 ? 'none' : [...hits].map(([k, v]) => `${k} f${v[0]}–${v[v.length - 1]} (${v.length})`).join('; ');

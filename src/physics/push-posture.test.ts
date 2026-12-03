@@ -3,7 +3,8 @@
  *
  * Đo qua pipeline phim thật (compilePhysicsIntents → bake → SceneFrame), độc lập với đích IK nội bộ (push-test-helpers):
  * pha vươn (vật đứng yên) → chạm nét SVG thật + lực (≤ 1 px thế giới, đối chiếu cả sprite đã render) → nhả (vật có thể trôi).
- * Ma trận: Lan/Tam × điểm tì ngang gối / hông / ngực (bàn của cảnh, đổi scale), đổi chiều, bị chặn, ngoài tầm.
+ * Ma trận: Lan/Tam × điểm tì ngang gối / giữa đùi / hông / ngực (bàn của cảnh, đổi scale), đổi chiều, kéo, bị chặn,
+ * ngoài tầm. Ca "với tới" phải SẠCH: không phần cơ thể nào (trừ cánh tay đang bám) chồng nét vật trong cả tương tác.
  * Độ cao gối/hông/vai lấy từ FK của chính rig — không có số đo riêng theo tên nhân vật trong src/.
  */
 import { test } from 'node:test';
@@ -15,7 +16,7 @@ import { characterState } from '../motion/character.ts';
 import { forwardKinematics } from '../rig/pose.ts';
 import { propBodyOutlineArt } from '../motion/load.ts';
 import { artToLocal } from '../core/space.ts';
-import { traceContact, type ContactTrace } from './push-test-helpers.ts';
+import { traceContact, bodyPropOverlaps, describeOverlaps, type ContactTrace } from './push-test-helpers.ts';
 
 const SETUP = 'examples/intents/push-handover/push-turn-setup-in-reach.json'; // bàn x=800 trên gờ y=45, gốc cây x=1150
 const OPT = { assetsRoot: 'assets' };
@@ -24,8 +25,9 @@ const push = (character: string, over: Record<string, unknown> = {}): PhysicsInt
   id: 'p', type: 'push', character, prop: 'crate-1', forceN: 150, durationFrames: 56, direction: 1, hand: 'l', ...over,
 } as PhysicsIntent);
 
-/** Độ cao (trên mặt gờ) của gối, hông, ngực = hông + 0,7·(vai − hông), theo FK tư thế đứng của rig. */
-function bodyHeights(film: Film, who: string): Record<'knee' | 'hip' | 'chest', number> {
+type Height = 'knee' | 'thigh' | 'hip' | 'chest';
+/** Độ cao (trên mặt gờ) của gối, giữa đùi = gối + 0,55·(hông − gối), hông, ngực = hông + 0,7·(vai − hông), theo FK đứng. */
+function bodyHeights(film: Film, who: string): Record<Height, number> {
   const ci = film.data.characters.findIndex((c) => c.id === who);
   const c = film.data.characters[ci]!;
   const st = characterState(film, ci, 0);
@@ -34,14 +36,15 @@ function bodyHeights(film: Film, who: string): Record<'knee' | 'hip' | 'chest', 
   const surfY = film.data.stage.surfaces.find((s) => s.id === c.on)!.y;
   const y = (b: string) => st.root[1] + fk.find((q) => q.bone === b)!.pos[1] * c.scale - surfY;
   const hip = y('thigh.l');
-  return { knee: y('shin.l'), hip, chest: hip + 0.7 * (y('upper-arm.l') - hip) };
+  const knee = y('shin.l');
+  return { knee, thigh: knee + 0.55 * (hip - knee), hip, chest: hip + 0.7 * (y('upper-arm.l') - hip) };
 }
 
 /**
  * Bàn của cảnh, scale để tâm dải thân chịu lực đúng độ cao đích; mép gần cách gốc nhân vật `gap` px. Người kia đứng xa,
  * gốc cây dời ra x+700 để vật phóng to không chồng vật cản (cảnh dựng sai — Rapier sẽ đẩy bật vật trước khi có lực).
  */
-function scene(who: string, height: 'knee' | 'hip' | 'chest', gap: number, mutate: (d: FilmData) => void = () => {}): FilmData {
+function scene(who: string, height: Height, gap: number, mutate: (d: FilmData) => void = () => {}): FilmData {
   const d0 = base();
   const f0 = compilePhysicsIntents(d0, [], OPT).film!;
   const h = bodyHeights(f0, who)[height];
@@ -59,6 +62,10 @@ function scene(who: string, height: 'knee' | 'hip' | 'chest', gap: number, mutat
   return d;
 }
 
+function assertClean(film: Film, label: string): void {
+  const o = bodyPropOverlaps(film, 'p');
+  assert.equal(o.size, 0, `${label}: body overlaps the prop ink: ${describeOverlaps(o)}`);
+}
 function assertThreePhases(t: ContactTrace, label: string): void {
   assert.ok(t.firstContactFrame > t.start, `${label}: reach phase missing (first contact f${t.firstContactFrame}, start f${t.start})`);
   assert.ok(t.firstContactFrame <= t.attachFrame, `${label}: hand not on the outline at attach f${t.attachFrame} (first contact f${t.firstContactFrame})`);
@@ -68,30 +75,42 @@ function assertThreePhases(t: ContactTrace, label: string): void {
   assert.ok(t.releaseFrame > t.end - 1, `${label}: hand left the outline before force ended (release f${t.releaseFrame}, end f${t.end})`);
 }
 
-// Chỗ đứng (mép gần cách gốc) tìm bằng quét 10 px trên chính pipeline; ghi lại ca gần nhất với tới được.
-const REACHABLE: [string, 'knee' | 'hip' | 'chest', number][] = [
-  ['lan', 'knee', 60], ['lan', 'hip', 0], ['lan', 'chest', 160],
-  ['tam', 'hip', 30], ['tam', 'chest', 160],
+// Chỗ đứng (mép thân chịu lực cách gốc `gap` px) = chỗ gần nhất vừa với tới vừa sạch, tìm bằng quét 10 px trên pipeline.
+const REACHABLE: [string, Height, number, string][] = [
+  ['lan', 'thigh', 100, '0.1/0.6'], ['lan', 'hip', 90, '0.035/0'], ['lan', 'chest', 160, '0.035/0'],
+  ['tam', 'thigh', 110, '0.1/0.6'], ['tam', 'hip', 110, '0.035/0'], ['tam', 'chest', 160, '0.035/0'],
 ];
 
-test('Lượt 1: Lan & Tam push the table at knee / hip / chest height — reach (still prop) → contact + force (≤ 1 px world, pose and rendered sprite) → release', () => {
-  const postures: Record<string, string> = {};
-  for (const [who, height, gap] of REACHABLE) {
+test('Lượt 1: Lan & Tam push the table at mid-thigh / hip / chest height — reach (still prop) → contact + force (≤ 1 px world, pose and rendered sprite) → release, body clear of the prop', () => {
+  for (const [who, height, gap, posture] of REACHABLE) {
     const label = `${who} ${height}`;
     const res = compilePhysicsIntents(scene(who, height, gap), [push(who)], OPT);
     assert.equal(res.status, 'SUCCESS', `${label}: ${JSON.stringify(res.steps)}`);
     const t = traceContact(res.film!, 'p');
     assertThreePhases(t, label);
-    postures[label] = `${t.posture.squatRatio}/${t.posture.leanScale}`;
+    assertClean(res.film!, label);
+    // Giữa đùi chỉ với tới nhờ chùng gối + nghiêng thân (bản 094ca33: INTERACTION_UNREACHABLE); hông/ngực giữ tư thế đứng.
+    assert.equal(`${t.posture.squatRatio}/${t.posture.leanScale}`, posture, label);
   }
-  // Điểm tì ngang gối chỉ với tới được nhờ chùng gối + nghiêng thân; ngang hông/ngực giữ tư thế đứng (không gắng sức thừa).
-  assert.equal(postures['lan knee'], '0.38/0.6');
-  assert.equal(postures['lan chest'], '0.035/0');
-  assert.equal(postures['tam chest'], '0.035/0');
 });
 
-test('Lượt 1: direction swap (Lan faces left, knee height) and pull keep the hand on the real outline before force', () => {
-  const left = scene('lan', 'knee', 60, (d) => {
+test('Lượt 1 limit: knee height — the hand reaches only in the deepest posture, and then the thighs/shins overlap the prop at every reaching stance (rig has no waist bend)', () => {
+  for (const gap of [60, 70]) {
+    const res = compilePhysicsIntents(scene('lan', 'knee', gap), [push('lan')], OPT);
+    assert.equal(res.status, 'SUCCESS', JSON.stringify(res.steps));
+    const t = traceContact(res.film!, 'p');
+    assertThreePhases(t, `lan knee gap ${gap}`);
+    assert.equal(`${t.posture.squatRatio}/${t.posture.leanScale}`, '0.38/0.6');
+    const o = bodyPropOverlaps(res.film!, 'p');
+    assert.ok([...o.keys()].some((k) => /^(thigh|shin)\.l×/.test(k)), `gap ${gap}: ${describeOverlaps(o)}`);
+  }
+  // Lùi thêm 10 px (gap 80) là ngoài tầm ở mọi tư thế.
+  const far = compilePhysicsIntents(scene('lan', 'knee', 80), [push('lan')], OPT);
+  assert.equal(far.steps[0]!.code, 'INTERACTION_UNREACHABLE', far.steps[0]!.reason);
+});
+
+test('Lượt 1: direction swap (Lan faces left, mid-thigh) and pull keep the hand on the real outline before force', () => {
+  const left = scene('lan', 'thigh', 100, (d) => {
     const lan = d.characters.find((c) => c.id === 'lan')!;
     const prop = d.props.find((p) => p.id === 'crate-1')!;
     lan.facing = 'left';
@@ -100,15 +119,19 @@ test('Lượt 1: direction swap (Lan faces left, knee height) and pull keep the 
   });
   const resL = compilePhysicsIntents(left, [push('lan', { direction: -1 })], OPT);
   assert.equal(resL.status, 'SUCCESS', JSON.stringify(resL.steps));
-  assertThreePhases(traceContact(resL.film!, 'p'), 'lan knee facing left');
+  assertThreePhases(traceContact(resL.film!, 'p'), 'lan thigh facing left');
+  assertClean(resL.film!, 'lan thigh facing left');
 
-  const pull = compilePhysicsIntents(scene('tam', 'hip', 30), [push('tam', { type: 'pull', direction: -1, forceN: 120 })], OPT);
+  // Kéo cần chỗ đứng xa hơn đẩy ~30 px: bàn đi theo người lùi nhưng chân trước còn đứng yên tới bước kế (gap 110–130:
+  // foot.l chồng chân bàn vài frame) — giới hạn bước chân của pha kéo, ghi trong báo cáo Lượt 1.
+  const pull = compilePhysicsIntents(scene('tam', 'hip', 140), [push('tam', { type: 'pull', direction: -1, forceN: 120 })], OPT);
   assert.equal(pull.status, 'SUCCESS', JSON.stringify(pull.steps));
   assertThreePhases(traceContact(pull.film!, 'p'), 'tam hip pull');
+  assertClean(pull.film!, 'tam hip pull');
 });
 
 test('Lượt 1: blocked — the stump stops the table; contact holds up to the block, step reports WALL_BLOCKED', () => {
-  const blocked = scene('lan', 'hip', 0, (d) => {
+  const blocked = scene('lan', 'hip', 90, (d) => {
     const prop = d.props.find((p) => p.id === 'crate-1')!;
     for (const o of d.stage.obstacles ?? []) { o.x0 -= 700; o.x1 -= 700; }
     const stump = d.stage.obstacles!.find((o) => o.id === 'stump')!;
@@ -120,6 +143,7 @@ test('Lượt 1: blocked — the stump stops the table; contact holds up to the 
   const t = traceContact(res.film!, 'p');
   assert.ok(t.blockedFrame >= t.attachFrame, `blocked f${t.blockedFrame}`);
   assertThreePhases(t, 'lan hip blocked');
+  assertClean(res.film!, 'lan hip blocked');
 });
 
 test('Lượt 1: out of reach at every posture of rig.balance.pushReach — reason names the deepest posture and the joint limit', () => {
