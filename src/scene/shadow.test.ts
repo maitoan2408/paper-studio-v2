@@ -31,3 +31,18 @@ for (const [filmId, from, to] of [['m3-chase', 150, 226], ['m3-workflow-demo', 0
   }
   assert.ok(checked > 30, `${filmId}: checked ${checked} frames`);
 });
+
+test('m3-chase: ragdoll contact shadow near ledge edge stays on ledge (y=45), not pit-floor (y=-95)', () => {
+  const film = loadFilm('examples/films/m3-chase.json', 'assets');
+  const ci = film.data.characters.findIndex((c) => c.id === 'tam');
+  const c = film.data.characters[ci]!;
+  const ledge = film.data.stage.surfaces.find((s) => s.id === 'ledge')!;
+  for (const fr of [435, 460, 478, 485, 501]) {
+    const shadow = sampleFrame(film, fr).shapes?.find((s) => s.id === 'shadow:tam');
+    assert.ok(shadow, `expected shadow:tam at f${fr}`);
+    const meanSy = shadow.points.reduce((a, p) => a + p[1], 0) / shadow.points.length;
+    const want = projectAt(film, cameraAt(film, fr), 200, ledge.y, c.depth).sy;
+    assert.ok(Math.abs(meanSy - want) < 4, `f${fr}: ragdoll shadow at sy ${meanSy.toFixed(1)} must sit on ledge sy ${want.toFixed(1)}, not pit-floor`);
+  }
+});
+

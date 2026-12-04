@@ -80,9 +80,10 @@ const GOLDEN: Record<string, string> = {
   // Đẩy bắt đầu f263 (thay f268), handover x 670,00095. Khác bản trước ở f187–459 (lan), f263–322 (bàn).
   // P1: bật outlineCollider cho crate-1 ⇒ bàn trượt 150 px chạm khít gốc cây x=1150 (xóa khe 10 px), handover x 680.
   // P4: hợp nhất thế giới Rapier cho lantern-fall (outlineCollider) & ragdoll 15 đốt của Tam ⇒ xóa xuyên lồng 73,4 px qua thân/cẳng chân Tam.
-  // U3–U4: thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754, nghiêng tiếp tuyến bóng cầu cong, bóng ragdoll toàn thân & đạo cụ,
+  // U3–U4: thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754, nghiêng tiếp tuyến bóng cầu cong, bóng ragdoll toàn thân & đạo cụ
+  // (chọn mặt đỡ theo độ cao trung bình khớp xương để mũ/tay chìa qua mép bậc không kéo bóng xuống đáy hố),
   // vận tốc động năng sqrt(2K/M) chuẩn thứ nguyên px/s ⇒ Tam đạt nghỉ vật lý tại f478 (phim 502 frame).
-  'm3-chase': 'b3bf3102aae00da88aa6bdc0912eb062ba3f28b444738a675a09cdd51291104d',
+  'm3-chase': '014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

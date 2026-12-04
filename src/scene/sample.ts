@@ -251,7 +251,7 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
       }
       footX = Number.isFinite(bMinX) ? (bMinX + bMaxX) / 2 : st.root[0];
       footMinY = Number.isFinite(bMinY) ? bMinY : st.root[1];
-      footLineY = footMinY + 14 * c.scale;
+      footLineY = fk.length ? fk.reduce((acc, pt) => acc + st.root[1] + pt.pos[1] * c.scale, 0) / fk.length : st.root[1];
       baseRx = Math.max(32 * c.scale, ((bMaxX - bMinX) / 2) * 0.88) * (cs.radiusScale ?? 1);
     } else {
       const groundContacts = rig?.data.ground ?? [];
