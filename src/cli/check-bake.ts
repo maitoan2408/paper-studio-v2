@@ -136,7 +136,7 @@ for (const src of physicsDirs) {
       (c) => motionEdit(c, charPack, 'rig.json', (j) => (j.bones[0].maxDegPerFrame = (j.bones[0].maxDegPerFrame ?? 12) + 1)),
       new RegExp(`AUDIT FAIL AUDIT_BAKE_STALE: .*\\$\\.inputs\\.motion\\[${charPack}\\]\\.rig\\.sha256`),
     ]);
-    const packMotion = origBake.inputs?.motion?.find((m: any) => m.pack === charPack);
+    const packMotion = origBake.inputs?.motion?.find((m: any) => m.id === charPack);
     const eventClip = packMotion?.clips?.find((cl: any) => (readJson(join('assets', charPack, 'actions', `${cl.id}.json`)).events?.length ?? 0) > 0);
     if (eventClip) {
       cases.push([
@@ -151,9 +151,11 @@ for (const src of physicsDirs) {
       'interaction characterPoses edited AND re-hashed',
       (c) => {
         const b = readJson(c.bake);
-        const it = b.interactions.find((x: any) => x.characterPoses?.length > 0);
-        if (!it) throw new Error('no characterPoses in interaction bake');
-        it.characterPoses[Math.min(5, it.characterPoses.length - 1)].rootX += 1.0;
+        const it = b.interactions.find((x: any) => x.characterPoses?.some((cp: any) => Array.isArray(cp.root) || typeof cp.rootX === 'number'));
+        if (!it) throw new Error('no characterPoses with root/rootX in interaction bake');
+        const cp = it.characterPoses.find((p: any) => Array.isArray(p.root) || typeof p.rootX === 'number');
+        if (Array.isArray(cp.root)) cp.root[0] += 1.0;
+        else cp.rootX += 1.0;
         writeJson(c.bake, b);
         const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(b); writeJson(c.manifest, m);
       },
