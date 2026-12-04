@@ -21,7 +21,7 @@ import { ease } from './easing.ts';
 import type { Film } from '../schema/film.ts';
 import { restPivot, segmentAt } from './props.ts';
 import { terrainOf, type Terrain } from '../core/terrain.ts';
-import { planSingleJump, sampleJump, type JumpPlan, type JumpSample } from './jump.ts';
+import { characterBodyBox, planSingleJump, sampleJump, type JumpPlan, type JumpSample } from './jump.ts';
 
 /** Mặt đỡ (hình học) mà nhân vật ci đứng/đi trên đó (mặc định c.on; sau cú nhảy dùng mặt mới). */
 export function groundOf(film: Film, ci: number, surfaceId?: string): Terrain {
@@ -558,6 +558,31 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
     if (D === 0) fail('FILM_SCHEMA', where, 'toX equals the current position');
     const dir: 1 | -1 = w!.toX > x ? 1 : -1;
     const turnFrames = dir !== sign ? gait!.turnFrames : 0;
+
+    const plane = surf.plane ?? 'main';
+    const samePlaneObs = (film.data.stage.obstacles ?? []).filter((o) => (o.plane ?? 'main') === plane);
+    if (samePlaneObs.length > 0) {
+      const box = characterBodyBox(film, ci);
+      const samples = Math.max(1, Math.ceil(Math.abs(w!.toX - x) / 4));
+      for (let sIdx = 1; sIdx <= samples; sIdx++) {
+        const sx = x + (w!.toX - x) * (sIdx / samples);
+        const gy = T.height(sx);
+        const leftX = sx - box.halfWidth;
+        const rightX = sx + box.halfWidth;
+        const botY = gy + 2;
+        const topY = gy + box.footBelowHip + box.headAboveHip;
+        for (const o of samePlaneObs) {
+          if (rightX > o.x0 && leftX < o.x1 && topY > o.y0 && botY < o.y1) {
+            const safeX = dir > 0 ? o.x0 - box.halfWidth - 2 : o.x1 + box.halfWidth + 2;
+            fail(
+              'WALK_OBSTRUCTED',
+              where,
+              `${c.id} walking from x=${x.toFixed(1)} to x=${w!.toX.toFixed(1)} on "${surf.id}" hits obstacle "${o.id}" [${o.x0}..${o.x1}, ${o.y0}..${o.y1}]; stop at x ${dir > 0 ? '≤' : '≥'} ${safeX.toFixed(1)} or jump over it`,
+            );
+          }
+        }
+      }
+    }
 
     if ('speed' in w! && w!.speed !== undefined) {
       const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, D, turnFrames, legLength, where, curSurfaceId);

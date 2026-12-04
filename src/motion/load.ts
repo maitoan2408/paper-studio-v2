@@ -211,14 +211,15 @@ function smoothedLoadCurve(film: Film, ci: number): Float64Array {
   }
 
   const fps = film.data.output.fps;
-  const half = Math.max(3, Math.round(0.5 * carry.loadBlendSec * fps));
+  const win = Math.max(6, Math.round(carry.loadBlendSec * fps));
   for (let fr = 0; fr < N; fr++) {
     let num = 0;
     let den = 0;
-    for (let d = -half; d <= half; d++) {
-      const k = Math.max(0, Math.min(N - 1, fr + d));
-      const w = 0.5 * (1 + Math.cos((Math.PI * d) / (half + 1)));
-      num += w * raw[k]!;
+    for (let d = 0; d <= win; d++) {
+      const k = fr - d;
+      const v = k >= 0 ? raw[k]! : 0;
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * (d + 1)) / (win + 3)));
+      num += w * v;
       den += w;
     }
     out[fr] = den > 0 ? num / den : 0;
@@ -247,6 +248,32 @@ export function characterLoadAt(film: Film, ci: number, frame: number, legLength
   };
 }
 
+function convexPolygonsIntersect(a: readonly V2[], b: readonly V2[]): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!;
+      const q = poly[(i + 1) % poly.length]!;
+      const ax = -(q[1] - p[1]);
+      const ay = q[0] - p[0];
+      if (ax === 0 && ay === 0) continue;
+      let a0 = Infinity, a1 = -Infinity;
+      for (const v of a) {
+        const pr = v[0] * ax + v[1] * ay;
+        if (pr < a0) a0 = pr;
+        if (pr > a1) a1 = pr;
+      }
+      let b0 = Infinity, b1 = -Infinity;
+      for (const v of b) {
+        const pr = v[0] * ax + v[1] * ay;
+        if (pr < b0) b0 = pr;
+        if (pr > b1) b1 = pr;
+      }
+      if (a1 <= b0 || b1 <= a0) return false;
+    }
+  }
+  return true;
+}
+
 /** Kiểm mọi đạo cụ đang được cầm không xuyên vật cản tĩnh trên cùng mặt phẳng vật lý (fail closed CARRY_OBSTRUCTED). */
 export function checkCarryObstacles(
   film: Film,
@@ -272,7 +299,7 @@ export function checkCarryObstacles(
       const piv = propPivot(film, p.id, fr, (ci, ct) => hand(ci, ct, fr));
       const ang = propAngle(film, p.id, fr);
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const q of basePts) {
+      const worldHull: V2[] = basePts.map((q) => {
         const l = artToLocal(q, a.pivot);
         const r = rotate([l[0] * p.scale, l[1] * p.scale], ang);
         const wx = piv[0] + r[0], wy = piv[1] + r[1];
@@ -280,9 +307,12 @@ export function checkCarryObstacles(
         if (wx > maxX) maxX = wx;
         if (wy < minY) minY = wy;
         if (wy > maxY) maxY = wy;
-      }
+        return [wx, wy] as V2;
+      });
       for (const o of relevant) {
-        if (maxX > o.x0 && minX < o.x1 && maxY > o.y0 && minY < o.y1) {
+        if (maxX <= o.x0 || minX >= o.x1 || maxY <= o.y0 || minY >= o.y1) continue;
+        const obsPoly: V2[] = [[o.x0, o.y0], [o.x1, o.y0], [o.x1, o.y1], [o.x0, o.y1]];
+        if (convexPolygonsIntersect(worldHull, obsPoly)) {
           fail(
             'CARRY_OBSTRUCTED',
             `film.props(${p.id}) frame ${fr}`,

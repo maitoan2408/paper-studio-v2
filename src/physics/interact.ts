@@ -91,6 +91,8 @@ export interface InteractionBake {
   character: string;
   /** Quỹ đạo đạo cụ theo từng frame phim [0..N-1] kể từ frame hoạt động (hoặc undefined trước khi bắt đầu). */
   propPoses: (PropFramePose | undefined)[];
+  /** Quỹ đạo của các đạo cụ khác cùng mặt phẳng bị va đẩy dây chuyền trong tương tác này (chỉ ghi khi thực sự dịch chuyển). */
+  secondaryPropPoses?: Map<string, (PropFramePose | undefined)[]>;
   /** Ghi đè trạng thái nhân vật theo frame phim [0..N-1]. */
   charOverrides: (CharFrameOverride | undefined)[];
   /** Thông số chẩn đoán/kiểm thử (push/pull). */
@@ -559,16 +561,115 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const muChar = surf.friction ?? 0.85;
   const fEff = Math.min(spec.forceN, mChar * g * muChar);
 
-  // Chặn người lùi đụng tường khi kéo (pull).
+  // Khung bao đứng của các nhân vật khác trên cùng mặt phẳng `plane` (chặn đẩy/kéo xuyên người).
+  const otherCharBoxes: { cx: number; cy: number; hw: number; hh: number }[] = [];
+  for (let oj = 0; oj < film.data.characters.length; oj++) {
+    if (oj === ci || isRagdollFrame(film, oj, preFrame)) continue;
+    const oc = film.data.characters[oj]!;
+    const oState = characterState(film, oj, preFrame, undefined, true);
+    const oSurfId = oState.walk.surfaceId ?? oc.on;
+    const oSurf = film.data.stage.surfaces.find((s) => s.id === oSurfId)!;
+    if ((oSurf.plane ?? 'main') !== plane) continue;
+    if (Math.abs(oc.depth - p.depth) > 0.15 || Math.abs(oc.depth - c.depth) > 0.15) continue;
+    const oRig = film.rigs.get(oc.pack)!;
+    const oPack = film.packs.get(oc.pack)!;
+    const oFk = forwardKinematics(oRig, oPack, oc.character, {
+      angle: (bn) => oState.angles.get(bn)!,
+      variant: (bn) => oState.variants.get(bn) ?? 'default',
+    });
+    const oSign = oState.fx >= 0 ? 1 : -1;
+    let xLo = Infinity, xHi = -Infinity, yLo = Infinity, yHi = -Infinity;
+    for (const pt of oFk) {
+      const px0 = oState.root[0] + oState.fx * pt.pos[0] * oc.scale;
+      const py0 = oState.root[1] + pt.pos[1] * oc.scale;
+      const wAng = oSign * pt.angle;
+      const a = pt.asset;
+      for (const q of [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]] as V2[]) {
+        const l = artToLocal(q, a.pivot);
+        const r = rotate([oSign * l[0] * oc.scale, l[1] * oc.scale], wAng);
+        const wx = px0 + r[0], wy = py0 + r[1];
+        if (wx < xLo) xLo = wx;
+        if (wx > xHi) xHi = wx;
+        if (wy < yLo) yLo = wy;
+        if (wy > yHi) yHi = wy;
+      }
+    }
+    const oHw = clamp((xHi - xLo) * 0.28, 18 * oc.scale, 55 * oc.scale);
+    const oHh = Math.max(30 * oc.scale, (yHi - yLo) * 0.48);
+    otherCharBoxes.push({ cx: oState.root[0], cy: yLo + oHh, hw: oHw, hh: oHh });
+  }
+
+  // Các đạo cụ khác đang nằm trên cùng mặt phẳng `plane` và cùng lớp giấy `depth` (va đẩy dây chuyền A → B).
+  interface OtherPropEntry {
+    id: string;
+    initPivot: V2;
+    initAngle: number;
+    propSurf: StageSurface;
+    hw: number;
+    hh: number;
+    cxOff: number;
+    cyOff: number;
+    outlineHullBody: V2[] | null;
+    massKg: number;
+    simEnd: number;
+  }
+  const otherPropSpecs: OtherPropEntry[] = [];
+  for (const q of film.data.props) {
+    if (q.id === p.id) continue;
+    if (Math.abs(q.depth - p.depth) > 0.15) continue;
+    const segQ = segmentAt(film, q.id, spec.start);
+    if (segQ.holders.length > 0) continue;
+    const preIpQ = spec.start > 0 ? cache.get(film)?.propByFrame.get(q.id)?.[spec.start - 1] : undefined;
+    const isGroundedQ = preIpQ ? preIpQ.supported !== false : Boolean(segQ.drop || segQ.placed || q.on);
+    if (!isGroundedQ) continue;
+    const qInit = propInitialStateAt(film, q.id, spec.start, `film.interactions(${spec.id})`, false, surf);
+    if ((qInit.surface.plane ?? 'main') !== plane) continue;
+    const qAsset = film.assets.get(q.asset)!;
+    const qb = propLocalBounds(film, q.id, qInit.angle);
+    const qHw = Math.max(4, (qb.maxX - qb.minX) / 2);
+    const qHh = Math.max(4, (qb.maxY - qb.minY) / 2);
+    const qCxOff = (qb.minX + qb.maxX) / 2;
+    const qCyOff = (qb.minY + qb.maxY) / 2;
+    const qHull = q.outlineCollider
+      ? propOutlineArt(film, q.id).map((pt) => {
+          const l = artToLocal(pt, qAsset.pivot);
+          const loc = rotate([l[0] * q.scale, l[1] * q.scale], qInit.angle);
+          return [(loc[0] - qCxOff) / ppm, (loc[1] - qCyOff) / ppm] as V2;
+        })
+      : null;
+    otherPropSpecs.push({
+      id: q.id,
+      initPivot: qInit.pivot,
+      initAngle: qInit.angle,
+      propSurf: qInit.surface,
+      hw: qHw,
+      hh: qHh,
+      cxOff: qCxOff,
+      cyOff: qCyOff,
+      outlineHullBody: qHull && polygonArea(qHull) * ppm * ppm >= 1 ? qHull : null,
+      massKg: q.massKg ?? 5.0,
+      simEnd: nextGripFrameOf(film, q.id, spec.start),
+    });
+  }
+
+  // Chặn người lùi đụng tường / nhân vật khác khi kéo (pull), và giữ chân người không bước hụt khỏi mép mặt đỡ `surf` khi đẩy.
   const rearWallLimit = (() => {
-    const relevant = (film.data.stage.obstacles ?? []).filter((o) => (o.plane ?? 'main') === plane && o.y0 < preChar.root[1] + 80 * c.scale && o.y1 > surf.y + 10);
+    const obsBoxes = [
+      ...(film.data.stage.obstacles ?? [])
+        .filter((o) => (o.plane ?? 'main') === plane && o.y0 < preChar.root[1] + 80 * c.scale && o.y1 > surf.y + 10)
+        .map((o) => ({ x0: o.x0, x1: o.x1 })),
+      ...otherCharBoxes
+        .filter((cb) => cb.cy - cb.hh < preChar.root[1] + 80 * c.scale && cb.cy + cb.hh > surf.y + 10)
+        .map((cb) => ({ x0: cb.cx - cb.hw, x1: cb.cx + cb.hw })),
+    ];
     if (dir < 0) {
-      const leftWalls = relevant.filter((o) => o.x1 <= preChar.root[0] - 25 * c.scale);
+      const leftWalls = obsBoxes.filter((o) => o.x1 <= preChar.root[0] - 25 * c.scale);
       return leftWalls.length ? Math.max(...leftWalls.map((o) => o.x1)) + 35 * c.scale : surf.x0 + 35 * c.scale;
     }
-    const rightWalls = relevant.filter((o) => o.x0 >= preChar.root[0] + 25 * c.scale);
+    const rightWalls = obsBoxes.filter((o) => o.x0 >= preChar.root[0] + 25 * c.scale);
     return rightWalls.length ? Math.min(...rightWalls.map((o) => o.x0)) - 35 * c.scale : surf.x1 - 35 * c.scale;
   })();
+  const frontEdgeLimit = dir > 0 ? surf.x1 - 35 * c.scale : surf.x0 + 35 * c.scale;
 
   const rampF = Math.min(8, Math.max(4, Math.floor(spec.durationFrames / 4)));
   // Pha vươn tay (không lực) → bám (tay đã chạm vật thật) mới truyền lực → nhả (vật còn trôi theo động lượng).
@@ -581,14 +682,18 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const legWorldM = (legL * c.scale) / ppm;
   const vMaxPushM = Math.max(0.7, 0.36 * Math.sqrt(g * legWorldM));
   const samePlaneSurfaces = film.data.stage.surfaces.filter((s) => (s.plane ?? 'main') === plane);
+  const hasGroundUnder = (wx: number, bottomY: number): boolean =>
+    samePlaneSurfaces.some((s) => wx >= s.x0 && wx <= s.x1 && Math.abs(bottomY - terrainOf(s).height(wx)) <= 18);
 
   // Mô phỏng vật + quỹ đạo gốc/bước chân cho một độ dài pha vươn (lực chỉ từ attachFrame). Pha vươn cơ sở như cũ; chỉ khi
   // tư thế với tay vượt maxDegPerFrame mới thử vươn chậm hơn (mốc bám muộn hơn ⇒ mô phỏng lại, vẫn tất định).
   const simulatePlan = (reachRampF: number) => {
     const propPoses: (PropFramePose | undefined)[] = new Array(N);
+    const secondaryPropPoses = new Map<string, (PropFramePose | undefined)[]>();
     const charXs = new Array<number>(N).fill(preChar.root[0]);
     let blockedByWall = false;
     let blockedFrame = -1;
+    let detachFrame = endFrame;
     const attachFrame = spec.start + reachRampF - 1;
     const world = new RAPIER.World({ x: 0, y: -g });
     world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
@@ -596,6 +701,15 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     world.integrationParameters.dt = dt;
 
     const { wallHandles } = addStaticEnvironment(world, film, samePlaneSurfaces, plane, ppm);
+    for (const cb of otherCharBoxes) {
+      const charCol = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(cb.hw / ppm, cb.hh / ppm)
+          .setTranslation(cb.cx / ppm, cb.cy / ppm)
+          .setFriction(0.5)
+          .setRestitution(0),
+      );
+      wallHandles.add(charCol.handle);
+    }
 
     const initX = initPivot[0] + cxOff;
     const propGroundY = terrainOf(propSurf).height(clamp(initPivot[0], propSurf.x0, propSurf.x1));
@@ -617,9 +731,56 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       .setRestitution(0);
     const propCol = world.createCollider(colDesc, body);
 
+    const otherActors = otherPropSpecs.map((op) => {
+      const ox = op.initPivot[0] + op.cxOff;
+      const oGroundY = terrainOf(op.propSurf).height(clamp(op.initPivot[0], op.propSurf.x0, op.propSurf.x1));
+      const oy = Math.max(oGroundY + op.hh, op.initPivot[1] + op.cyOff);
+      const orb = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(ox / ppm, oy / ppm)
+          .setCcdEnabled(true)
+          .setCanSleep(false)
+          .lockRotations()
+          .setLinearDamping(0.06),
+      );
+      const oBase = op.outlineHullBody
+        ? RAPIER.ColliderDesc.convexHull(new Float32Array(op.outlineHullBody.flatMap((q) => [q[0], q[1]])))
+        : RAPIER.ColliderDesc.cuboid(op.hw / ppm, op.hh / ppm);
+      const oCol = world.createCollider(
+        (oBase ?? RAPIER.ColliderDesc.cuboid(op.hw / ppm, op.hh / ppm))
+          .setMass(op.massKg)
+          .setFriction(muProp)
+          .setRestitution(0.05),
+        orb,
+      );
+      return {
+        spec: op,
+        rb: orb as ReturnType<typeof world.createRigidBody> | null,
+        col: oCol as ReturnType<typeof world.createCollider> | null,
+        rotUnlocked: false,
+        moved: false,
+        poses: new Array<PropFramePose | undefined>(N),
+      };
+    });
+
+    let rotUnlocked = false;
+    let primaryAlive = true;
+    const maxSimEnd = Math.max(propSimEnd, ...otherPropSpecs.map((op) => op.simEnd));
+
     try {
-      for (let fr = spec.start; fr < propSimEnd; fr++) {
-        const active = fr < endFrame;
+      for (let fr = spec.start; fr < maxSimEnd; fr++) {
+        if (primaryAlive && fr === propSimEnd) {
+          world.removeRigidBody(body);
+          primaryAlive = false;
+        }
+        for (const oa of otherActors) {
+          if (oa.rb && fr === oa.spec.simEnd) {
+            world.removeRigidBody(oa.rb);
+            oa.rb = null;
+            oa.col = null;
+          }
+        }
+        const active = primaryAlive && fr < detachFrame;
         let env = 0;
         if (active && fr >= attachFrame) {
           const uIn = smooth01((fr - attachFrame + 1) / rampF);
@@ -628,56 +789,133 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
         }
         let hitWallNow = false;
         let supportedNow = false;
+        let charAtFrontEdge = false;
         for (let sub = 0; sub < SUBSTEPS; sub++) {
-          // Nếu kéo mà người đã chạm tường/mép phía sau → ngừng lực kéo.
-          const curPropX = body.translation().x * ppm - cxOff;
-          const curCharX = preChar.root[0] + (curPropX - initPivot[0]);
-          const charBlocked = spec.type === 'pull' && ((dir < 0 && curCharX <= rearWallLimit) || (dir > 0 && curCharX >= rearWallLimit));
-          body.resetForces(true);
-          if (active && !charBlocked && env > 0) {
-            const vAlong = body.linvel().x * dir;
-            const hill = clamp(1 - Math.max(0, vAlong) / vMaxPushM, 0, 1);
-            body.addForce({ x: dir * fEff * env * hill, y: 0 }, true);
+          if (primaryAlive) {
+            const curRotDeg = rotUnlocked ? body.rotation() * RAD : 0;
+            const curOff = curRotDeg === 0 ? ([cxOff, cyOff] as V2) : rotate([cxOff, cyOff], curRotDeg);
+            const curPropX = body.translation().x * ppm - curOff[0];
+            const curCharX = preChar.root[0] + (curPropX - initPivot[0]);
+            const charBlocked = spec.type === 'pull' && ((dir < 0 && curCharX <= rearWallLimit) || (dir > 0 && curCharX >= rearWallLimit));
+            charAtFrontEdge = spec.type === 'push' && ((dir > 0 && curCharX >= frontEdgeLimit) || (dir < 0 && curCharX <= frontEdgeLimit));
+            body.resetForces(true);
+            if (active && !charBlocked && !charAtFrontEdge && env > 0 && !rotUnlocked) {
+              const vAlong = body.linvel().x * dir;
+              const hill = clamp(1 - Math.max(0, vAlong) / vMaxPushM, 0, 1);
+              body.addForce({ x: dir * fEff * env * hill, y: 0 }, true);
+            }
           }
           world.step();
+          if (primaryAlive && !rotUnlocked) {
+            const comX = body.translation().x * ppm;
+            const comY = body.translation().y * ppm;
+            if (!hasGroundUnder(comX, comY - hh)) {
+              rotUnlocked = true;
+              body.lockRotations(false, true);
+              const tipDir = Math.sign(body.linvel().x) || dir;
+              if (Math.abs(body.angvel()) < 0.2) {
+                body.setAngvel(-tipDir * clamp(Math.abs(body.linvel().x) * 0.9 + 0.55, 0.55, 2.2), true);
+              }
+            }
+          }
+          for (const oa of otherActors) {
+            if (oa.rb && !oa.rotUnlocked) {
+              const oComX = oa.rb.translation().x * ppm;
+              const oComY = oa.rb.translation().y * ppm;
+              if (!hasGroundUnder(oComX, oComY - oa.spec.hh)) {
+                oa.rotUnlocked = true;
+                oa.rb.lockRotations(false, true);
+                const tipDir = Math.sign(oa.rb.linvel().x) || dir;
+                if (Math.abs(oa.rb.angvel()) < 0.2) {
+                  oa.rb.setAngvel(-tipDir * clamp(Math.abs(oa.rb.linvel().x) * 0.9 + 0.55, 0.55, 2.2), true);
+                }
+              }
+            }
+          }
           if (active) {
             for (const wh of wallHandles) {
               const wc = world.getCollider(wh);
               if (!wc) continue;
-              world.contactPair(propCol, wc, (m) => {
+              world.contactPair(propCol, wc, (m, flipped) => {
+                const n = m.normal();
+                const nxPushOnProp = flipped ? n.x : -n.x;
+                if (nxPushOnProp * dir > -0.3) return;
                 for (let k = 0; k < m.numContacts(); k++) {
                   if (m.contactImpulse(k) > 1e-4) hitWallNow = true;
                 }
               });
             }
           }
-          if (sub === SUBSTEPS - 1) {
+          if (sub === SUBSTEPS - 1 && primaryAlive) {
             supportedNow = isColliderSupported(world, propCol);
           }
         }
-        const tr = body.translation();
-        const lv = body.linvel();
-        const px = tr.x * ppm - cxOff;
-        const py = tr.y * ppm - cyOff;
-        const vx = lv.x * ppm;
-        const vy = lv.y * ppm;
-        propPoses[fr] = { frame: fr, x: px, y: py, angle: initAngle, vx, vy, supported: supportedNow };
-        if (hitWallNow && Math.abs(vx) < 4) {
-          blockedByWall = true;
-          if (blockedFrame < 0) blockedFrame = fr;
-        }
-        if (active) {
-          const nextCharX = preChar.root[0] + (px - initPivot[0]);
-          charXs[fr] = dir < 0 ? Math.max(rearWallLimit, nextCharX) : Math.min(rearWallLimit, nextCharX);
+        if (primaryAlive) {
+          const tr = body.translation();
+          const lv = body.linvel();
+          const rotDeg = rotUnlocked ? body.rotation() * RAD : 0;
+          const curOff = rotDeg === 0 ? ([cxOff, cyOff] as V2) : rotate([cxOff, cyOff], rotDeg);
+          const px = tr.x * ppm - curOff[0];
+          const py = tr.y * ppm - curOff[1];
+          const curAngle = rotDeg === 0 ? initAngle : wrapDeg(initAngle + rotDeg);
+          const vx = lv.x * ppm;
+          const vy = lv.y * ppm;
+          propPoses[fr] = { frame: fr, x: px, y: py, angle: curAngle, vx, vy, supported: supportedNow };
+          if (fr >= attachFrame && hitWallNow && Math.abs(vx) < 4) {
+            blockedByWall = true;
+            if (blockedFrame < 0) blockedFrame = fr;
+          }
+          if ((rotUnlocked && (Math.abs(rotDeg) > 2.5 || initPivot[1] - py > 6)) || (charAtFrontEdge && rotUnlocked)) {
+            if (fr < detachFrame) detachFrame = Math.max(attachFrame + 2, fr);
+          }
+          if (fr < detachFrame) {
+            const nextCharX = preChar.root[0] + (px - initPivot[0]);
+            if (spec.type === 'pull') {
+              charXs[fr] = dir < 0 ? Math.max(rearWallLimit, nextCharX) : Math.min(rearWallLimit, nextCharX);
+            } else {
+              charXs[fr] = dir > 0 ? Math.min(frontEdgeLimit, nextCharX) : Math.max(frontEdgeLimit, nextCharX);
+            }
+          } else {
+            charXs[fr] = charXs[Math.max(0, fr - 1)]!;
+          }
         } else {
-          charXs[fr] = charXs[fr - 1]!;
+          charXs[fr] = charXs[Math.max(0, fr - 1)]!;
+        }
+
+        for (const oa of otherActors) {
+          if (!oa.rb || !oa.col) continue;
+          const otr = oa.rb.translation();
+          const olv = oa.rb.linvel();
+          const oRotDeg = oa.rotUnlocked ? oa.rb.rotation() * RAD : 0;
+          const oOff = oRotDeg === 0 ? ([oa.spec.cxOff, oa.spec.cyOff] as V2) : rotate([oa.spec.cxOff, oa.spec.cyOff], oRotDeg);
+          const opx = otr.x * ppm - oOff[0];
+          const opy = otr.y * ppm - oOff[1];
+          const oAng = oRotDeg === 0 ? oa.spec.initAngle : wrapDeg(oa.spec.initAngle + oRotDeg);
+          if (!oa.moved && (Math.hypot(opx - oa.spec.initPivot[0], opy - oa.spec.initPivot[1]) > 0.05 || Math.abs(oRotDeg) > 0.05)) {
+            oa.moved = true;
+          }
+          if (oa.moved) {
+            oa.poses[fr] = {
+              frame: fr,
+              x: opx,
+              y: opy,
+              angle: oAng,
+              vx: olv.x * ppm,
+              vy: olv.y * ppm,
+              supported: isColliderSupported(world, oa.col),
+            };
+          }
         }
       }
-      for (let fr = propSimEnd; fr < N; fr++) {
+      for (let fr = maxSimEnd; fr < N; fr++) {
         charXs[fr] = charXs[Math.max(0, fr - 1)]!;
       }
     } finally {
       world.free();
+    }
+
+    for (const oa of otherActors) {
+      if (oa.moved) secondaryPropPoses.set(oa.spec.id, oa.poses);
     }
 
     // Sinh bước chân khóa sàn từ quỹ đạo charXs.
@@ -708,7 +946,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       }
     }
     const overrideEnd = spec.handover ? controlEnd : N;
-    return { reachRampF, attachFrame, propPoses, charXs, steps, blockedByWall, blockedFrame, controlEnd, finalRootX, overrideEnd };
+    return { reachRampF, attachFrame, detachFrame, propPoses, secondaryPropPoses, charXs, steps, blockedByWall, blockedFrame, controlEnd, finalRootX, overrideEnd };
   };
   type Plan = ReturnType<typeof simulatePlan>;
   const planCache = new Map<number, Plan>();
@@ -727,24 +965,26 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   // nghiêng thân = bội số pushBones giữ suốt pha vươn + lực. Thử theo thứ tự ít gắng sức trước; tư thế đầu = hành vi cũ.
   type Posture = { squatRatio: number; leanScale: number };
   const buildOverrides = (locals: V2[], posture: Posture, plan: Plan): (CharFrameOverride | undefined)[] => {
-    const { propPoses, charXs, steps, attachFrame, reachRampF, overrideEnd } = plan;
+    const { propPoses, charXs, steps, attachFrame, detachFrame, reachRampF, overrideEnd } = plan;
     const ov: (CharFrameOverride | undefined)[] = new Array(N);
     const at = (fr: number, k: number): V2 => {
-      const pp = propPoses[Math.min(fr, endFrame - 1)]!;
-      return [pp.x + locals[k]![0], pp.y + locals[k]![1]];
+      const pp = propPoses[Math.min(fr, detachFrame - 1)]!;
+      const dAng = wrapDeg(pp.angle - initAngle);
+      const rLoc = dAng === 0 ? locals[k]! : rotate(locals[k]!, dAng);
+      return [pp.x + rLoc[0], pp.y + rLoc[1]];
     };
     for (let fr = spec.start; fr < overrideEnd; fr++) {
       let env = 0;
-      if (fr >= attachFrame && fr < endFrame) env = Math.min(smooth01((fr - attachFrame + 1) / rampF), smooth01((endFrame - fr) / rampF));
+      if (fr >= attachFrame && fr < detachFrame) env = Math.min(smooth01((fr - attachFrame + 1) / rampF), smooth01((detachFrame - fr) / rampF));
       const boneOffsets = new Map<string, number>();
-      const squatEnv = fr < endFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - endFrame + 1) / settleAfter);
+      const squatEnv = fr < detachFrame ? clamp(smooth01((fr - spec.start + 1) / reachRampF), 0, 1) : clamp(1 - smooth01((fr - detachFrame + 1) / settleAfter), 0, 1);
       // Nghiêng tư thế (giữ suốt pha vươn + lực) cộng nghiêng lực; leanScale 0 ⇒ đúng biểu thức nghiêng lực cũ (bit-identical).
       if (env > 1e-6 || (posture.leanScale > 0 && squatEnv > 1e-6)) for (const pb of balance.pushBones) boneOffsets.set(pb.bone, pb.deg * posture.leanScale * squatEnv + pb.deg * leanSign * forceNorm * env);
       const handTargets: { contact: string; world: V2; weight: number }[] = [];
-      if (fr < endFrame + settleAfter) {
+      if (fr < detachFrame + settleAfter) {
         // Vươn tới điểm thật (vật đứng yên) → trọng số 1 từ attachFrame → nhả: tay rời điểm cuối cùng đã bám.
-        const reachW = fr < endFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - endFrame + 1) / settleAfter);
-        if (reachW > 1e-4) contacts.forEach((ct, k) => handTargets.push({ contact: ct, world: at(fr, k), weight: fr >= attachFrame && fr < endFrame ? 1 : reachW }));
+        const reachW = fr < detachFrame ? smooth01((fr - spec.start + 1) / reachRampF) : 1 - smooth01((fr - detachFrame + 1) / settleAfter);
+        if (reachW > 1e-4) contacts.forEach((ct, k) => handTargets.push({ contact: ct, world: at(fr, k), weight: fr >= attachFrame && fr < detachFrame ? 1 : reachW }));
       }
       ov[fr] = { mode: spec.type, rootX: charXs[fr]!, fx: faceSign, boneOffsets, squatArt: posture.squatRatio * legL * squatEnv, feet: steps[fr], handTargets };
     }
@@ -864,7 +1104,12 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       for (const reachLen of reachLens) {
         const plan = planFor(reachLen);
         const ov = buildOverrides(locs, posture, plan);
-        const { err, why } = probeHandContact(film, ci, ov, contacts, plan.attachFrame, endFrame, (fr, k) => [plan.propPoses[fr]!.x + locs[k]![0], plan.propPoses[fr]!.y + locs[k]![1]]);
+        const { err, why } = probeHandContact(film, ci, ov, contacts, plan.attachFrame, plan.detachFrame, (fr, k) => {
+          const pp = plan.propPoses[fr]!;
+          const dAng = wrapDeg(pp.angle - initAngle);
+          const rLoc = dAng === 0 ? locs[k]! : rotate(locs[k]!, dAng);
+          return [pp.x + rLoc[0], pp.y + rLoc[1]];
+        });
         lastErr = Math.min(lastErr, err);
         if (err > CONTACT_TOL_PX) {
           whys.push(`${postureLabel(posture)}: ${why || `error ${err.toFixed(2)} px > ${CONTACT_TOL_PX}`}`);
@@ -914,7 +1159,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     fail('INTERACTION_UNREACHABLE', `film.interactions(${spec.id})`, `${c.id} ${contacts.join('+')} cannot reach the real outline of "${p.id}" from x=${preChar.root[0].toFixed(1)}: ${why}; ${where}`);
   }
   const charOverrides = chosen.ov;
-  const { propPoses, charXs, blockedByWall, blockedFrame, attachFrame, controlEnd, finalRootX } = chosen.plan;
+  const { propPoses, secondaryPropPoses, charXs, blockedByWall, blockedFrame, attachFrame, controlEnd, finalRootX } = chosen.plan;
 
   const endPropX = propPoses[propSimEnd - 1]?.x ?? initPivot[0];
   const endCharX = charXs[N - 1] ?? preChar.root[0];
@@ -924,6 +1169,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     prop: p.id,
     character: c.id,
     propPoses,
+    ...(secondaryPropPoses.size > 0 ? { secondaryPropPoses } : {}),
     charOverrides,
     push: {
       start: spec.start,
@@ -1798,6 +2044,14 @@ export function interactionWorld(film: Film): WorldResult {
     let pf = propByFrame.get(bake.prop);
     if (!pf) propByFrame.set(bake.prop, (pf = new Array(N)));
     for (let fr = 0; fr < N; fr++) if (bake.propPoses[fr]) pf[fr] = bake.propPoses[fr];
+
+    if (bake.secondaryPropPoses) {
+      for (const [secId, secPoses] of bake.secondaryPropPoses) {
+        let spf = propByFrame.get(secId);
+        if (!spf) propByFrame.set(secId, (spf = new Array(N)));
+        for (let fr = 0; fr < N; fr++) if (secPoses[fr]) spf[fr] = secPoses[fr];
+      }
+    }
 
     let cf = charByFrame.get(ci);
     if (!cf) charByFrame.set(ci, (cf = new Array(N)));

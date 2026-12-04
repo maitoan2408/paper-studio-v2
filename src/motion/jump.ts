@@ -299,8 +299,11 @@ export function planSingleJump(
 
   const plane = s0.plane ?? 'main';
   const samePlaneObs = (film.data.stage.obstacles ?? []).filter((o) => (o.plane ?? 'main') === plane);
+  const midSurfaces = film.data.stage.surfaces.filter(
+    (s) => (s.plane ?? 'main') === plane && s.id !== s0.id && s.id !== s1.id && s.id !== j.fallOnto,
+  );
 
-  // Hàm quét thể tích 8 bước con/frame cho ứng viên airFrames.
+  // Hàm quét thể tích 8 bước con/frame cho ứng viên airFrames (cả obstacles lẫn các mặt đỡ trung gian cùng plane).
   const checkSweep = (nFrames: number): { vx0: number; vy0: number; obstacle?: { id: string; frame: number; detail: string } } => {
     const T = nFrames / fps;
     const vx0 = dx / T;
@@ -312,7 +315,8 @@ export function planSingleJump(
       const t = u * T;
       const x = fromX + vx0 * t;
       const hipY = takeoffHipY + vy0 * t - 0.5 * gPx * t * t;
-      const tuckPx = js.tuckRatio * Lw * Math.sin(Math.PI * u) ** 1.5;
+      const sWave = Math.sin(Math.PI * u);
+      const tuckPx = js.tuckRatio * Lw * (sWave * Math.sqrt(sWave));
       const topY = hipY + box.headAboveHip;
       const botY = hipY - box.footBelowHip + tuckPx;
       const leftX = x - box.halfWidth;
@@ -333,14 +337,38 @@ export function planSingleJump(
           };
         }
       }
+      for (const ms of midSurfaces) {
+        if (rightX > ms.x0 && leftX < ms.x1) {
+          const sTop = terrainOf(ms).height(Math.max(ms.x0, Math.min(ms.x1, x)));
+          const sBot = sTop - (ms.look?.thickness ?? 50);
+          if (topY > sBot && botY < sTop) {
+            return {
+              vx0,
+              vy0,
+              obstacle: {
+                id: ms.id,
+                frame: fr,
+                detail: `body [${leftX.toFixed(1)}..${rightX.toFixed(1)}, ${botY.toFixed(1)}..${topY.toFixed(1)}] hits intermediate surface "${ms.id}" [${ms.x0}..${ms.x1}, ${sBot.toFixed(1)}..${sTop.toFixed(1)}]`,
+              },
+            };
+          }
+        }
+      }
     }
     return { vx0, vy0 };
   };
 
   let sweep = checkSweep(airFrames);
-  // Nếu trần thấp chặn vòng cung mặc định, thử hạ thấp vòng cung (nếu chưa chạm minFramesForVx) trước khi từ chối.
+  // Nếu trần thấp chặn vòng cung mặc định HOẶC rào thấp trên đất chặn chân, thử cả vòng cung thấp hơn lẫn cao hơn trong giới hạn vyMax & vxMax.
   if (sweep.obstacle && j.apexClearance === undefined) {
-    for (let cand = airFrames - 1; cand >= Math.max(6, minFramesForVx); cand--) {
+    const loCand = Math.max(6, minFramesForVx);
+    const hiCand = maxFramesForVy;
+    const cands: number[] = [];
+    for (let delta = 1; airFrames - delta >= loCand || airFrames + delta <= hiCand; delta++) {
+      if (airFrames - delta >= loCand) cands.push(airFrames - delta);
+      if (airFrames + delta <= hiCand) cands.push(airFrames + delta);
+    }
+    for (const cand of cands) {
       const T = cand / fps;
       const vy = (dy + 0.5 * gPx * T * T) / T;
       if (vy <= 0 || vy > vyMax) continue;
@@ -387,6 +415,32 @@ export function planSingleJump(
     const fallLandFrame = fallStartFrame + fallFrames;
     const fallVyLand = fallVy0 - gPx * tFall;
     const fallRecover = Math.max(recoverFrames, Math.round((js.recoverSec + 0.15) * fps));
+
+    // Quét vật cản cùng mặt phẳng trong suốt pha rơi trượt mép (edgeFall).
+    const SUB = 8;
+    const totalFallSub = fallFrames * SUB;
+    for (let s = 1; s < totalFallSub; s++) {
+      const u = s / totalFallSub;
+      const tf = u * tFall;
+      const fx = slipX + fallVx0 * tf;
+      const fHipY = slipHipY + fallVy0 * tf - 0.5 * gPx * tf * tf;
+      const sw = Math.max(0, Math.sin(Math.PI * u));
+      const tuckPx = js.tuckRatio * Lw * 0.75 * sw * sw * sw;
+      const topY = fHipY + box.headAboveHip;
+      const botY = fHipY - box.footBelowHip + tuckPx;
+      const leftX = fx - box.halfWidth;
+      const rightX = fx + box.halfWidth;
+      const fr = fallStartFrame + Math.floor(s / SUB);
+      for (const o of samePlaneObs) {
+        if (rightX > o.x0 && leftX < o.x1 && topY > o.y0 && botY < o.y1) {
+          fail(
+            'JUMP_OBSTRUCTED',
+            `${where} frame ${fr}`,
+            `${c.id} edgeFall [${leftX.toFixed(1)}..${rightX.toFixed(1)}, ${botY.toFixed(1)}..${topY.toFixed(1)}] hits obstacle "${o.id}" [${o.x0}..${o.x1}, ${o.y0}..${o.y1}]`,
+          );
+        }
+      }
+    }
 
     return {
       character: c.id,

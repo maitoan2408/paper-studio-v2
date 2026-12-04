@@ -223,6 +223,8 @@ interface Actor {
   hw: number;
   hh: number;
   surface: SurfaceData;
+  plane: string;
+  explicitMassKg?: number;
   body?: Body;
   shape?: Shape;
   rCom: number;
@@ -271,6 +273,7 @@ class WorldSim {
   private readonly N: number;
   private readonly actors: Actor[];
   private readonly byId = new Map<string, Actor>();
+  private readonly planeGroups = new Map<string, number>();
   private world: World | null = null;
   private readonly owner = new Map<number, { key: string; actor?: Actor }>();
   private readonly active: Actor[] = [];
@@ -285,17 +288,29 @@ class WorldSim {
 
   constructor(film: Film) {
     this.film = film;
+    this.groupForPlane('main');
     const drops = film.data.physics;
     this.N = film.data.output.durationFrames;
     this.actors = drops.map((d) => actorOf(film, d)).sort((a, b) => a.R - b.R || (a.d.prop < b.d.prop ? -1 : a.d.prop > b.d.prop ? 1 : 0));
     for (const a of this.actors) this.byId.set(a.d.id, a);
     const surfaceCount = new Set(drops.map((d) => d.onto)).size;
-    for (const a of this.actors) a.energyBound = this.actors.length > 1 || surfaceCount > 1;
+    const obsCount = (film.data.stage.obstacles ?? []).length;
+    for (const a of this.actors) a.energyBound = this.actors.length > 1 || surfaceCount > 1 || obsCount > 0;
     this.next = this.actors[0]?.R ?? this.N;
     const w0 = drops[0]?.world ?? { gravity: 9.81, pxPerMeter: 400 };
     this.ppm = w0.pxPerMeter;
     this.g = w0.gravity * this.ppm; // px/s²
     this.sepMax = this.g / (film.data.output.fps * SUBSTEPS); // dung sai vₙ của "đỡ" (xem contactsOf)
+  }
+
+  private groupForPlane(plane: string): number {
+    let g = this.planeGroups.get(plane);
+    if (g === undefined) {
+      const bit = 1 << Math.min(15, this.planeGroups.size);
+      g = (bit << 16) | bit;
+      this.planeGroups.set(plane, g);
+    }
+    return g;
   }
 
   pose(id: string, frame: number): DropPose {
@@ -380,10 +395,24 @@ class WorldSim {
       const c = world.createCollider(
         shape
           .setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
-          .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),
+          .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+          .setCollisionGroups(this.groupForPlane(surface.plane ?? 'main')),
         slab,
       );
       this.owner.set(c.handle, { key: `surface:${surface.id}` });
+    }
+    for (const o of [...(this.film.data.stage.obstacles ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const obBody = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(((o.x0 + o.x1) / 2) / ppm, ((o.y0 + o.y1) / 2) / ppm),
+      );
+      const obCol = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(((o.x1 - o.x0) / 2) / ppm, ((o.y1 - o.y0) / 2) / ppm)
+          .setFriction(0.5)
+          .setRestitution(0.05)
+          .setCollisionGroups(this.groupForPlane(o.plane ?? 'main')),
+        obBody,
+      );
+      this.owner.set(obCol.handle, { key: `obstacle:${o.id}` });
     }
   }
 
@@ -407,7 +436,7 @@ class WorldSim {
     for (const a of this.actors) {
       if (a.R !== fr) continue;
       release(this.film, a);
-      spawn(world, a, ppm);
+      spawn(world, a, ppm, this.groupForPlane(a.plane));
       this.owner.set(a.shape!.handle, { key: a.key, actor: a });
       this.active.push(a);
     }
@@ -448,7 +477,7 @@ class WorldSim {
 }
 
 export interface ContactEvent {
-  /** `surface:<id>` hoặc `prop:<id>`. */
+  /** `surface:<id>`, `obstacle:<id>` hoặc `prop:<id>`. */
   other: string;
   frame: number;
   substep: number;
@@ -500,8 +529,12 @@ function actorOf(film: Film, d: DropSpec): Actor {
     ? [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
     : collider.points.map((a) => { const l = artToLocal(a, asset.pivot); return [l[0] * prop.scale - c0[0], l[1] * prop.scale - c0[1]] as V2; });
   const surface = film.data.stage.surfaces.find((s) => s.id === d.onto)!;
+  const plane = surface.plane ?? 'main';
+  const explicitMassKg = d.body.massKg ?? prop.massKg;
   return {
-    d, key: `prop:${d.prop}`, path, where, R, end, c0, verts, collider, hw, hh, surface, rCom: 0, mass: 0, inertia: 0, energyBound: false,
+    d, key: `prop:${d.prop}`, path, where, R, end, c0, verts, collider, hw, hh, surface, plane,
+    ...(explicitMassKg !== undefined ? { explicitMassKg } : {}),
+    rCom: 0, mass: 0, inertia: 0, energyBound: false,
     poses: [], firstContact: null, firstContactPoints: [], contacts: [], wakes: [], calm: 0, lock: null, restFrame: -1, missCond: [], pushedByPropFrames: [],
   };
 }
@@ -515,7 +548,7 @@ function release(film: Film, a: Actor): void {
   a.v0 = [(p1[0] - p2[0]) * fps, (p1[1] - p2[1]) * fps];
 }
 
-function spawn(world: World, a: Actor, ppm: number): void {
+function spawn(world: World, a: Actor, ppm: number, planeGroup: number): void {
   const { d, c0, verts, collider, hw, hh } = a;
   const angle0 = a.angle0!;
   const p1 = a.p1!, v0 = a.v0!;
@@ -536,7 +569,10 @@ function spawn(world: World, a: Actor, ppm: number): void {
   const desc = collider.type === 'box' ? RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm) : RAPIER.ColliderDesc.convexHull(new Float32Array(verts.flatMap((v) => [v[0] / ppm, v[1] / ppm])));
   try {
     if (!desc) throw new Error('convexHull returned null');
-    a.shape = world.createCollider(desc.setDensity(d.body.density).setFriction(d.body.friction).setRestitution(d.body.restitution), a.body);
+    desc.setFriction(d.body.friction).setRestitution(d.body.restitution).setCollisionGroups(planeGroup);
+    if (a.explicitMassKg !== undefined) desc.setMass(a.explicitMassKg);
+    else desc.setDensity(d.body.density ?? 1.5);
+    a.shape = world.createCollider(desc, a.body);
   } catch (e) {
     fail('PHYSICS_COLLIDER', `${a.path}.body.collider`, `Rapier could not build the ${collider.type} collider of "${d.prop}" (${verts.length} points; ${(e as Error).message}) — the shape is too thin or degenerate`);
   }

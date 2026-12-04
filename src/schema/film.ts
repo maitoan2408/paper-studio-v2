@@ -119,7 +119,8 @@ const Drop = z
     world: z.object({ gravity: z.number().finite().positive().max(100), pxPerMeter: z.number().finite().positive().max(10000) }).strict(),
     body: z
       .object({
-        density: z.number().finite().positive(),
+        massKg: z.number().finite().positive().max(500).optional(),
+        density: z.number().finite().positive().optional(),
         friction: z.number().finite().min(0).max(2),
         restitution: z.number().finite().min(0).max(1),
         collider: Collider.optional(),

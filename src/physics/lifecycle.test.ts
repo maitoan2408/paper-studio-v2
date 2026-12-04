@@ -64,6 +64,7 @@ test('U1 chain 1 (Tam & Lan on lantern): pickUp → carry/moveTo → place → p
     { id: 'tam-pick', type: 'pickUp', character: 'tam', prop: 'item-1', hand: 'l', durationFrames: 124 },
     { id: 'tam-walk', type: 'moveTo', character: 'tam', toX: -215, speed: 110 },
     { id: 'tam-place', type: 'place', character: 'tam', prop: 'item-1', surface: 'bench', x: -60, hand: 'l', durationFrames: 136 },
+    { id: 'tam-clear', type: 'moveTo', character: 'tam', toX: -320, speed: 110 },
     // 2. Lan đi tới đứng ở x = 65 (bên phải đèn đang ở x = -60) rồi ĐẨY đèn sang trái (KHÔNG được đọc nhầm x = -280 của frame 0!)
     { id: 'lan-approach', type: 'moveTo', character: 'lan', start: 330, toX: 65, speed: 120 },
     { id: 'lan-push-1', type: 'push', character: 'lan', prop: 'item-1', durationFrames: 36, forceN: 95, direction: -1, hand: 'l' },

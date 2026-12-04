@@ -81,6 +81,10 @@ export interface PhysicsBakeRecord {
     prop: string;
     character: string;
     poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+    secondaryProps?: {
+      prop: string;
+      poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+    }[];
     /** Trạng thái nhân vật do tương tác điều khiển (đẩy/kéo/bước bù: rootX; ngã: root + góc mọi xương) — audit bắt sửa pose ragdoll. */
     characterPoses: CharacterPoseRecord[];
   }[];
@@ -142,6 +146,7 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
     const iIds = inters.map((x) => x.id).sort();
     base.interactions = iIds.map((id) => {
       const b = interactionBake(film, id);
+      const secEntries = b.secondaryPropPoses ? [...b.secondaryPropPoses.entries()].sort(([a], [b2]) => (a < b2 ? -1 : a > b2 ? 1 : 0)) : [];
       return {
         id,
         type: b.type,
@@ -150,6 +155,16 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
         poses: b.propPoses
           .filter((q): q is NonNullable<typeof q> => q !== undefined)
           .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+        ...(secEntries.length > 0
+          ? {
+              secondaryProps: secEntries.map(([secId, secPoses]) => ({
+                prop: secId,
+                poses: secPoses
+                  .filter((q): q is NonNullable<typeof q> => q !== undefined)
+                  .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+              })),
+            }
+          : {}),
         characterPoses: b.charOverrides.flatMap((o, frame) => {
           if (!o) return [];
           const rec: CharacterPoseRecord = { frame, mode: o.mode };
