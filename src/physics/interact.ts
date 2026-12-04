@@ -24,9 +24,12 @@ import { propBodyShapeArt, propOutlineArt } from '../motion/load.ts';
 import { propAngle, propTimeline, segmentAt, segRest } from '../motion/props.ts';
 import { RAPIER } from './rapier.ts';
 import { dropPose, REST_SPEED_PX, SLAB_PX, SUBSTEPS, SUPPORT_MIN_NY } from './drop.ts';
+import { intersects } from './hits.ts';
 
 /** Sai số tay–điểm tiếp xúc tối đa (px thế giới) ở frame nhân vật truyền lực (phiếu A0, 02-12-2026). */
 export const CONTACT_TOL_PX = 1;
+/** Tốc độ bay tối đa có thể mô phỏng tin cậy trên lưới rời rạc 24 fps × 8 bước con (50 m/s = 180 km/h; vượt ngưỡng báo IMPACT_OVERSPEED). */
+export const MAX_IMPACT_SPEED_MPS = 50;
 /** Bước quét độ cao điểm tiếp xúc trên đường bao (px thế giới) và số ứng viên thử bằng pose thật. */
 const CONTACT_SCAN_PX = 4;
 const MAX_CONTACT_PROBES = 12;
@@ -128,6 +131,8 @@ export interface InteractionBake {
     impactSubstep: number;
     impactPoint: V2 | null;
     impulseNs: number;
+    /** Độ biến thiên vận tốc tiếp xúc của vật phóng tại bước con va chạm (m/s, đã khử trọng lực g·dt). */
+    contactDeltaVMps?: number;
     direction: 1 | -1;
     reaction: 'none' | 'brace' | 'recover' | 'fall';
     recoverySteps: number;
@@ -1622,6 +1627,17 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   if (!balance) fail('INTERACTION_UNSUPPORTED', `film.interactions(${spec.id})`, `rig "${rig.data.id}" lacks rig.balance`);
 
   const p = film.data.props.find((x) => x.id === spec.prop)!;
+  const launchSpeedPx = Math.hypot(spec.velocity[0], spec.velocity[1]);
+  const launchSpeedMps = launchSpeedPx / ppm;
+  if (launchSpeedMps > MAX_IMPACT_SPEED_MPS + 1e-9) {
+    const maxPx = MAX_IMPACT_SPEED_MPS * ppm;
+    fail(
+      'IMPACT_OVERSPEED',
+      `film.interactions(${spec.id}).velocity`,
+      `projectile "${p.id}" speed ${launchSpeedPx.toFixed(1)} px/s (${launchSpeedMps.toFixed(1)} m/s) exceeds discrete simulation limit ${maxPx.toFixed(1)} px/s (${MAX_IMPACT_SPEED_MPS} m/s at ${fps} fps × ${SUBSTEPS} substeps)`,
+    );
+  }
+
   const ontoSurf = film.data.stage.surfaces.find((s) => s.id === spec.onto)!;
   const preFrame = Math.max(0, spec.launchFrame - 1);
   const preChar = characterState(film, ci, preFrame, undefined, true);
@@ -1641,41 +1657,44 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   );
   const propSimEnd = nextGripFrameOf(film, p.id, spec.launchFrame);
 
-  // Khung bao đứng của nhân vật tại frame launchFrame (suy trực tiếp từ FK & art — không hardcode số đo).
-  const fk0 = forwardKinematics(rig, pack, c.character, {
-    angle: (b) => preChar.angles.get(b)!,
-    variant: (b) => preChar.variants.get(b) ?? 'default',
-  });
+  // Đa giác thế giới 15 đốt xương thật của nhân vật (khớp 100% với hits.ts bodyParts — không dùng hộp xấp xỉ thu gọn).
+  const charBonePolysAt = (fr: number): V2[][] => {
+    const st = fr === preFrame ? preChar : characterState(film, ci, fr, undefined, true);
+    const fk = forwardKinematics(rig, pack, c.character, {
+      angle: (b) => st.angles.get(b)!,
+      variant: (b) => st.variants.get(b) ?? 'default',
+    });
+    const sgn = st.fx >= 0 ? 1 : -1;
+    const paper = Math.abs(st.fx);
+    const sc = c.scale;
+    return fk.map((pt) => {
+      const px = st.root[0] + st.fx * pt.pos[0] * sc;
+      const py = st.root[1] + pt.pos[1] * sc;
+      const sq = st.squash.get(pt.bone) ?? 1;
+      const a = pt.asset;
+      return ([[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]] as V2[]).map((q) => {
+        const l = artToLocal(q, a.pivot);
+        const r = rotate([sgn * sq * sc * l[0], sc * l[1]], sgn * pt.angle);
+        return [px + paper * r[0], py + r[1]] as V2;
+      });
+    });
+  };
+
   const sign = preChar.fx >= 0 ? 1 : -1;
+  const prePolys = charBonePolysAt(preFrame);
   let cMinX = Infinity, cMaxX = -Infinity, cMinY = Infinity, cMaxY = -Infinity;
-  for (const pt of fk0) {
-    const px = preChar.root[0] + preChar.fx * pt.pos[0] * c.scale;
-    const py = preChar.root[1] + pt.pos[1] * c.scale;
-    const wAng = sign * pt.angle;
-    const a = pt.asset;
-    for (const q of [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]] as V2[]) {
-      const l = artToLocal(q, a.pivot);
-      const r = rotate([sign * l[0] * c.scale, l[1] * c.scale], wAng);
-      const wx = px + r[0], wy = py + r[1];
+  for (const poly of prePolys) {
+    for (const [wx, wy] of poly) {
       if (wx < cMinX) cMinX = wx;
       if (wx > cMaxX) cMaxX = wx;
       if (wy < cMinY) cMinY = wy;
       if (wy > cMaxY) cMaxY = wy;
     }
   }
-  // Thu gọn nhẹ hộp đại diện thân (bỏ tay vung thừa ngang).
   const bodyCenterX = preChar.root[0];
   const bodyHw = clamp((cMaxX - cMinX) * 0.28, 18 * c.scale, 55 * c.scale);
   const bodyHh = Math.max(30 * c.scale, (cMaxY - cMinY) * 0.48);
   const bodyCenterY = cMinY + bodyHh;
-
-  const world = new RAPIER.World({ x: 0, y: -g });
-  world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
-  const dt = 1 / (fps * SUBSTEPS);
-  world.integrationParameters.dt = dt;
-
-  const envSurfaces = samePlane && charSurf.id !== ontoSurf.id ? [ontoSurf, charSurf] : [ontoSurf];
-  addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
 
   // Thân đạo cụ bay trong Rapier (hỗ trợ box / hull / outlineCollider đồng nhất với drop & push).
   const propAsset = film.assets.get(p.asset)!;
@@ -1688,6 +1707,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let hullScaled: V2[] | null = null;
   let boxHw = 4;
   let boxHh = 4;
+  let minProjHalfPx = 4;
   if (useHull) {
     const artPts = spec.body.collider?.type === 'hull' ? convexHull(spec.body.collider.points) : propOutlineArt(film, p.id);
     hullScaled = artPts.map((q) => {
@@ -1697,6 +1717,11 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     if (hullScaled.length < 3 || polygonArea(hullScaled) < 1) {
       fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `prop "${p.id}" collider hull has degenerate area (< 1 px²)`);
     }
+    const hMinX = Math.min(...hullScaled.map((q) => q[0]));
+    const hMaxX = Math.max(...hullScaled.map((q) => q[0]));
+    const hMinY = Math.min(...hullScaled.map((q) => q[1]));
+    const hMaxY = Math.max(...hullScaled.map((q) => q[1]));
+    minProjHalfPx = Math.max(4, Math.min((hMaxX - hMinX) / 2, (hMaxY - hMinY) / 2));
   } else {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const q of [[0, 0], [propAsset.width, 0], [propAsset.width, propAsset.height], [0, propAsset.height]] as V2[]) {
@@ -1709,9 +1734,40 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     }
     boxHw = Math.max(4, (maxX - minX) / 2);
     boxHh = Math.max(4, (maxY - minY) / 2);
+    minProjHalfPx = Math.min(boxHw, boxHh);
     pcx = (minX + maxX) / 2;
     pcy = (minY + maxY) / 2;
   }
+
+  const world = new RAPIER.World({ x: 0, y: -g });
+  world.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
+  const dt = 1 / (fps * SUBSTEPS);
+  // Chia mịn bước con theo điều kiện CFL dựa trên bán kính collider vật phóng (≤ 0,42 × bán bề rộng mỗi bước):
+  // giữ microSteps = 1 cho mọi vật/tốc độ thông thường, đồng thời khi microSteps > 1 tắt TOI-CCD phi đàn hồi của Rapier
+  // để toàn bộ dải tốc độ cao đều đi qua cùng bộ giải tiếp xúc đàn hồi có restitution đồng nhất.
+  const cflStepLimitM = Math.max(0.012, (minProjHalfPx / ppm) * 0.42);
+  const microSteps = launchSpeedMps * dt > cflStepLimitM ? Math.ceil((launchSpeedMps * dt) / cflStepLimitM) : 1;
+  const dtStep = dt / microSteps;
+  world.integrationParameters.dt = dtStep;
+
+  const envSurfaces = samePlane && charSurf.id !== ontoSurf.id ? [ontoSurf, charSurf] : [ontoSurf];
+  addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
+
+  const projLocalVerts: V2[] = hullScaled ?? [
+    [-boxHw, -boxHh],
+    [boxHw, -boxHh],
+    [boxHw, boxHh],
+    [-boxHw, boxHh],
+  ];
+  const projPolyWorld = (txM: number, tyM: number, angDeg: number): V2[] => {
+    const cxPx = txM * ppm;
+    const cyPx = tyM * ppm;
+    return projLocalVerts.map((pt) => {
+      const r = rotate(pt, angDeg);
+      return [cxPx + r[0], cyPx + r[1]] as V2;
+    });
+  };
+
   const makeProjColliderDesc = (groups?: number) => {
     let desc: InstanceType<typeof RAPIER.ColliderDesc>;
     if (hullScaled) {
@@ -1736,7 +1792,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       .setRotation(initAngle * DEG)
       .setLinvel(spec.velocity[0] / ppm, spec.velocity[1] / ppm)
       .setAngvel((spec.angularVel ?? 0) * DEG)
-      .setCcdEnabled(true)
+      .setCcdEnabled(microSteps === 1)
       .setCanSleep(false),
   );
   const projCol = world.createCollider(makeProjColliderDesc(), projBody);
@@ -1750,7 +1806,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         .setTranslation(bodyCenterX / ppm, bodyCenterY / ppm)
         .setGravityScale(0)
         .lockRotations()
-        .setCcdEnabled(true)
+        .setCcdEnabled(microSteps === 1)
         .setCanSleep(false),
     );
     proxyCol = world.createCollider(
@@ -1762,11 +1818,28 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     );
   }
 
+  interface SubSweepSample {
+    fr: number;
+    sub: number;
+    preTx: number;
+    preTy: number;
+    preAngDeg: number;
+    preVxM: number;
+    preVyM: number;
+    postTx: number;
+    postTy: number;
+    postAngDeg: number;
+    angVelRad: number;
+    frameStartPoly: V2[];
+  }
+  const sweepLog: SubSweepSample[] = [];
+
   const propPoses: (PropFramePose | undefined)[] = new Array(N);
   let impactFrame = -1;
   let impactSubstep = -1;
   let impactPoint: V2 | null = null;
   let impulseNs = 0;
+  let contactDeltaVMps: number | undefined;
   let impactDir: 1 | -1 = spec.velocity[0] >= 0 ? 1 : -1;
   let impactHeightRatio = 0.55;
   let transitionVxPx = 0;
@@ -1777,35 +1850,79 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   try {
     for (let fr = spec.launchFrame; fr < propSimEnd; fr++) {
       let supportedNow = false;
+      const initTrF = projBody.translation();
+      const frameStartPoly = samePlane && impactFrame < 0 ? projPolyWorld(initTrF.x, initTrF.y, projBody.rotation() * RAD) : [];
+
       for (let sub = 0; sub < SUBSTEPS; sub++) {
-        if (impactFrame < 0) preContactVxM = projBody.linvel().x;
-        world.step();
-        if (samePlane && proxyBody && proxyCol && impactFrame < 0) {
-          let hitImpulse = 0;
-          world.contactPair(projCol, proxyCol, (m) => {
-            for (let k = 0; k < m.numContacts(); k++) {
-              hitImpulse += m.contactImpulse(k);
+        const subStartTr = projBody.translation();
+        const subStartAngDeg = projBody.rotation() * RAD;
+        const subStartVxM = projBody.linvel().x;
+        const subStartVyM = projBody.linvel().y;
+
+        for (let mStep = 0; mStep < microSteps; mStep++) {
+          const preSubVxM = projBody.linvel().x;
+          const preSubVyM = projBody.linvel().y;
+          if (impactFrame < 0) preContactVxM = preSubVxM;
+
+          world.step();
+
+          if (samePlane && proxyBody && proxyCol && impactFrame < 0) {
+            let hitImpulse = 0;
+            let cnx = 0;
+            let cny = 0;
+            world.contactPair(projCol, proxyCol, (m) => {
+              const n = m.normal();
+              for (let k = 0; k < m.numContacts(); k++) {
+                const jn = m.contactImpulse(k);
+                hitImpulse += jn;
+                cnx += n.x * jn;
+                cny += n.y * jn;
+              }
+            });
+            const pvx = proxyBody.linvel().x;
+            const pvy = proxyBody.linvel().y;
+            const momNs = Math.hypot(pvx * mChar, pvy * mChar);
+            if (hitImpulse > 1e-3 || momNs > 0.5) {
+              impactFrame = fr;
+              impactSubstep = sub + 1;
+              const pt = projBody.translation();
+              const ix = pt.x * ppm;
+              const iy = pt.y * ppm;
+              impactPoint = [ix, iy];
+              impulseNs = Math.max(hitImpulse, momNs);
+              const postLv = projBody.linvel();
+              const dvx = postLv.x - preSubVxM;
+              const dvy = postLv.y - (preSubVyM - g * dtStep);
+              const cnLen = Math.hypot(cnx, cny);
+              const rawNormalDv = cnLen > 1e-6 ? Math.abs((dvx * cnx + dvy * cny) / cnLen) : Math.hypot(dvx, dvy);
+              contactDeltaVMps = rawNormalDv;
+              impactDir = (Math.abs(pvx) > 1e-4 ? Math.sign(pvx) : Math.sign(spec.velocity[0]) || 1) as 1 | -1;
+              impactHeightRatio = clamp((iy - cMinY) / Math.max(1, cMaxY - cMinY), 0, 1);
+              transitionVxPx = pvx * ppm;
+              world.removeRigidBody(proxyBody);
+              proxyBody = null;
+              proxyCol = null;
             }
-          });
-          const pvx = proxyBody.linvel().x;
-          const pvy = proxyBody.linvel().y;
-          const momNs = Math.hypot(pvx * mChar, pvy * mChar);
-          if (hitImpulse > 1e-3 || momNs > 0.5) {
-            impactFrame = fr;
-            impactSubstep = sub + 1;
-            const pt = projBody.translation();
-            const ix = pt.x * ppm;
-            const iy = pt.y * ppm;
-            impactPoint = [ix, iy];
-            impulseNs = Math.max(hitImpulse, momNs);
-            impactDir = (Math.abs(pvx) > 1e-4 ? Math.sign(pvx) : Math.sign(spec.velocity[0]) || 1) as 1 | -1;
-            impactHeightRatio = clamp((iy - cMinY) / Math.max(1, cMaxY - cMinY), 0, 1);
-            transitionVxPx = pvx * ppm;
-            // Sau cú truyền xung lực đầu, gỡ collider proxy cho kịch bản brace/recover (nếu ngã ragdoll, simulateArticulatedFall sẽ hợp nhất thế giới từ impactFrame).
-            world.removeRigidBody(proxyBody);
-            proxyBody = null;
-            proxyCol = null;
           }
+        }
+
+        const postTr = projBody.translation();
+        const postAngDeg = projBody.rotation() * RAD;
+        if (samePlane && impactFrame < 0) {
+          sweepLog.push({
+            fr,
+            sub,
+            preTx: subStartTr.x,
+            preTy: subStartTr.y,
+            preAngDeg: subStartAngDeg,
+            preVxM: subStartVxM,
+            preVyM: subStartVyM,
+            postTx: postTr.x,
+            postTy: postTr.y,
+            postAngDeg,
+            angVelRad: projBody.angvel(),
+            frameStartPoly,
+          });
         }
         if (sub === SUBSTEPS - 1) {
           supportedNow = isColliderSupported(world, projCol);
@@ -1845,6 +1962,120 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     world.free();
   }
 
+  // Pha 2 (Quét 15 đốt bodyParts liên tục): nếu vật bay lọt ngoài lõi thân proxyCol (sượt đầu, cẳng chân, bàn tay hoặc góc bay nhanh),
+  // đối chiếu bao lồi quét từng bước con & từng frame với toàn bộ 15 đốt xương thật và giải va chạm Newton tại đúng thời điểm chạm đầu tiên.
+  if (samePlane && impactFrame < 0 && sweepLog.length > 0) {
+    let cachedFr = -1;
+    let cachedPolys: V2[][] = [];
+    for (const smp of sweepLog) {
+      if (smp.fr !== cachedFr) {
+        cachedFr = smp.fr;
+        cachedPolys = charBonePolysAt(smp.fr);
+      }
+      const preSubPoly = projPolyWorld(smp.preTx, smp.preTy, smp.preAngDeg);
+      const postSubPoly = projPolyWorld(smp.postTx, smp.postTy, smp.postAngDeg);
+      const sweptSub = convexHull([...preSubPoly, ...postSubPoly]);
+      const sweptFrame = smp.sub === SUBSTEPS - 1 ? convexHull([...smp.frameStartPoly, ...postSubPoly]) : null;
+      const hitBonePoly = cachedPolys.find(
+        (bp) => intersects(sweptSub, bp) || (sweptFrame !== null && intersects(sweptFrame, bp)),
+      );
+      if (!hitBonePoly) continue;
+
+      let lo = 0;
+      let hi = 1;
+      for (let it = 0; it < 8; it++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = smp.preTx + (smp.postTx - smp.preTx) * mid;
+        const my = smp.preTy + (smp.postTy - smp.preTy) * mid;
+        const ma = smp.preAngDeg + wrapDeg(smp.postAngDeg - smp.preAngDeg) * mid;
+        const sweptMid = convexHull([...preSubPoly, ...projPolyWorld(mx, my, ma)]);
+        if (intersects(sweptMid, hitBonePoly)) hi = mid;
+        else lo = mid;
+      }
+      const hitX = smp.preTx + (smp.postTx - smp.preTx) * hi;
+      const hitY = smp.preTy + (smp.postTy - smp.preTy) * hi;
+      const hitAngDeg = smp.preAngDeg + wrapDeg(smp.postAngDeg - smp.preAngDeg) * hi;
+      const vBeforeX = smp.preVxM;
+      const vBeforeY = smp.preVyM - g * dt * hi;
+      const vMag = Math.hypot(vBeforeX, vBeforeY) || 1;
+      const nx = -vBeforeX / vMag;
+      const ny = -vBeforeY / vMag;
+      const J = ((1 + spec.body.restitution) * vMag) / (1 / projMassKg + 1 / mChar);
+      const postVx = vBeforeX + (J * nx) / projMassKg;
+      const postVy = vBeforeY + (J * ny) / projMassKg;
+      const charVx = -(J * nx) / mChar;
+
+      impactFrame = smp.fr;
+      impactSubstep = smp.sub + 1;
+      impactPoint = [hitX * ppm, hitY * ppm];
+      impulseNs = J;
+      contactDeltaVMps = J / projMassKg;
+      preContactVxM = vBeforeX;
+      impactDir = (Math.abs(charVx) > 1e-4 ? Math.sign(charVx) : Math.sign(spec.velocity[0]) || 1) as 1 | -1;
+      impactHeightRatio = clamp((hitY * ppm - cMinY) / Math.max(1, cMaxY - cMinY), 0, 1);
+      transitionVxPx = charVx * ppm;
+
+      // Mô phỏng lại quỹ đạo vật phóng sau cú nảy khỏi đốt xương từ (smp.fr, smp.sub + 1) tới hết propSimEnd.
+      const w2 = new RAPIER.World({ x: 0, y: -g });
+      w2.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
+      w2.integrationParameters.dt = dt;
+      if (launchSpeedMps * dt > 0.1) {
+        w2.integrationParameters.maxCcdSubsteps = SUBSTEPS;
+        w2.integrationParameters.normalizedPredictionDistance = Math.max(0.04, launchSpeedMps * dt * 1.5);
+      }
+      addStaticEnvironment(w2, film, envSurfaces, projPlane, ppm);
+      const b2 = w2.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(hitX, hitY)
+          .setRotation(hitAngDeg * DEG)
+          .setLinvel(postVx, postVy)
+          .setAngvel(smp.angVelRad)
+          .setCcdEnabled(true)
+          .setCanSleep(false),
+      );
+      const c2 = w2.createCollider(makeProjColliderDesc(), b2);
+      try {
+        for (let fr = smp.fr; fr < propSimEnd; fr++) {
+          const startSub = fr === smp.fr ? smp.sub + 1 : 0;
+          for (let s2 = startSub; s2 < SUBSTEPS; s2++) w2.step();
+          const sup2 = isColliderSupported(w2, c2);
+          const tr2 = b2.translation();
+          const ang2 = b2.rotation() * RAD;
+          const off2 = rotate([pcx, pcy], ang2);
+          const lv2 = b2.linvel();
+          if (fr === impactFrame) {
+            fallProjInit = {
+              tx: tr2.x,
+              ty: tr2.y,
+              rotRad: b2.rotation(),
+              vxM: lv2.x,
+              vyM: lv2.y,
+              angVelRad: b2.angvel(),
+              preContactVxM,
+              massKg: projMassKg,
+              pcx,
+              pcy,
+              propSimEnd,
+              makeColliderDesc: makeProjColliderDesc,
+            };
+          }
+          propPoses[fr] = {
+            frame: fr,
+            x: tr2.x * ppm - off2[0],
+            y: tr2.y * ppm - off2[1],
+            angle: ang2,
+            vx: lv2.x * ppm,
+            vy: lv2.y * ppm,
+            supported: sup2,
+          };
+        }
+      } finally {
+        w2.free();
+      }
+      break;
+    }
+  }
+
   const charOverrides: (CharFrameOverride | undefined)[] = new Array(N);
   let reaction: 'none' | 'brace' | 'recover' | 'fall' = 'none';
   let recoverySteps = 0;
@@ -1863,7 +2094,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     const legs = legsOf(rig, pack, c.character);
     const legL = legs[0]!.L;
     const T = terrainOf(charSurf);
-    // Quyết định chế độ phản ứng từ xung lực + khả năng đặt chân hồi phục trên mặt đỡ.
+    // Quyết định chế độ phản ứng từ ngưỡng xung lực trong rig.balance + khả năng đặt chân hồi phục trên mặt đỡ.
     if (impulseNs <= balance.braceImpulseNs) {
       reaction = 'brace';
     } else if (impulseNs <= balance.recoverImpulseNs) {
@@ -1895,7 +2126,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     if (reaction === 'recover') {
       // Bước bù vật lý: thân bắt đầu trôi đúng bằng vận tốc sau va v0 = J / m (liên tục vận tốc tại frame va) rồi
       // giảm tốc đều về 0 trên quãng D ⇒ T = 2D / v0 (không thời lượng cứng theo frame).
-      const v0 = (impulseNs / (balance.bodyMassKg * c.scale)) * ppm;
+      const v0 = (impulseNs / mChar) * ppm;
       const D = Math.abs(recoveryDisplacementPx);
       const durF = Math.max(1, (2 * D / v0) * fps);
       const stopFrame = impactFrame + Math.ceil(durF);
@@ -1914,9 +2145,9 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
       const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);
       const settleSpanPerFoot = 8;
-      const settleLen = Math.max(INTERACTION_SETTLE_FRAMES, moving.length * settleSpanPerFoot);
-      const recControlEnd = Math.min(N, stopFrame + settleLen);
-      const span = Math.max(1, Math.floor((recControlEnd - w0) / Math.max(1, moving.length)));
+      const fullSettleLen = Math.max(INTERACTION_SETTLE_FRAMES, moving.length * settleSpanPerFoot);
+      const recControlEnd = Math.min(N, stopFrame + fullSettleLen);
+      const span = Math.max(settleSpanPerFoot, Math.floor(fullSettleLen / Math.max(1, moving.length)));
       for (let fr = w0; fr < N; fr++) {
         const worldX: [number, number] = [planted.worldX[0], planted.worldX[1]];
         const lifts: [number, number] = [0, 0];
@@ -1934,7 +2165,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       const ov: (CharFrameOverride | undefined)[] = new Array(N);
       for (let fr = impactFrame; fr < overrideEnd; fr++) {
         const t = (fr - impactFrame) / fps;
-        const fade = fr < stopFrame ? 1 : 1 - smooth01((fr - stopFrame + 1) / Math.max(1, settleLen));
+        const fade = fr < stopFrame ? 1 : 1 - smooth01((fr - stopFrame + 1) / Math.max(1, fullSettleLen));
         const w = (t / tau) * Math.exp(1 - t / tau) * fade;
         const boneOffsets = new Map<string, number>();
         for (const rb of balance.recoilBones) {
@@ -1943,8 +2174,34 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         ov[fr] = { mode: 'recover', rootX: charXs[fr]!, fx: sign, boneOffsets, feet: steps[fr] };
       }
       // "Khả năng đặt chân để hồi phục" (PLAN Đợt 5): thử tư thế thật của chính rig; không kịp bước ⇒ ngã.
+      // Kiểm cả các pha lẻ giữa hai frame (δ ∈ {0.2, 0.4, 0.6, 0.8}) để loại bỏ hiện tượng lọt đỉnh tốc độ góc do lấy mẫu nguyên frame.
       const probeTo = spec.handover ? recControlEnd : Math.min(N, recControlEnd + fps);
-      const fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, probeTo);
+      let fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, probeTo);
+      const subProbeEnd = Math.min(overrideEnd, stopFrame + 2);
+      if (!fault && subProbeEnd > impactFrame + 2) {
+        for (const delta of [0.2, 0.4, 0.6, 0.8]) {
+          const subXs = new Array<number>(N).fill(preChar.root[0]);
+          for (let fr = impactFrame + 1; fr < N; fr++) {
+            const tauF = fr - 1 + delta - impactFrame;
+            const u = clamp(tauF / durF, 0, 1);
+            subXs[fr] = preChar.root[0] + recoveryDisplacementPx * (1 - (1 - u) * (1 - u));
+          }
+          const subSteps = synthesizeSteps(subXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, lift);
+          const subOv: (CharFrameOverride | undefined)[] = new Array(N);
+          for (let fr = impactFrame + 1; fr < subProbeEnd; fr++) {
+            const tauF = fr - 1 + delta - impactFrame;
+            const t = tauF / fps;
+            const w = (t / tau) * Math.exp(1 - t / tau);
+            const boneOffsets = new Map<string, number>();
+            for (const rb of balance.recoilBones) {
+              boneOffsets.set(rb.bone, -dirLocal * rb.deg * w);
+            }
+            subOv[fr] = { mode: 'recover', rootX: subXs[fr]!, fx: sign, boneOffsets, feet: subSteps[fr] };
+          }
+          fault = probeCharacterMotion(film, ci, subOv, impactFrame + 1, subProbeEnd);
+          if (fault) break;
+        }
+      }
       if (fault) {
         recoveryRejected = fault;
         reaction = 'fall';
@@ -2021,6 +2278,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       impactSubstep,
       impactPoint,
       impulseNs,
+      ...(contactDeltaVMps !== undefined ? { contactDeltaVMps } : {}),
       direction: impactDir,
       reaction,
       recoverySteps,

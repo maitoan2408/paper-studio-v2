@@ -373,7 +373,8 @@ class WorldSim {
     const w0 = this.film.data.physics[0]!.world;
     const world = new RAPIER.World({ x: 0, y: -w0.gravity });
     this.world = world;
-    world.timestep = 1 / (fps * SUBSTEPS);
+    const dtSub = 1 / (fps * SUBSTEPS);
+    world.timestep = dtSub;
     world.numSolverIterations = SOLVER_ITERATIONS;
     const ppm = this.ppm;
     const surfIds = new Set(this.film.data.physics.map((d) => d.onto));
@@ -382,6 +383,34 @@ class WorldSim {
       if (pr?.on && (pr.outlineCollider || d.body.collider?.type === 'outline')) surfIds.add(pr.on);
     }
     const surfaces = [...surfIds].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
+    // Mở rộng khoảng dự báo tiếp xúc TRƯỚC khi tạo collider (Rapier lưu biên dự báo lúc dựng collider) khi độ cao rơi tiềm năng
+    // tạo vận tốc chạm vượt cửa sổ bước con mặc định 0,02 m; giữ nguyên mặc định cho các cú thả thấp để khớp SHA lịch sử.
+    const minSurfY = Math.min(...surfaces.map((s) => terrainOf(s).minY));
+    let maxSpanY = minSurfY;
+    const dropPropIds = new Set(this.film.data.physics.map((d) => d.prop));
+    for (const pr of this.film.data.props) {
+      if (!dropPropIds.has(pr.id)) continue;
+      const as = this.film.assets.get(pr.asset);
+      maxSpanY = Math.max(maxSpanY, pr.y + (as ? as.height * pr.scale : 0));
+    }
+    for (const it of this.film.data.timeline) {
+      const heldId = it.bind.roles?.item;
+      if (heldId && !dropPropIds.has(heldId)) continue;
+      const ch = this.film.data.characters.find((c) => c.id === it.character);
+      const chSurf = ch ? this.film.data.stage.surfaces.find((s) => s.id === ch.on) : undefined;
+      if (ch && chSurf) {
+        maxSpanY = Math.max(maxSpanY, chSurf.y + Math.max(0, chSurf.arch?.rise ?? 0) + 260 * ch.scale);
+      }
+      for (const pt of Object.values(it.bind.points ?? {})) {
+        if ('y' in pt) maxSpanY = Math.max(maxSpanY, pt.y);
+      }
+    }
+    const maxDropM = Math.max(0, (maxSpanY - minSurfY) / ppm);
+    const dispEstM = Math.sqrt(2 * w0.gravity * maxDropM) * dtSub;
+    if (dispEstM > 0.038) {
+      world.integrationParameters.normalizedPredictionDistance = Math.max(0.08, dispEstM * 2.0);
+      world.integrationParameters.normalizedAllowedLinearError = Math.min(0.005, 0.2 / ppm);
+    }
     for (const surface of surfaces) {
       // Mặt phẳng: khối tĩnh dày SLAB_PX như trước. Mặt cong: ĐƯỜNG GẤP KHÚC của chính mặt đó (src/core/terrain.ts — cùng
       // hình học với bàn chân và hình vẽ), trên một thân tĩnh ở gốc tọa độ.

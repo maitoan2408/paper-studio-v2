@@ -204,14 +204,14 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
           c.x = 180;
         }
       }
-      d.props.push({ id: 'ball', asset: 'lantern', x: startX - fromDir * 300, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: mass });
+      d.props = [{ id: 'ball', asset: 'lantern', x: startX - fromDir * 300, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: mass }];
     });
 
-  // Lan recover (−1) → moveTo(640) → turnTo(left)
+  // Lan recover (−1) → moveTo(360, phía thoáng không vướng bóng vừa rơi) → turnTo(right)
   const lanRec = compile(makeImpactSetup('lan', 560, -1, 16), [
     { id: 'hit', type: 'impact', prop: 'ball', target: 'lan', velocity: [-900, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 16, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-    { id: 'walk-forward', type: 'moveTo', character: 'lan', toX: 640, durationFrames: 80 } as PhysicsIntent,
-    { id: 'look-left', type: 'turnTo', character: 'lan', face: 'left' } as PhysicsIntent,
+    { id: 'walk-clear', type: 'moveTo', character: 'lan', toX: 360, durationFrames: 80 } as PhysicsIntent,
+    { id: 'look-right', type: 'turnTo', character: 'lan', face: 'right' } as PhysicsIntent,
   ]);
   const lf = lanRec.film!;
   const lb = interactionBake(lf, 'hit').impact!;
@@ -221,8 +221,8 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
   const lanWalk = lanRec.steps[1]!;
   assert.equal(lanWalk.status, 'SUCCESS');
   assert.ok(Math.abs(Number(lanWalk.metrics!.fromX) - lb.finalRootX) < 0.2, `walk starts from recovered x=${lb.finalRootX}, got ${lanWalk.metrics!.fromX}`);
-  assert.ok(Math.abs(characterState(lf, ciOf(lf, 'lan'), lanWalk.endFrame).root[0] - 640) <= 0.5);
-  assert.equal(characterState(lf, ciOf(lf, 'lan'), lanRec.steps[2]!.endFrame + 1).fx, -1);
+  assert.ok(Math.abs(characterState(lf, ciOf(lf, 'lan'), lanWalk.endFrame).root[0] - 360) <= 0.5);
+  assert.equal(characterState(lf, ciOf(lf, 'lan'), lanRec.steps[2]!.endFrame + 1).fx, 1);
 
   // Tua ngẫu nhiên trên bản nạp mới = phát tuần tự từ đầu.
   const dir = mkdtempSync(join(tmpdir(), 'ps-p3-seek-'));
@@ -232,7 +232,7 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
     assert.deepStrictEqual(sampleFrame(fresh, fr), sampleFrame(lf, fr), `seek f${fr} ≠ sequential`);
   }
 
-  // 2. Tam bị va trung bình từ trái sang phải (+1, recover) → turnTo(left) → moveTo(450), và va nhẹ (brace) → moveTo(660).
+  // 2. Tam bị va trung bình từ trái sang phải (+1, recover) → turnTo(left) → moveTo(450, phía thoáng bên trái), và va nhẹ (brace) → moveTo(680).
   const tamRec = compile(makeImpactSetup('tam', 520, 1, 14), [
     { id: 'hit-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [900, -60], angularVel: -60, plane: 'main', onto: 'ledge', body: { massKg: 14, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
     { id: 'tam-turn', type: 'turnTo', character: 'tam', face: 'left' } as PhysicsIntent,
@@ -247,21 +247,21 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
 
   const tamBrace = compile(makeImpactSetup('tam', 520, 1, 3), [
     { id: 'brace-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [750, -40], angularVel: -40, plane: 'main', onto: 'ledge', body: { massKg: 3, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-    { id: 'tam-go', type: 'moveTo', character: 'tam', toX: 660, durationFrames: 80 } as PhysicsIntent,
+    { id: 'tam-go', type: 'moveTo', character: 'tam', toX: 400, durationFrames: 80 } as PhysicsIntent,
   ]);
   const bf = tamBrace.film!;
   assert.equal(interactionBake(bf, 'brace-tam').impact!.reaction, 'brace');
   assertContinuousImpactHandover(bf, 'brace-tam', 'tam brace→walk');
-  assert.ok(Math.abs(characterState(bf, ciOf(bf, 'tam'), tamBrace.steps[1]!.endFrame).root[0] - 660) <= 0.5);
+  assert.ok(Math.abs(characterState(bf, ciOf(bf, 'tam'), tamBrace.steps[1]!.endFrame).root[0] - 400) <= 0.5);
 });
 
 test('P3 (A1.5) validator & post-fall guard: tampered/missing impact handover fails closed, and moving after an articulated fall fails with INTERACTION_AFTER_FALL', () => {
   const d0 = setup((d) => {
-    d.props.push({ id: 'ball', asset: 'lantern', x: 860, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: 16 });
+    d.props = [{ id: 'ball', asset: 'lantern', x: 860, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: 16 }];
   });
   const ok = compile(d0, [
     { id: 'hit', type: 'impact', prop: 'ball', target: 'lan', velocity: [-900, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 16, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-    { id: 'next', type: 'moveTo', character: 'lan', toX: 620, durationFrames: 80 } as PhysicsIntent,
+    { id: 'next', type: 'moveTo', character: 'lan', toX: 360, durationFrames: 80 } as PhysicsIntent,
   ]);
   const dir = mkdtempSync(join(tmpdir(), 'ps-p3-val-'));
   const load = (d: FilmData) => { const p = join(dir, `${Math.random()}.json`); writeFileSync(p, JSON.stringify(d)); return loadFilm(p, 'assets'); };

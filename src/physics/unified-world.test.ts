@@ -62,14 +62,22 @@ function baseStage(): FilmData {
   };
 }
 
-test('U2.1 walk/run obstacle sweep (Tam & Lan): same-plane wall fails WALK_OBSTRUCTED with safe stop hint; bg wall passes', () => {
+test('U2.1 walk/run obstacle sweep (Tam & Lan): raw walks fail WALK_OBSTRUCTED; moveTo brakes with INTERRUPTED/WALK_BLOCKED; bg wall passes', () => {
   for (const [who, fromX, toX] of [['tam', -320, 220], ['lan', 320, -220]] as const) {
     const blocked = baseStage();
     blocked.stage.obstacles = [{ id: 'pillar', x0: -30, x1: 30, y0: 0, y1: 240, plane: 'main' }];
+
+    // 1. Dữ liệu walks thô viết tay cố đi xuyên trụ → fail-closed WALK_OBSTRUCTED kèm tọa độ dừng gợi ý
+    const rawBlocked = structuredClone(blocked);
+    rawBlocked.walks = [{ character: who, start: 6, toX, speed: 120 }];
+    assert.throws(() => buildFilm(rawBlocked), /WALK_OBSTRUCTED.*stop at x/i);
+
+    // 2. Biên dịch ý định moveTo (hợp đồng T4 trong PLAN.md) → tự hãm dừng an toàn trước trụ, trả INTERRUPTED / WALK_BLOCKED
     const res = compilePhysicsIntents(blocked, [{ type: 'moveTo', character: who, start: 6, toX, speed: 120 }]);
-    assert.equal(res.status, 'FAILED', `${who} should fail when walking through same-plane pillar`);
-    assert.equal(res.steps[0]!.code, 'WALK_OBSTRUCTED', `${who}: ${res.steps[0]!.reason}`);
-    assert.match(res.steps[0]!.reason ?? '', /stop at x/i);
+    assert.equal(res.status, 'INTERRUPTED', `${who} should brake safely before same-plane pillar`);
+    assert.equal(res.steps[0]!.code, 'WALK_BLOCKED', `${who}: ${res.steps[0]!.reason}`);
+    assert.equal(typeof res.steps[0]!.metrics?.blockedFrame, 'number');
+    void fromX;
   }
 
   // Cùng trụ đó trên mặt phẳng nền 'bg' → cả Tam và Lan đi qua bình thường!

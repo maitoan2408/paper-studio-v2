@@ -18,6 +18,9 @@
  */
 import { join } from 'node:path';
 import { StudioError } from '../core/errors.ts';
+import { convexHull } from '../core/hull.ts';
+import { artToLocal, rotate, type V2 } from '../core/space.ts';
+import { terrainOf } from '../core/terrain.ts';
 import { loadArtPack, type ArtPack } from '../schema/art-pack.ts';
 import type { ActionClip } from '../schema/action.ts';
 import type { Rig } from '../schema/rig.ts';
@@ -31,11 +34,14 @@ import {
   type ImpactSpec,
 } from '../schema/film.ts';
 import { rigLegLength, walkSegments } from './walk.ts';
+import { characterBodyBox } from './jump.ts';
 import { dropBake } from '../physics/drop.ts';
+import { bodyParts, intersects } from '../physics/hits.ts';
 import { pushControlEnd } from './handover.ts';
 import { characterState, contactWorld } from './character.ts';
-import { propPivot } from './props.ts';
-import { interactionBake } from '../physics/interact.ts';
+import { propOutlineArt } from './load.ts';
+import { propAngle, propPivot, segmentAt } from './props.ts';
+import { interactionBake, interactionPropPose, isRagdollFrame } from '../physics/interact.ts';
 
 export type PhysicsIntent =
   | {
@@ -270,6 +276,10 @@ export function compilePhysicsIntents(
     let interactionId: string | undefined;
     let dropId: string | undefined;
 
+    let walkBlockedInfo:
+      | { blockedBy: string; stopX: number; requestedToX: number; holdInPlace?: boolean }
+      | undefined;
+
     // Cắt/thu gọn clip carry tự động trước đó khi bước kế tiếp là carry/place/drop.
     const trimAutoCarryBefore = (ch: string, untilFrame: number) => {
       const ac = nextAutoCarry.get(ch);
@@ -289,16 +299,325 @@ export function compilePhysicsIntents(
 
     switch (intent.type) {
       case 'moveTo': {
-        const dur = intent.durationFrames;
-        const speed = intent.speed ?? (dur === undefined ? 115 : undefined);
-        nextDraft.walks.push({
-          character: intent.character,
-          start: startFrame,
-          toX: intent.toX,
-          ...(dur !== undefined ? { durationFrames: dur } : {}),
-          ...(speed !== undefined ? { speed } : {}),
-        });
-        expectedEnd = dur !== undefined ? startFrame + dur : startFrame + 160;
+        let dur = intent.durationFrames;
+        let speed = intent.speed ?? (dur === undefined ? 115 : undefined);
+        let targetToX = intent.toX;
+
+        // T4 (PLAN.md): nếu đường đi gặp vật cản tĩnh cùng plane hoặc đạo cụ vật lý đang nghỉ trên cùng mặt đỡ/lớp sâu,
+        // tự hãm dừng an toàn trước vật (0 px chồng hình bodyParts) và trả INTERRUPTED / WALK_BLOCKED kèm frame va chạm.
+        let baseFilm = lastValidFilm;
+        if (!baseFilm) {
+          try {
+            const cleanDraft = structuredClone(draft);
+            if (cleanDraft.turns?.length === 0) delete cleanDraft.turns;
+            if (cleanDraft.jumps?.length === 0) delete cleanDraft.jumps;
+            if (cleanDraft.interactions?.length === 0) delete cleanDraft.interactions;
+            baseFilm = validateFilm(cleanDraft, packs, rigs, clips);
+          } catch {
+            baseFilm = undefined;
+          }
+        }
+        const ci0 = baseFilm ? baseFilm.data.characters.findIndex((c) => c.id === intent.character) : -1;
+        if (baseFilm && ci0 >= 0) {
+          const cDef = baseFilm.data.characters[ci0]!;
+          const rig0 = baseFilm.rigs.get(cDef.pack);
+          const dyn = rig0?.data.gait?.dynamics;
+          const wSpec = nextDraft.world ?? nextDraft.physics[0]?.world;
+          const legLen = rigLegLength(baseFilm, ci0);
+          const legWorld = legLen * cDef.scale;
+          const overspeed =
+            speed !== undefined &&
+            dyn !== undefined &&
+            wSpec !== undefined &&
+            speed > dyn.maxFroude * Math.sqrt(wSpec.gravity * wSpec.pxPerMeter * legWorld) + 1e-9;
+
+          const preF = Math.max(0, Math.min(startFrame - 1, baseFilm.data.output.durationFrames - 1));
+          const preSt = characterState(baseFilm, ci0, preF);
+          const fromX = preSt.root[0];
+          const surfId = preSt.walk.surfaceId ?? cDef.on;
+          const surf = nextDraft.stage.surfaces.find((s) => s.id === surfId);
+
+          if (
+            !overspeed &&
+            !isRagdollFrame(baseFilm, ci0, preF) &&
+            surf &&
+            Math.abs(intent.toX - fromX) > 1e-6 &&
+            intent.toX >= surf.x0 &&
+            intent.toX <= surf.x1
+          ) {
+            const dir: 1 | -1 = intent.toX > fromX ? 1 : -1;
+            const plane = surf.plane ?? 'main';
+            const T = terrainOf(surf);
+            const box = characterBodyBox(baseFilm, ci0);
+            const charTopOff = box.footBelowHip + box.headAboveHip;
+
+            interface WalkBarrier {
+              key: string;
+              poly: V2[];
+              frontX: number;
+            }
+            const barriers: WalkBarrier[] = [];
+
+            for (const o of nextDraft.stage.obstacles ?? []) {
+              if ((o.plane ?? 'main') !== plane) continue;
+              const midX = Math.max(surf.x0, Math.min(surf.x1, (o.x0 + o.x1) * 0.5));
+              const gy = T.height(midX);
+              if (o.y1 <= gy + 2 || o.y0 >= gy + charTopOff) continue;
+              if (dir * ((o.x0 + o.x1) * 0.5 - fromX) <= 0) continue;
+              barriers.push({
+                key: `obstacle:${o.id}`,
+                poly: [
+                  [o.x0, o.y0],
+                  [o.x1, o.y0],
+                  [o.x1, o.y1],
+                  [o.x0, o.y1],
+                ],
+                frontX: dir > 0 ? o.x0 : o.x1,
+              });
+            }
+
+            for (const p of baseFilm.data.props) {
+              if (Math.abs(cDef.depth - p.depth) > 0.15) continue;
+              const seg = segmentAt(baseFilm, p.id, preF);
+              if (seg.holders.length > 0 || seg.drop) continue;
+              const pAsset = baseFilm.assets.get(p.asset)!;
+              const isPhysicalProp = p.massKg !== undefined || Boolean(p.outlineCollider) || pAsset.category === 'prop';
+              if (!isPhysicalProp) continue;
+
+              const ip = interactionPropPose(baseFilm, p.id, preF);
+              let propSurfId: string | undefined;
+              if (ip) {
+                let bestD = Infinity;
+                for (const sCand of baseFilm.data.stage.surfaces) {
+                  if ((sCand.plane ?? 'main') !== plane) continue;
+                  if (ip.x < sCand.x0 - 2 || ip.x > sCand.x1 + 2) continue;
+                  const dY = Math.abs(ip.y - terrainOf(sCand).height(Math.max(sCand.x0, Math.min(sCand.x1, ip.x))));
+                  if (dY < bestD) {
+                    bestD = dY;
+                    propSurfId = sCand.id;
+                  }
+                }
+              } else if (seg.placed) {
+                propSurfId = seg.placed.surface;
+              } else {
+                propSurfId = p.on;
+              }
+              if (propSurfId !== surf.id) continue;
+
+              const piv = propPivot(baseFilm, p.id, preF, (oci, ct) => contactWorld(baseFilm!, oci, preF, ct));
+              const ang = propAngle(baseFilm, p.id, preF);
+              const poly = convexHull(
+                propOutlineArt(baseFilm, p.id).map((q) => {
+                  const l = artToLocal(q, pAsset.pivot);
+                  const r = rotate([l[0] * p.scale, l[1] * p.scale], ang);
+                  return [piv[0] + r[0], piv[1] + r[1]] as V2;
+                }),
+              );
+              const minX = Math.min(...poly.map((q) => q[0]));
+              const maxX = Math.max(...poly.map((q) => q[0]));
+              const minY = Math.min(...poly.map((q) => q[1]));
+              const maxY = Math.max(...poly.map((q) => q[1]));
+              const gy = T.height(Math.max(surf.x0, Math.min(surf.x1, (minX + maxX) * 0.5)));
+              if (maxY <= gy + 2 || minY >= gy + charTopOff) continue;
+              if (dir * ((minX + maxX) * 0.5 - fromX) <= 0) continue;
+              barriers.push({
+                key: `prop:${p.id}`,
+                poly,
+                frontX: dir > 0 ? minX : maxX,
+              });
+            }
+
+            // Nếu hành động kế tiếp của chính nhân vật này là tương tác tay (push/pull/pickUp) lên một đạo cụ P và điểm dừng
+            // toX đã nằm ngoài mặt trước của P (thân người không đi xuyên qua P), cho phép nhân vật tiến vào tầm tay với P.
+            let nextInteractPropKey: string | undefined;
+            for (let j = i + 1; j < intents.length; j++) {
+              const nxt = intents[j]!;
+              if ('character' in nxt && nxt.character === intent.character) {
+                if (nxt.type === 'push' || nxt.type === 'pull' || nxt.type === 'pickUp') {
+                  nextInteractPropKey = `prop:${nxt.prop}`;
+                }
+                break;
+              }
+            }
+
+            barriers.sort((a, b) => dir * (a.frontX - b.frontX));
+            const swingPad = box.halfWidth + 0.65 * legWorld;
+            const relevant = barriers.filter((b) => {
+              if (dir * (intent.toX - b.frontX) < -swingPad) return false;
+              if (b.key === nextInteractPropKey && dir * (intent.toX - b.frontX) <= -(box.halfWidth + 2)) {
+                return false;
+              }
+              return true;
+            });
+
+            const probeCandidate = (
+              candX: number,
+              allowCapBrakeSpeed: boolean,
+            ): { ok: boolean; usedSpeed?: number; usedDur?: number; hitBy?: string; hardError?: boolean } => {
+              let candSpeed = speed;
+              let candDur = dur;
+              const D = Math.abs(T.arc(candX) - T.arc(fromX));
+              if (allowCapBrakeSpeed && candDur !== undefined && speed === undefined) {
+                const fullD = Math.max(1, Math.abs(T.arc(intent.toX) - T.arc(fromX)));
+                const minF = (rig0?.data.gait?.turnFrames ?? 4) + 6;
+                candDur = Math.max(minF, Math.round(candDur * (D / fullD)));
+              }
+              for (let attempt = 0; attempt < 6; attempt++) {
+                const probeDraft = structuredClone(nextDraft);
+                probeDraft.walks.push({
+                  character: intent.character,
+                  start: startFrame,
+                  toX: candX,
+                  ...(candDur !== undefined ? { durationFrames: candDur } : {}),
+                  ...(candSpeed !== undefined ? { speed: candSpeed } : {}),
+                });
+                const probeEnd = candDur !== undefined ? startFrame + candDur : startFrame + 160;
+                ensureDuration(probeDraft, probeEnd + tailFrames, autoExtend);
+                for (const ac of nextAutoCarry.values()) {
+                  const it = probeDraft.timeline[ac.itemIndex]!;
+                  it.durationFrames = Math.max(1, probeDraft.output.durationFrames - it.start);
+                }
+                if (probeDraft.turns?.length === 0) delete probeDraft.turns;
+                if (probeDraft.jumps?.length === 0) delete probeDraft.jumps;
+                if (probeDraft.interactions?.length === 0) delete probeDraft.interactions;
+
+                try {
+                  const pf = validateFilm(probeDraft, packs, rigs, clips);
+                  const segs = walkSegments(pf, ci0, legLen);
+                  const mSeg = segs.find((s) => s.start === startFrame) ?? segs[segs.length - 1];
+                  const checkTo = Math.min(pf.data.output.durationFrames - 1, (mSeg ? mSeg.end : probeEnd) + 4);
+                  for (let fr = startFrame; fr <= checkTo; fr++) {
+                    const parts = bodyParts(pf, ci0, fr);
+                    for (const b of relevant) {
+                      if (parts.some((bp) => intersects(bp.poly, b.poly))) {
+                        return { ok: false, hitBy: b.key };
+                      }
+                    }
+                  }
+                  return {
+                    ok: true,
+                    ...(candSpeed !== undefined ? { usedSpeed: candSpeed } : {}),
+                    ...(candDur !== undefined ? { usedDur: candDur } : {}),
+                  };
+                } catch (e) {
+                  if (
+                    allowCapBrakeSpeed &&
+                    e instanceof StudioError &&
+                    e.code === 'WALK_BRAKE_SHORT' &&
+                    candSpeed !== undefined
+                  ) {
+                    const mSafe = e.message.match(/speed ≤ ([0-9.]+)/);
+                    candSpeed = mSafe ? Math.max(8, Number(mSafe[1]) * 0.97) : candSpeed * 0.82;
+                    continue;
+                  }
+                  if (
+                    allowCapBrakeSpeed &&
+                    e instanceof StudioError &&
+                    e.code === 'WALK_TOO_SHORT' &&
+                    candDur !== undefined
+                  ) {
+                    candDur += 6;
+                    continue;
+                  }
+                  if (
+                    allowCapBrakeSpeed &&
+                    e instanceof StudioError &&
+                    e.code === 'ACTION_SPEED_EXCEEDED'
+                  ) {
+                    if (candSpeed !== undefined) {
+                      candSpeed = Math.max(8, candSpeed * 0.85);
+                      continue;
+                    }
+                    if (candDur !== undefined) {
+                      candDur += 6;
+                      continue;
+                    }
+                  }
+                  if (e instanceof StudioError && e.code === 'WALK_OBSTRUCTED') {
+                    return { ok: false, hitBy: relevant[0]?.key };
+                  }
+                  if (e instanceof StudioError && e.code === 'ACTION_LIMIT_EXCEEDED') {
+                    return { ok: false };
+                  }
+                  return { ok: false, hardError: true };
+                }
+              }
+              return { ok: false };
+            };
+
+            if (relevant.length > 0) {
+              const nearest = relevant[0]!;
+              const rawCrosses = dir * (intent.toX - nearest.frontX) >= -(box.halfWidth + 2);
+              const rawProbe = rawCrosses ? { ok: false, hitBy: nearest.key } : probeCandidate(intent.toX, false);
+              if (!rawProbe.ok && !rawProbe.hardError) {
+                const blockedBy = rawProbe.hitBy ?? nearest.key;
+                const refBarrier = relevant.find((b) => b.key === blockedBy) ?? nearest;
+                const hiStop = refBarrier.frontX - dir * (box.halfWidth + 4);
+                const maxBack = box.halfWidth + 0.85 * legWorld;
+                let foundStop = false;
+                let abortedHard = false;
+                for (let backPx = 0; backPx <= maxBack; backPx += 6) {
+                  const candX = hiStop - dir * backPx;
+                  if (dir * (candX - fromX) <= 4) {
+                    walkBlockedInfo = { blockedBy, stopX: fromX, requestedToX: intent.toX, holdInPlace: true };
+                    foundStop = true;
+                    break;
+                  }
+                  if (candX < surf.x0 || candX > surf.x1) continue;
+                  const pr = probeCandidate(candX, true);
+                  if (pr.hardError) {
+                    abortedHard = true;
+                    break;
+                  }
+                  if (pr.ok) {
+                    // Tinh chỉnh nhị phân để dừng sát vật cản nhất mà vẫn 0 px chồng lấn
+                    let bestX = candX;
+                    let bestSpeed = pr.usedSpeed;
+                    let bestDur = pr.usedDur;
+                    if (backPx > 0) {
+                      let loX = candX;
+                      let hiX = candX + dir * 6;
+                      for (let bit = 0; bit < 3; bit++) {
+                        const midX = (loX + hiX) * 0.5;
+                        const pm = probeCandidate(midX, true);
+                        if (pm.ok) {
+                          bestX = midX;
+                          bestSpeed = pm.usedSpeed;
+                          bestDur = pm.usedDur;
+                          loX = midX;
+                        } else {
+                          hiX = midX;
+                        }
+                      }
+                    }
+                    targetToX = bestX;
+                    speed = bestSpeed;
+                    dur = bestDur;
+                    walkBlockedInfo = { blockedBy, stopX: bestX, requestedToX: intent.toX };
+                    foundStop = true;
+                    break;
+                  }
+                }
+                if (!foundStop && !abortedHard) {
+                  walkBlockedInfo = { blockedBy, stopX: fromX, requestedToX: intent.toX, holdInPlace: true };
+                }
+              }
+            }
+          }
+        }
+
+        if (!walkBlockedInfo?.holdInPlace) {
+          nextDraft.walks.push({
+            character: intent.character,
+            start: startFrame,
+            toX: targetToX,
+            ...(dur !== undefined ? { durationFrames: dur } : {}),
+            ...(speed !== undefined ? { speed } : {}),
+          });
+          expectedEnd = dur !== undefined ? startFrame + dur : startFrame + 160;
+        } else {
+          expectedEnd = startFrame + 4;
+        }
         ensureDuration(nextDraft, expectedEnd + tailFrames, autoExtend);
         break;
       }
@@ -569,25 +888,50 @@ export function compilePhysicsIntents(
     const ci = validated.data.characters.findIndex((c) => c.id === charId);
 
     if (intent.type === 'moveTo' || intent.type === 'turnTo' || intent.type === 'jumpTo') {
-      const segs = walkSegments(validated, ci, rigLegLength(validated, ci));
-      const matched = segs.find((s) => s.start === startFrame) ?? segs[segs.length - 1];
-      if (matched) {
-        actualEnd = matched.end;
-        if (autoExtend && actualEnd + tailFrames > nextDraft.output.durationFrames) {
-          ensureDuration(nextDraft, actualEnd + tailFrames, autoExtend);
-          syncAutoCarry();
-          validated = validateFilm(nextDraft, packs, rigs, clips);
-        }
-        metrics.fromX = Number(matched.fromX.toFixed(1));
-        metrics.toX = Number(matched.toX.toFixed(1));
-        if (matched.jump) {
-          metrics.toSurface = matched.jump.finalSurfaceId;
-          metrics.flightSec = Number((matched.jump.airFrames / validated.data.output.fps).toFixed(3));
-          metrics.edgeFall = Boolean(matched.jump.edgeFall);
-          if (matched.jump.edgeFall) {
+      if (intent.type === 'moveTo' && walkBlockedInfo?.holdInPlace) {
+        actualEnd = startFrame + 4;
+        metrics.fromX = Number(walkBlockedInfo.stopX.toFixed(1));
+        metrics.toX = Number(walkBlockedInfo.stopX.toFixed(1));
+        metrics.stopX = Number(walkBlockedInfo.stopX.toFixed(1));
+        metrics.requestedToX = walkBlockedInfo.requestedToX;
+        metrics.blockedBy = walkBlockedInfo.blockedBy;
+        metrics.blockedFrame = startFrame;
+        stepStatus = 'INTERRUPTED';
+        stepCode = 'WALK_BLOCKED';
+        stepReason = `${charId} blocked by ${walkBlockedInfo.blockedBy} at frame ${startFrame}; held at x=${walkBlockedInfo.stopX.toFixed(1)}`;
+      } else {
+        const segs = walkSegments(validated, ci, rigLegLength(validated, ci));
+        const matched = segs.find((s) => s.start === startFrame) ?? segs[segs.length - 1];
+        if (matched) {
+          actualEnd = matched.end;
+          if (autoExtend && actualEnd + tailFrames > nextDraft.output.durationFrames) {
+            ensureDuration(nextDraft, actualEnd + tailFrames, autoExtend);
+            syncAutoCarry();
+            validated = validateFilm(nextDraft, packs, rigs, clips);
+          }
+          metrics.fromX = Number(matched.fromX.toFixed(1));
+          metrics.toX = Number(matched.toX.toFixed(1));
+          if (intent.type === 'moveTo' && walkBlockedInfo) {
+            const haltFrame = matched.dynamic
+              ? matched.start + matched.turnFrames + matched.dynamic.moveFrames - 1
+              : matched.end;
+            metrics.stopX = Number(walkBlockedInfo.stopX.toFixed(1));
+            metrics.requestedToX = walkBlockedInfo.requestedToX;
+            metrics.blockedBy = walkBlockedInfo.blockedBy;
+            metrics.blockedFrame = haltFrame;
             stepStatus = 'INTERRUPTED';
-            stepCode = 'EDGE_FALL';
-            stepReason = `${charId} slipped off "${intent.type === 'jumpTo' ? intent.toSurface : ''}" edge and fell onto "${matched.jump.finalSurfaceId}"`;
+            stepCode = 'WALK_BLOCKED';
+            stepReason = `${charId} braked before ${walkBlockedInfo.blockedBy} at frame ${haltFrame} (stopped at x=${walkBlockedInfo.stopX.toFixed(1)}, requested ${walkBlockedInfo.requestedToX})`;
+          }
+          if (matched.jump) {
+            metrics.toSurface = matched.jump.finalSurfaceId;
+            metrics.flightSec = Number((matched.jump.airFrames / validated.data.output.fps).toFixed(3));
+            metrics.edgeFall = Boolean(matched.jump.edgeFall);
+            if (matched.jump.edgeFall) {
+              stepStatus = 'INTERRUPTED';
+              stepCode = 'EDGE_FALL';
+              stepReason = `${charId} slipped off "${intent.type === 'jumpTo' ? intent.toSurface : ''}" edge and fell onto "${matched.jump.finalSurfaceId}"`;
+            }
           }
         }
       }
@@ -703,11 +1047,12 @@ export function compilePhysicsIntents(
     const at = (fr: number) => characterState(finalFilm, ci, Math.min(fr, finalFilm.data.output.durationFrames - 1));
     const s0 = at(st.startFrame), s1 = at(st.endFrame);
     const m = (st.metrics ??= {});
+    const targetEndX = st.code === 'WALK_BLOCKED' && typeof m.stopX === 'number' ? m.stopX : intent.type === 'moveTo' ? intent.toX : 0;
     m.fromX = Number(s0.root[0].toFixed(1));
     m.toX = Number(s1.root[0].toFixed(1));
     let miss = '';
-    if (intent.type === 'moveTo' && Math.abs(s1.root[0] - intent.toX) > MOVE_TOL_PX) {
-      miss = `${intent.character} ends at x=${s1.root[0].toFixed(2)} at frame ${st.endFrame}, target ${intent.toX} (tolerance ${MOVE_TOL_PX} px)`;
+    if (intent.type === 'moveTo' && Math.abs(s1.root[0] - targetEndX) > MOVE_TOL_PX) {
+      miss = `${intent.character} ends at x=${s1.root[0].toFixed(2)} at frame ${st.endFrame}, target ${targetEndX} (tolerance ${MOVE_TOL_PX} px)`;
     }
     if (intent.type === 'turnTo') {
       const face = intent.face;
