@@ -18,12 +18,17 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { sha256Hex } from '../core/hash.ts';
+import { convexHull } from '../core/hull.ts';
+import { svgOutlinePaths } from '../core/outline.ts';
+import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { loadArtPack } from '../schema/art-pack.ts';
 import { loadFilm, type Film } from '../schema/film.ts';
 import { validateRig } from '../schema/rig.ts';
+import { forwardKinematics } from '../rig/pose.ts';
 import { characterState } from '../motion/character.ts';
+import { propOutlineArt } from '../motion/load.ts';
 import { sampleFrame } from '../scene/sample.ts';
-import { interactionBake } from './interact.ts';
+import { interactionBake, interactionPropPose } from './interact.ts';
 import { bakeSha256, physicsBakeRecord } from './bake.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'ps-interact-'));
@@ -427,3 +432,131 @@ test('fail-closed: INTERACTION_OVERFORCE and invalid rig.balance schema are reje
   delete noFall.balance.fall;
   assert.throws(() => validateRig(noFall, xgPack), code('RIG_SCHEMA', /fall/));
 });
+
+test('P4 unified projectile + articulated ragdoll world (Tam & Lan, both directions & repo films): prop collides two-way with 15-bone body without ghosting overlap', () => {
+  const satPenetrationPx = (a: readonly V2[], b: readonly V2[]): number => {
+    let minOverlap = Infinity;
+    for (const poly of [a, b]) {
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (len < 1e-9) continue;
+        const ax: V2 = [-(q[1] - p[1]) / len, (q[0] - p[0]) / len];
+        let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+        for (const v of a) { const d = v[0] * ax[0] + v[1] * ax[1]; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+        for (const v of b) { const d = v[0] * ax[0] + v[1] * ax[1]; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+        const ov = Math.min(a1, b1) - Math.max(a0, b0);
+        if (ov <= 0) return 0;
+        if (ov < minOverlap) minOverlap = ov;
+      }
+    }
+    return minOverlap;
+  };
+
+  const boneHullCache = new Map<string, V2[]>();
+  const hullOfAsset = (sha: string, absPath: string): V2[] => {
+    let h = boneHullCache.get(sha);
+    if (!h) boneHullCache.set(sha, (h = convexHull(svgOutlinePaths(absPath).flat())));
+    return h;
+  };
+
+  const checkNoPostSettleOverlap = (f: Film, interId: string, fromFrame: number, label: string) => {
+    const bake = interactionBake(f, interId);
+    const ci = f.data.characters.findIndex((c) => c.id === bake.character);
+    const c = f.data.characters[ci]!;
+    const rig = f.rigs.get(c.pack)!;
+    const pack = f.packs.get(c.pack)!;
+    const prop = f.data.props.find((p) => p.id === bake.prop)!;
+    const pa = f.assets.get(prop.asset)!;
+    const spec = f.data.interactions!.find((x) => x.id === interId)!;
+    assert.equal(spec.type, 'impact');
+    const propArtPts: V2[] =
+      spec.body.collider?.type === 'hull'
+        ? convexHull(spec.body.collider.points)
+        : spec.body.collider?.type === 'outline' || (spec.body.collider === undefined && prop.outlineCollider)
+          ? propOutlineArt(f, prop.id)
+          : [[0, 0], [pa.width, 0], [pa.width, pa.height], [0, pa.height]];
+
+    let worst = 0;
+    let worstWhere = '';
+    for (let fr = fromFrame; fr < f.data.output.durationFrames; fr++) {
+      const pp = interactionPropPose(f, prop.id, fr)!;
+      const propPoly = propArtPts.map((q) => {
+        const l = artToLocal(q, pa.pivot);
+        const r = rotate([l[0] * prop.scale, l[1] * prop.scale], pp.angle);
+        return [pp.x + r[0], pp.y + r[1]] as V2;
+      });
+      const st = characterState(f, ci, fr);
+      const sign = st.fx >= 0 ? 1 : -1;
+      const fk = forwardKinematics(rig, pack, c.character, {
+        angle: (b) => st.angles.get(b)!,
+        variant: (b) => st.variants.get(b) ?? 'default',
+      });
+      for (const pt of fk) {
+        const bh = hullOfAsset(pt.asset.sha256, pt.asset.absPath).map((q) => {
+          const l = artToLocal(q, pt.asset.pivot);
+          const r = rotate([sign * l[0] * c.scale, l[1] * c.scale], sign * pt.angle);
+          return [st.root[0] + st.fx * pt.pos[0] * c.scale + r[0], st.root[1] + pt.pos[1] * c.scale + r[1]] as V2;
+        });
+        const pen = satPenetrationPx(propPoly, bh);
+        if (pen > worst) {
+          worst = pen;
+          worstWhere = `f${fr} ${pt.bone}`;
+        }
+      }
+    }
+    assert.ok(worst <= 2.5, `${label}: prop overlaps fallen ragdoll by ${worst.toFixed(2)} px at ${worstWhere} (allowed ≤ 2.5 px Rapier contact slop)`);
+  };
+
+  // 1. Tam (từ trái → phải, outlineCollider: true) & Lan (từ phải → trái, hộp mặc định) đều va hai chiều với ragdoll 15 đốt.
+  for (const [target, scale, facing, dir, outline] of [
+    ['tam', 1.3, 'right', 1, true],
+    ['lan', 1.08, 'left', -1, false],
+  ] as const) {
+    const cx = dir > 0 ? -150 : 150;
+    const f = makeFilm((d) => {
+      d.id = `hit-u-${target}`;
+      d.output.durationFrames = 200;
+      d.characters = [{ id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: cx, scale, depth: 1, facing, on: 'floor' }];
+      d.props = [{ id: 'bag', asset: 'lantern', x: cx - dir * 340, y: 165, scale: 0.92, rotation: 0, depth: 1, massKg: 26, outlineCollider: outline }];
+      d.interactions = [
+        { type: 'impact', id: 'hit-u', prop: 'bag', target, launchFrame: 6, velocity: [dir * 1260, 190], angularVel: -dir * 95, onto: 'floor', body: { massKg: 26, friction: 0.65, restitution: 0.2 } },
+      ];
+    })();
+    const info = interactionBake(f, 'hit-u').impact!;
+    assert.equal(info.reaction, 'fall', `${target}`);
+    assert.ok(info.minFloorClearancePx >= -0.01, `${target} floor clearance ${info.minFloorClearancePx}`);
+    assert.ok(info.maxPoseErrorPx <= 1.0, `${target} pose/physics mismatch ${info.maxPoseErrorPx.toFixed(2)} px`);
+    assert.ok(info.fallRestFrame > info.impactFrame, `${target} reaches rest pose (${info.fallRestFrame})`);
+    checkNoPostSettleOverlap(f, 'hit-u', info.impactFrame + 6, `${target} outline=${outline}`);
+
+    // Tua ngẫu nhiên khớp tuyệt đối với lấy mẫu tuần tự.
+    const f2 = makeFilm((d) => {
+      d.id = `hit-u-${target}`;
+      d.output.durationFrames = 200;
+      d.characters = [{ id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: cx, scale, depth: 1, facing, on: 'floor' }];
+      d.props = [{ id: 'bag', asset: 'lantern', x: cx - dir * 340, y: 165, scale: 0.92, rotation: 0, depth: 1, massKg: 26, outlineCollider: outline }];
+      d.interactions = [
+        { type: 'impact', id: 'hit-u', prop: 'bag', target, launchFrame: 6, velocity: [dir * 1260, 190], angularVel: -dir * 95, onto: 'floor', body: { massKg: 26, friction: 0.65, restitution: 0.2 } },
+      ];
+    })();
+    for (const fr of [199, info.impactFrame + 12, info.impactFrame, 0, info.fallRestFrame]) {
+      assert.deepStrictEqual(sampleFrame(f, fr), sampleFrame(f2, fr), `${target} random seek f=${fr}`);
+    }
+    assert.equal(bakeSha256(physicsBakeRecord(f)), bakeSha256(physicsBakeRecord(f2)));
+  }
+
+  // 2. Hai phim mẫu trong repo (`m3-push-impact` & `m3-chase`): lồng đèn nặng không còn nằm đè xuyên qua bắp chân/đùi nhân vật ngã!
+  const fPushImpact = loadFilm('examples/films/m3-push-impact.json', 'assets');
+  const piInfo = interactionBake(fPushImpact, 'lan-heavy-impact').impact!;
+  assert.equal(piInfo.reaction, 'fall');
+  assert.ok(piInfo.maxPoseErrorPx <= 1.0, `m3-push-impact maxPoseErrorPx=${piInfo.maxPoseErrorPx.toFixed(2)}`);
+  checkNoPostSettleOverlap(fPushImpact, 'lan-heavy-impact', piInfo.impactFrame + 6, 'm3-push-impact');
+
+  const fChase = loadFilm('examples/films/m3-chase.json', 'assets');
+  const chInfo = interactionBake(fChase, 'lantern-hits-tam').impact!;
+  assert.equal(chInfo.reaction, 'fall');
+  assert.ok(chInfo.maxPoseErrorPx <= 1.0, `m3-chase maxPoseErrorPx=${chInfo.maxPoseErrorPx.toFixed(2)}`);
+  checkNoPostSettleOverlap(fChase, 'lantern-hits-tam', chInfo.impactFrame + 6, 'm3-chase');
+});
+

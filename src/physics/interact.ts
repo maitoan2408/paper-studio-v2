@@ -787,7 +787,21 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   };
 }
 
-/** Mô phỏng ngã đa đoạn Rapier có khớp RevoluteJoint + bone.limits, chống xuyên sàn và đạt tư thế nghỉ. */
+interface FallProjectileInput {
+  tx: number;
+  ty: number;
+  rotRad: number;
+  vxM: number;
+  vyM: number;
+  angVelRad: number;
+  preContactVxM: number;
+  massKg: number;
+  pcx: number;
+  pcy: number;
+  makeColliderDesc: (groups: number) => InstanceType<typeof RAPIER.ColliderDesc>;
+}
+
+/** Mô phỏng ngã đa đoạn Rapier có khớp RevoluteJoint + bone.limits, chống xuyên sàn, tương tác hai chiều với vật va và đạt tư thế nghỉ. */
 function simulateArticulatedFall(
   film: Film,
   ci: number,
@@ -799,8 +813,10 @@ function simulateArticulatedFall(
   impactDir: 1 | -1,
   impactHeightRatio: number,
   impulseNs: number,
+  projectile?: FallProjectileInput,
 ): {
   frames: Map<number, { root: V2; angles: Map<string, number> }>;
+  propPoses: Map<number, PropFramePose>;
   minFloorClearancePx: number;
   maxPoseCorrectionPx: number;
   maxPoseErrorPx: number;
@@ -832,12 +848,15 @@ function simulateArticulatedFall(
 
   const world = new RAPIER.World({ x: 0, y: -g });
   world.integrationParameters.numSolverIterations = FALL_SOLVER_ITERS;
+  world.integrationParameters.normalizedAllowedLinearError = 0.001;
+  world.integrationParameters.contact_natural_frequency = 0.5 * fps * SUBSTEPS;
   const dt = 1 / (fps * SUBSTEPS);
   world.integrationParameters.dt = dt;
 
-  // Nhóm va chạm: sàn/tường = group 0x0001 (mask 0xFFFF); mọi đốt xương nhân vật = group 0x0002 (chỉ va với 0x0001, không tự kẹt lẫn nhau).
+  // Nhóm va chạm: sàn/tường = 0x0001; đốt xương nhân vật = 0x0002 (va với sàn + đạo cụ 0x0004, không tự kẹt lẫn nhau); đạo cụ va = 0x0004.
   const ENV_GROUP = (0x0001 << 16) | 0xffff;
-  const LIMB_GROUP = (0x0002 << 16) | 0x0001;
+  const LIMB_GROUP = (0x0002 << 16) | (0x0001 | 0x0004);
+  const PROP_GROUP = (0x0004 << 16) | (0x0001 | 0x0002);
   const surfaces = film.data.stage.surfaces.filter((s) => (s.plane ?? 'main') === plane);
   addStaticEnvironment(world, film, surfaces, plane, ppm, ENV_GROUP);
 
@@ -872,6 +891,7 @@ function simulateArticulatedFall(
   const vx0M = clamp(vx0Px / ppm, -3.5, 3.5);
   const minY0 = Math.min(...parts0.map((pt) => preState.root[1] + pt.pos[1] * c.scale));
   const maxY0 = Math.max(...parts0.map((pt) => preState.root[1] + pt.pos[1] * c.scale));
+  let charMomentumX = 0;
 
   for (const b of rig.order) {
     if (allowedSet && b.parent !== null && !allowedSet.has(b.id)) continue;
@@ -891,10 +911,12 @@ function simulateArticulatedFall(
     boneHullLocal.set(b.id, hull);
 
     const mass = Math.max(0.4, totalMass * ((areas.get(b.id) ?? 100) / Math.max(1, areaSum)));
+    const boneVxM = vx0M * (0.35 + 0.85 * hFrac);
+    charMomentumX += mass * boneVxM;
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(wx / ppm, wy / ppm)
       .setRotation(wAngRad)
-      .setLinvel(vx0M * (0.35 + 0.85 * hFrac), 0.08 * Math.abs(vx0M))
+      .setLinvel(boneVxM, 0.08 * Math.abs(vx0M))
       .setAngvel(omega0)
       .setLinearDamping(mat.linearDamping)
       .setAngularDamping(mat.angularDamping)
@@ -930,7 +952,27 @@ function simulateArticulatedFall(
     }
   }
 
+  let projRb: ReturnType<typeof world.createRigidBody> | null = null;
+  if (projectile) {
+    // Bảo toàn động lượng ngang tại thời điểm bàn giao sang thế giới hợp nhất: động lượng đã cấp cho 15 đốt ragdoll
+    // (charMomentumX) và xung lực va ban đầu (impulseNs) không được cộng lặp lần hai qua vận tốc dư của vật sau chạm sượt proxy.
+    const conservedVxM = projectile.preContactVxM - (impactDir * Math.max(impulseNs, Math.abs(charMomentumX))) / Math.max(0.1, projectile.massKg);
+    const alongIn = Math.min(projectile.vxM * impactDir, conservedVxM * impactDir, vx0M * impactDir);
+    const initProjVxM = alongIn * impactDir;
+    projRb = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(projectile.tx, projectile.ty)
+        .setRotation(projectile.rotRad)
+        .setLinvel(initProjVxM, projectile.vyM)
+        .setAngvel(projectile.angVelRad)
+        .setCcdEnabled(true)
+        .setCanSleep(false),
+    );
+    world.createCollider(projectile.makeColliderDesc(PROP_GROUP), projRb);
+  }
+
   const frames = new Map<number, { root: V2; angles: Map<string, number> }>();
+  const propPoses = new Map<number, PropFramePose>();
   const rootId = rig.order[0]!.id;
   const grounds = surfaces.map((s) => terrainOf(s));
   let minFloorClearancePx = Infinity;
@@ -945,6 +987,20 @@ function simulateArticulatedFall(
   try {
     for (let fr = impactFrame + 1; fr < N; fr++) {
       for (let sub = 0; sub < SUBSTEPS; sub++) world.step();
+      if (projRb && projectile) {
+        const ptr = projRb.translation();
+        const pang = projRb.rotation() * RAD;
+        const poff = rotate([projectile.pcx, projectile.pcy], pang);
+        const plv = projRb.linvel();
+        propPoses.set(fr, {
+          frame: fr,
+          x: ptr.x * ppm - poff[0],
+          y: ptr.y * ppm - poff[1],
+          angle: pang,
+          vx: plv.x * ppm,
+          vy: plv.y * ppm,
+        });
+      }
       const rootRb = bodies.get(rootId)!;
       const rtr = rootRb.translation();
       const rootWorld: [number, number] = [rtr.x * ppm, rtr.y * ppm];
@@ -1027,6 +1083,7 @@ function simulateArticulatedFall(
 
   return {
     frames,
+    propPoses,
     minFloorClearancePx: Number.isFinite(minFloorClearancePx) ? minFloorClearancePx : 0,
     maxPoseCorrectionPx,
     maxPoseErrorPx,
@@ -1180,12 +1237,57 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   const envSurfaces = samePlane && charSurf.id !== ontoSurf.id ? [ontoSurf, charSurf] : [ontoSurf];
   addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
 
-  // Thân đạo cụ bay trong Rapier.
-  const b = propLocalBounds(film, p.id, 0);
-  const phw = Math.max(4, (b.maxX - b.minX) / 2);
-  const phh = Math.max(4, (b.maxY - b.minY) / 2);
-  const pcx = (b.minX + b.maxX) / 2;
-  const pcy = (b.minY + b.maxY) / 2;
+  // Thân đạo cụ bay trong Rapier (hỗ trợ box / hull / outlineCollider đồng nhất với drop & push).
+  const propAsset = film.assets.get(p.asset)!;
+  const useHull =
+    spec.body.collider?.type === 'hull' ||
+    spec.body.collider?.type === 'outline' ||
+    (spec.body.collider === undefined && Boolean(p.outlineCollider));
+  let pcx = 0;
+  let pcy = 0;
+  let hullScaled: V2[] | null = null;
+  let boxHw = 4;
+  let boxHh = 4;
+  if (useHull) {
+    const artPts = spec.body.collider?.type === 'hull' ? convexHull(spec.body.collider.points) : propOutlineArt(film, p.id);
+    hullScaled = artPts.map((q) => {
+      const l = artToLocal(q, propAsset.pivot);
+      return [l[0] * p.scale, l[1] * p.scale] as V2;
+    });
+    if (hullScaled.length < 3 || polygonArea(hullScaled) < 1) {
+      fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `prop "${p.id}" collider hull has degenerate area (< 1 px²)`);
+    }
+  } else {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const q of [[0, 0], [propAsset.width, 0], [propAsset.width, propAsset.height], [0, propAsset.height]] as V2[]) {
+      const l = artToLocal(q, propAsset.pivot);
+      const sx = l[0] * p.scale, sy = l[1] * p.scale;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    boxHw = Math.max(4, (maxX - minX) / 2);
+    boxHh = Math.max(4, (maxY - minY) / 2);
+    pcx = (minX + maxX) / 2;
+    pcy = (minY + maxY) / 2;
+  }
+  const makeProjColliderDesc = (groups?: number) => {
+    let desc: InstanceType<typeof RAPIER.ColliderDesc>;
+    if (hullScaled) {
+      const hd = RAPIER.ColliderDesc.convexHull(new Float32Array(hullScaled.flatMap((q) => [q[0] / ppm, q[1] / ppm])));
+      if (!hd) fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `prop "${p.id}" convexHull failed in Rapier`);
+      desc = hd;
+    } else {
+      desc = RAPIER.ColliderDesc.cuboid(boxHw / ppm, boxHh / ppm);
+    }
+    desc.setFriction(spec.body.friction).setRestitution(spec.body.restitution);
+    if (spec.body.massKg !== undefined) desc.setMass(spec.body.massKg);
+    else desc.setDensity(spec.body.density ?? 1.5);
+    if (groups !== undefined) desc.setCollisionGroups(groups);
+    return desc;
+  };
+
   const off0 = rotate([pcx, pcy], p.rotation);
   const projBody = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
@@ -1196,12 +1298,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       .setCcdEnabled(true)
       .setCanSleep(false),
   );
-  const colDesc = RAPIER.ColliderDesc.cuboid(phw / ppm, phh / ppm)
-    .setFriction(spec.body.friction)
-    .setRestitution(spec.body.restitution);
-  if (spec.body.massKg !== undefined) colDesc.setMass(spec.body.massKg);
-  else colDesc.setDensity(spec.body.density ?? 1.5);
-  const projCol = world.createCollider(colDesc, projBody);
+  const projCol = world.createCollider(makeProjColliderDesc(), projBody);
 
   const mChar = balance.bodyMassKg * c.scale;
   let proxyBody: ReturnType<typeof world.createRigidBody> | null = null;
@@ -1232,10 +1329,14 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let impactDir: 1 | -1 = spec.velocity[0] >= 0 ? 1 : -1;
   let impactHeightRatio = 0.55;
   let transitionVxPx = 0;
+  let preContactVxM = spec.velocity[0] / ppm;
+  const projMassKg = projBody.mass();
+  let fallProjInit: FallProjectileInput | undefined;
 
   try {
     for (let fr = spec.launchFrame; fr < N; fr++) {
       for (let sub = 0; sub < SUBSTEPS; sub++) {
+        if (impactFrame < 0) preContactVxM = projBody.linvel().x;
         world.step();
         if (samePlane && proxyBody && proxyCol && impactFrame < 0) {
           let hitImpulse = 0;
@@ -1258,7 +1359,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
             impactDir = (Math.abs(pvx) > 1e-4 ? Math.sign(pvx) : Math.sign(spec.velocity[0]) || 1) as 1 | -1;
             impactHeightRatio = clamp((iy - cMinY) / Math.max(1, cMaxY - cMinY), 0, 1);
             transitionVxPx = pvx * ppm;
-            // Sau cú truyền xung lực đầu, gỡ collider proxy để đạo cụ rơi tự nhiên xuống mặt đỡ `onto` mà không dính kẹt.
+            // Sau cú truyền xung lực đầu, gỡ collider proxy cho kịch bản brace/recover (nếu ngã ragdoll, simulateArticulatedFall sẽ hợp nhất thế giới từ impactFrame).
             world.removeRigidBody(proxyBody);
             proxyBody = null;
             proxyCol = null;
@@ -1269,6 +1370,21 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       const ang = projBody.rotation() * RAD;
       const off = rotate([pcx, pcy], ang);
       const lv = projBody.linvel();
+      if (fr === impactFrame) {
+        fallProjInit = {
+          tx: tr.x,
+          ty: tr.y,
+          rotRad: projBody.rotation(),
+          vxM: lv.x,
+          vyM: lv.y,
+          angVelRad: projBody.angvel(),
+          preContactVxM,
+          massKg: projMassKg,
+          pcx,
+          pcy,
+          makeColliderDesc: makeProjColliderDesc,
+        };
+      }
       propPoses[fr] = {
         frame: fr,
         x: tr.x * ppm - off[0],
@@ -1428,6 +1544,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         impactDir,
         impactHeightRatio,
         impulseNs,
+        fallProjInit,
       );
       minFloorClearancePx = fall.minFloorClearancePx;
       maxPoseCorrectionPx = fall.maxPoseCorrectionPx;
@@ -1435,6 +1552,9 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       fallRestFrame = fall.restFrame;
       for (const [fr, pose] of fall.frames) {
         charOverrides[fr] = { mode: 'fall', fx: sign, ragdoll: pose };
+      }
+      for (const [fr, pp] of fall.propPoses) {
+        propPoses[fr] = pp;
       }
     }
   }

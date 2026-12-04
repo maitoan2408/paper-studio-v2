@@ -195,6 +195,7 @@
       "rotation": 0,
       "depth": 1,
       "massKg": 26.0,
+      "outlineCollider": true,
       "shadow": {
         "dx": 7,
         "dy": -5,
