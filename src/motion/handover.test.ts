@@ -179,22 +179,117 @@ test('A1 validator: hand-written handover that disagrees with the simulation, or
   assert.throws(() => load(overlap), (e: Error) => e.message.startsWith('INTERACTION_LOCOMOTION_OVERLAP:'));
 });
 
-test('A1.5 recorded repro (not fixed here): after an impact (recovery step or fall) the reaction still owns the character to the end; the compiler now reports INTENT_NOT_ACHIEVED at that step instead of a false SUCCESS', () => {
-  // Bản cha 9e29918: cả ba ca báo SUCCESS (moveTo fromX 560 → toX 640) trong khi Lan đứng yên ở 479,5 (lùi) / 327,4 (ngã).
-  // Mở rộng bàn giao cho phản ứng va chạm (lùi ⇒ handover; ngã ⇒ cần hành động đứng dậy) là đề xuất riêng chờ duyệt.
-  for (const [label, mass, speed, next] of [
-    ['recover → moveTo', 20, 900, { id: 'next', type: 'moveTo', character: 'lan', toX: 640, durationFrames: 70 }],
-    ['recover → turnTo', 20, 900, { id: 'next', type: 'turnTo', character: 'lan', face: 'left' }],
-    ['fall → moveTo', 26, 1400, { id: 'next', type: 'moveTo', character: 'lan', toX: 640, durationFrames: 70 }],
-  ] as const) {
-    const d = setup();
-    d.props.push({ id: 'ball', asset: 'lantern', x: 900, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: mass });
-    const res = compilePhysicsIntents(d, [
-      { id: 'hit', type: 'impact', prop: 'ball', target: 'lan', velocity: [-speed, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: mass, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-      next as PhysicsIntent,
+/** Bàn giao liên tục sau va chạm (brace / recover): gốc, hướng và đế chân không nhảy ở frame controlEnd. */
+function assertContinuousImpactHandover(film: Film, interactionId: string, label: string): void {
+  const b = interactionBake(film, interactionId);
+  const info = b.impact!;
+  const ci = ciOf(film, b.character);
+  const ce = info.controlEnd;
+  const before = characterState(film, ci, ce - 1), after = characterState(film, ci, ce);
+  assert.ok(Math.abs(after.root[0] - before.root[0]) < 1e-6, `${label}: root jumps ${(after.root[0] - before.root[0]).toFixed(3)} px at impact handover f${ce}`);
+  assert.equal(after.fx, before.fx, `${label}: facing flips at impact handover f${ce}`);
+  const s0 = soles(film, ci, ce - 1), s1 = soles(film, ci, ce);
+  s0.forEach((p, k) => assert.ok(Math.hypot(p[0] - s1[k]![0], p[1] - s1[k]![1]) < 0.5, `${label}: sole ${k} jumps at impact handover f${ce}`));
+}
+
+test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands control cleanly to turnTo / moveTo with continuous feet; seek = sequential', () => {
+  // 1. Lan bị va trung bình (recover lùi sang trái) → đi tiếp tới 640 & quay sang trái: trước đây kẹt ở 479,5 và báo INTENT_NOT_ACHIEVED!
+  const makeImpactSetup = (who: 'lan' | 'tam', startX: number, fromDir: 1 | -1, mass: number) =>
+    setup((d) => {
+      for (const c of d.characters) {
+        if (c.id === who) {
+          c.x = startX;
+          c.facing = fromDir < 0 ? 'right' : 'left';
+        } else {
+          c.x = 180;
+        }
+      }
+      d.props.push({ id: 'ball', asset: 'lantern', x: startX - fromDir * 300, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: mass });
+    });
+
+  // Lan recover (−1) → moveTo(640) → turnTo(left)
+  const lanRec = compile(makeImpactSetup('lan', 560, -1, 16), [
+    { id: 'hit', type: 'impact', prop: 'ball', target: 'lan', velocity: [-900, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 16, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
+    { id: 'walk-forward', type: 'moveTo', character: 'lan', toX: 640, durationFrames: 80 } as PhysicsIntent,
+    { id: 'look-left', type: 'turnTo', character: 'lan', face: 'left' } as PhysicsIntent,
+  ]);
+  const lf = lanRec.film!;
+  const lb = interactionBake(lf, 'hit').impact!;
+  assert.equal(lb.reaction, 'recover');
+  assert.ok(lb.recoveryDisplacementPx < -25, `expected leftward recovery step, got ${lb.recoveryDisplacementPx}`);
+  assertContinuousImpactHandover(lf, 'hit', 'lan recover→walk');
+  const lanWalk = lanRec.steps[1]!;
+  assert.equal(lanWalk.status, 'SUCCESS');
+  assert.ok(Math.abs(Number(lanWalk.metrics!.fromX) - lb.finalRootX) < 0.2, `walk starts from recovered x=${lb.finalRootX}, got ${lanWalk.metrics!.fromX}`);
+  assert.ok(Math.abs(characterState(lf, ciOf(lf, 'lan'), lanWalk.endFrame).root[0] - 640) <= 0.5);
+  assert.equal(characterState(lf, ciOf(lf, 'lan'), lanRec.steps[2]!.endFrame + 1).fx, -1);
+
+  // Tua ngẫu nhiên trên bản nạp mới = phát tuần tự từ đầu.
+  const dir = mkdtempSync(join(tmpdir(), 'ps-p3-seek-'));
+  writeFileSync(join(dir, 'f.json'), JSON.stringify(lanRec.filmData));
+  const fresh = loadFilm(join(dir, 'f.json'), 'assets');
+  for (const fr of [lanWalk.endFrame, lb.controlEnd, lb.controlEnd - 1, Math.floor((lanWalk.startFrame + lanWalk.endFrame) / 2)]) {
+    assert.deepStrictEqual(sampleFrame(fresh, fr), sampleFrame(lf, fr), `seek f${fr} ≠ sequential`);
+  }
+
+  // 2. Tam bị va trung bình từ trái sang phải (+1, recover) → turnTo(left) → moveTo(450), và va nhẹ (brace) → moveTo(660).
+  const tamRec = compile(makeImpactSetup('tam', 520, 1, 14), [
+    { id: 'hit-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [900, -60], angularVel: -60, plane: 'main', onto: 'ledge', body: { massKg: 14, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
+    { id: 'tam-turn', type: 'turnTo', character: 'tam', face: 'left' } as PhysicsIntent,
+    { id: 'tam-walk', type: 'moveTo', character: 'tam', toX: 450, durationFrames: 85 } as PhysicsIntent,
+  ]);
+  const tf = tamRec.film!;
+  const tb = interactionBake(tf, 'hit-tam').impact!;
+  assert.equal(tb.reaction, 'recover');
+  assert.ok(tb.recoveryDisplacementPx > 25);
+  assertContinuousImpactHandover(tf, 'hit-tam', 'tam recover→turn→walk');
+  assert.ok(Math.abs(characterState(tf, ciOf(tf, 'tam'), tamRec.steps[2]!.endFrame).root[0] - 450) <= 0.5);
+
+  const tamBrace = compile(makeImpactSetup('tam', 520, 1, 3), [
+    { id: 'brace-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [750, -40], angularVel: -40, plane: 'main', onto: 'ledge', body: { massKg: 3, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
+    { id: 'tam-go', type: 'moveTo', character: 'tam', toX: 660, durationFrames: 80 } as PhysicsIntent,
+  ]);
+  const bf = tamBrace.film!;
+  assert.equal(interactionBake(bf, 'brace-tam').impact!.reaction, 'brace');
+  assertContinuousImpactHandover(bf, 'brace-tam', 'tam brace→walk');
+  assert.ok(Math.abs(characterState(bf, ciOf(bf, 'tam'), tamBrace.steps[1]!.endFrame).root[0] - 660) <= 0.5);
+});
+
+test('P3 (A1.5) validator & post-fall guard: tampered/missing impact handover fails closed, and moving after an articulated fall fails with INTERACTION_AFTER_FALL', () => {
+  const d0 = setup((d) => {
+    d.props.push({ id: 'ball', asset: 'lantern', x: 860, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: 16 });
+  });
+  const ok = compile(d0, [
+    { id: 'hit', type: 'impact', prop: 'ball', target: 'lan', velocity: [-900, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 16, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
+    { id: 'next', type: 'moveTo', character: 'lan', toX: 620, durationFrames: 80 } as PhysicsIntent,
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), 'ps-p3-val-'));
+  const load = (d: FilmData) => { const p = join(dir, `${Math.random()}.json`); writeFileSync(p, JSON.stringify(d)); return loadFilm(p, 'assets'); };
+
+  const wrongX = structuredClone(ok.filmData!);
+  (wrongX.interactions![0] as any).handover.x += 5;
+  assert.throws(() => load(wrongX), (e: Error) => e.message.startsWith('INTERACTION_HANDOVER_MISMATCH:'));
+
+  const missing = structuredClone(ok.filmData!);
+  delete (missing.interactions![0] as any).handover;
+  assert.throws(() => load(missing), (e: Error) => e.message.startsWith('INTERACTION_HANDOVER_REQUIRED:'));
+
+  const overlap = structuredClone(ok.filmData!);
+  overlap.walks[0]!.start = 14;
+  assert.throws(() => load(overlap), (e: Error) => e.message.startsWith('INTERACTION_LOCOMOTION_OVERLAP:'));
+
+  // Ngã đa đoạn (fall): nhân vật đang nằm sàn chưa có hành động đứng dậy ⇒ lệnh di chuyển kế tiếp bị từ chối rõ ràng với INTERACTION_AFTER_FALL.
+  for (const [who, vx] of [['lan', -1400], ['tam', 1400]] as const) {
+    const df = setup((d) => {
+      for (const c of d.characters) c.x = c.id === who ? 560 : 180;
+      d.props.push({ id: 'heavy', asset: 'lantern', x: who === 'lan' ? 900 : 220, y: 330, scale: 0.92, rotation: 0, depth: 1, massKg: 26 });
+    });
+    const res = compilePhysicsIntents(df, [
+      { id: 'ko', type: 'impact', prop: 'heavy', target: who, velocity: [vx, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 26, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
+      { id: 'try-walk', type: 'moveTo', character: who, toX: 640, durationFrames: 70 } as PhysicsIntent,
     ], { assetsRoot: 'assets' });
-    assert.equal(res.status, 'FAILED', label);
-    assert.equal(res.steps[res.failedStepIndex]!.id, 'next', label);
-    assert.equal(res.steps[res.failedStepIndex]!.code, 'INTENT_NOT_ACHIEVED', `${label}: ${res.steps[res.failedStepIndex]!.reason}`);
+    assert.equal(res.status, 'FAILED', who);
+    assert.equal(res.failedStepIndex, 1, who);
+    assert.equal(res.steps[1]!.code, 'INTERACTION_AFTER_FALL', `${who}: ${res.steps[1]!.reason}`);
   }
 });

@@ -499,7 +499,7 @@ export function compilePhysicsIntents(
       };
     }
 
-    // Đẩy/kéo (A1): ghi vị trí/hướng THẬT mô phỏng để lại làm mốc bàn giao cho bước kế, rồi kiểm lại phim với mốc đó.
+    // Đẩy/kéo & va chạm hồi phục được (A1 / P3): ghi vị trí/hướng THẬT mô phỏng để lại làm mốc bàn giao cho bước kế, rồi kiểm lại phim.
     if ((intent.type === 'push' || intent.type === 'pull') && interactionId) {
       const info = interactionBake(validated, interactionId).push!;
       const spec = nextDraft.interactions!.find((x) => x.id === interactionId)! as Extract<NonNullable<FilmData['interactions']>[number], { type: 'push' | 'pull' }>;
@@ -509,6 +509,27 @@ export function compilePhysicsIntents(
       } catch (e) {
         steps.push({ index: i, id: stepId, type: intent.type, character: charId, status: 'FAILED', startFrame, endFrame: startFrame, code: e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR', reason: e instanceof Error ? e.message : String(e) });
         return { status: 'FAILED', failedStepIndex: i, steps, ...(lastValidFilm ? { filmData: draft, film: lastValidFilm } : {}) };
+      }
+    } else if (intent.type === 'impact' && interactionId) {
+      let info = interactionBake(validated, interactionId).impact!;
+      if (info.hit && (info.reaction === 'brace' || info.reaction === 'recover')) {
+        if (autoExtend && info.controlEnd >= nextDraft.output.durationFrames) {
+          ensureDuration(nextDraft, info.controlEnd + 48 + tailFrames, autoExtend);
+          for (const ac of nextAutoCarry.values()) {
+            const it = nextDraft.timeline[ac.itemIndex]!;
+            it.durationFrames = Math.max(1, nextDraft.output.durationFrames - it.start);
+          }
+          validated = validateFilm(nextDraft, packs, rigs, clips);
+          info = interactionBake(validated, interactionId).impact!;
+        }
+        const spec = nextDraft.interactions!.find((x) => x.id === interactionId)! as Extract<NonNullable<FilmData['interactions']>[number], { type: 'impact' }>;
+        spec.handover = { frame: info.controlEnd, x: info.finalRootX, facing: info.facing };
+        try {
+          validated = validateFilm(nextDraft, packs, rigs, clips);
+        } catch (e) {
+          steps.push({ index: i, id: stepId, type: intent.type, character: charId, status: 'FAILED', startFrame, endFrame: startFrame, code: e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR', reason: e instanceof Error ? e.message : String(e) });
+          return { status: 'FAILED', failedStepIndex: i, steps, ...(lastValidFilm ? { filmData: draft, film: lastValidFilm } : {}) };
+        }
       }
     }
 
@@ -564,11 +585,11 @@ export function compilePhysicsIntents(
         stepCode = 'IMPACT_FALL';
         stepReason = `${charId} knocked into articulated fall at frame ${info.impactFrame} (${info.impulseNs.toFixed(1)} N·s)`;
       } else if (info.reaction === 'recover') {
-        actualEnd = info.impactFrame + (info.recoverySteps === 2 ? 26 : 18);
+        actualEnd = info.controlEnd;
         metrics.recoverySteps = info.recoverySteps;
         metrics.recoveryDisplacementPx = Number(info.recoveryDisplacementPx.toFixed(1));
       } else if (info.reaction === 'brace') {
-        actualEnd = info.impactFrame + 18;
+        actualEnd = info.controlEnd;
       } else {
         actualEnd = startFrame + 24;
       }

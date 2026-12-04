@@ -257,6 +257,8 @@ const ImpactInteraction = z
         collider: Collider.optional(),
       })
       .strict(),
+    /** Vị trí/hướng và frame trả quyền điều khiển sau phản ứng trụ vững / bước bù (brace/recover) cho chuỗi locomotion kế tiếp. */
+    handover: z.object({ frame: Frame, x: Finite, facing: z.enum(['left', 'right']) }).strict().optional(),
   })
   .strict();
 
@@ -685,23 +687,55 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
  */
 function checkInteractionHandovers(film: Film): void {
   for (const spec of film.data.interactions ?? []) {
-    if (spec.type !== 'push' && spec.type !== 'pull') continue;
-    const info = interactionBake(film, spec.id).push!;
     const at = `film.interactions(${spec.id})`;
-    const expected = `handover: { "x": ${info.finalRootX}, "facing": "${info.facing}" }`;
-    const later = [
-      ...film.data.walks.filter((w) => w.character === spec.character).map((w) => ({ kind: 'walk', start: w.start })),
-      ...(film.data.turns ?? []).filter((t) => t.character === spec.character).map((t) => ({ kind: 'turn', start: t.start })),
-      ...(film.data.jumps ?? []).filter((j) => j.character === spec.character).map((j) => ({ kind: 'jump', start: j.start })),
-    ];
-    const inside = later.find((e) => e.start >= spec.start && e.start < info.controlEnd);
-    if (inside) fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.character} ${inside.kind}@${inside.start} starts while the ${spec.type} still controls the character [${spec.start}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
-    if (spec.handover) {
-      if (Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
-        fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: ${expected.replace('handover: ', '').replace(/"x": /, 'x=')}`);
+    if (spec.type !== 'impact') {
+      const info = interactionBake(film, spec.id).push!;
+      const expected = `handover: { "x": ${info.finalRootX}, "facing": "${info.facing}" }`;
+      const later = [
+        ...film.data.walks.filter((w) => w.character === spec.character).map((w) => ({ kind: 'walk', start: w.start })),
+        ...(film.data.turns ?? []).filter((t) => t.character === spec.character).map((t) => ({ kind: 'turn', start: t.start })),
+        ...(film.data.jumps ?? []).filter((j) => j.character === spec.character).map((j) => ({ kind: 'jump', start: j.start })),
+      ];
+      const inside = later.find((e) => e.start >= spec.start && e.start < info.controlEnd);
+      if (inside) fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.character} ${inside.kind}@${inside.start} starts while the ${spec.type} still controls the character [${spec.start}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
+      if (spec.handover) {
+        if (Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
+          fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: ${expected.replace('handover: ', '').replace(/"x": /, 'x=')}`);
+        }
+      } else if (later.some((e) => e.start >= info.controlEnd)) {
+        fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.character} moves again after the ${spec.type}; declare where it hands over (frame ${info.controlEnd}): ${expected.replace(/"x": /, 'x=')}`);
       }
-    } else if (later.some((e) => e.start >= info.controlEnd)) {
-      fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.character} moves again after the ${spec.type}; declare where it hands over (frame ${info.controlEnd}): ${expected.replace(/"x": /, 'x=')}`);
+      continue;
+    }
+
+    const info = interactionBake(film, spec.id).impact!;
+    const later = [
+      ...film.data.walks.filter((w) => w.character === spec.target).map((w) => ({ kind: 'walk', start: w.start })),
+      ...(film.data.turns ?? []).filter((t) => t.character === spec.target).map((t) => ({ kind: 'turn', start: t.start })),
+      ...(film.data.jumps ?? []).filter((j) => j.character === spec.target).map((j) => ({ kind: 'jump', start: j.start })),
+    ];
+    if (info.reaction === 'fall') {
+      if (spec.handover) {
+        fail('INTERACTION_AFTER_FALL', `${at}.handover`, `${spec.target} fell into an articulated ragdoll at frame ${info.impactFrame} and cannot hand over to standing locomotion without a stand-up action`);
+      }
+      const afterFall = later.find((e) => e.start >= spec.launchFrame);
+      if (afterFall) {
+        fail('INTERACTION_AFTER_FALL', at, `${spec.target} fell at frame ${info.impactFrame} and cannot start ${afterFall.kind}@${afterFall.start} while lying on the surface (no stand-up action)`);
+      }
+    } else if (info.hit) {
+      const inside = later.find((e) => e.start >= spec.launchFrame && e.start < info.controlEnd);
+      if (inside) {
+        fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.target} ${inside.kind}@${inside.start} starts while impact (${info.reaction}) still controls the character [${spec.launchFrame}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
+      }
+      if (spec.handover) {
+        if (spec.handover.frame !== info.controlEnd || Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
+          fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ frame: ${spec.handover.frame}, x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: frame=${info.controlEnd}, x=${info.finalRootX}, facing=${info.facing}`);
+        }
+      } else if (later.some((e) => e.start >= info.controlEnd)) {
+        fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.target} moves again after impact (${info.reaction}); declare where it hands over: { frame: ${info.controlEnd}, x: ${info.finalRootX}, facing: "${info.facing}" }`);
+      }
+    } else if (spec.handover) {
+      fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, 'impact did not hit the target character; omit handover');
     }
   }
 }

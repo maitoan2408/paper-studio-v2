@@ -11,9 +11,10 @@ export const INTERACTION_SETTLE_FRAMES = 12;
 export interface HandoverSpec {
   type: string;
   character?: string;
+  target?: string;
   start?: number;
   durationFrames?: number;
-  handover?: { x: number; facing: 'left' | 'right' };
+  handover?: { frame?: number; x: number; facing: 'left' | 'right' };
 }
 
 /** Frame tương tác trả quyền điều khiển (đẩy/kéo): hết lực + nhả tay, không vượt độ dài phim. */
@@ -21,10 +22,24 @@ export function pushControlEnd(spec: { start: number; durationFrames: number }, 
   return Math.min(durationFrames, spec.start + spec.durationFrames + INTERACTION_SETTLE_FRAMES);
 }
 
-/** Các mốc bàn giao của một nhân vật (đẩy/kéo có `handover`), theo thời gian. */
+/** Các mốc bàn giao của một nhân vật (đẩy/kéo hoặc phản ứng va chạm brace/recover có `handover`), theo thời gian. */
 export function handoverEvents(interactions: readonly HandoverSpec[] | undefined, characterId: string, durationFrames: number): { start: number; x: number; sign: 1 | -1 }[] {
-  return (interactions ?? [])
-    .filter((it) => (it.type === 'push' || it.type === 'pull') && it.character === characterId && it.handover)
-    .map((it) => ({ start: pushControlEnd({ start: it.start!, durationFrames: it.durationFrames! }, durationFrames), x: it.handover!.x, sign: (it.handover!.facing === 'right' ? 1 : -1) as 1 | -1 }))
-    .sort((a, b) => a.start - b.start);
+  const out: { start: number; x: number; sign: 1 | -1 }[] = [];
+  for (const it of interactions ?? []) {
+    if (!it.handover) continue;
+    if ((it.type === 'push' || it.type === 'pull') && it.character === characterId) {
+      out.push({
+        start: pushControlEnd({ start: it.start!, durationFrames: it.durationFrames! }, durationFrames),
+        x: it.handover.x,
+        sign: it.handover.facing === 'right' ? 1 : -1,
+      });
+    } else if (it.type === 'impact' && it.target === characterId && it.handover.frame !== undefined) {
+      out.push({
+        start: Math.min(durationFrames, it.handover.frame),
+        x: it.handover.x,
+        sign: it.handover.facing === 'right' ? 1 : -1,
+      });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
 }

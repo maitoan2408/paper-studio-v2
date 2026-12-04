@@ -140,6 +140,11 @@ export interface InteractionBake {
     fallRestFrame: number;
     /** Vận tốc liên tục lúc chuyển điều khiển (px/s): preImpactVx vs postImpactVx. */
     transitionVxPx: number;
+    /** Frame trả quyền điều khiển sau brace/recover (hoặc N nếu ngã ragdoll). */
+    controlEnd: number;
+    /** Vị trí gốc X và hướng nhìn của nhân vật tại thời điểm trả quyền điều khiển. */
+    finalRootX: number;
+    facing: 'left' | 'right';
   };
 }
 
@@ -1287,6 +1292,9 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let maxPoseCorrectionPx = 0;
   let maxPoseErrorPx = 0;
   let fallRestFrame = -1;
+  let controlEnd = spec.launchFrame;
+  let finalRootX = preChar.root[0];
+  const facing: 'left' | 'right' = sign > 0 ? 'right' : 'left';
 
   if (impactFrame >= 0) {
     const legs = legsOf(rig, pack, c.character);
@@ -1327,17 +1335,43 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       const v0 = (impulseNs / (balance.bodyMassKg * c.scale)) * ppm;
       const D = Math.abs(recoveryDisplacementPx);
       const durF = Math.max(1, (2 * D / v0) * fps);
+      const stopFrame = impactFrame + Math.ceil(durF);
+      const recFinalRootX = preChar.root[0] + recoveryDisplacementPx;
       const charXs = new Array<number>(N).fill(preChar.root[0]);
       for (let fr = impactFrame; fr < N; fr++) {
         const u = clamp((fr - impactFrame) / durF, 0, 1);
         charXs[fr] = preChar.root[0] + recoveryDisplacementPx * (1 - (1 - u) * (1 - u));
       }
-      const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, rig.data.gait?.liftRatio ?? 0.14);
+      const lift = rig.data.gait?.liftRatio ?? 0.14;
+      const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, lift);
+      // Khép các chân còn lệch về đúng thế đứng nghỉ quanh recFinalRootX để trả quyền điều khiển liên tục tại controlEnd.
+      const restX = [0, 1].map((k) => recFinalRootX + sign * c.scale * legs[k]!.restSole[0]);
+      const w0 = Math.min(stopFrame, N);
+      const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
+      const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);
+      const settleSpanPerFoot = 8;
+      const settleLen = Math.max(INTERACTION_SETTLE_FRAMES, moving.length * settleSpanPerFoot);
+      const recControlEnd = Math.min(N, stopFrame + settleLen);
+      const span = Math.max(1, Math.floor((recControlEnd - w0) / Math.max(1, moving.length)));
+      for (let fr = w0; fr < N; fr++) {
+        const worldX: [number, number] = [planted.worldX[0], planted.worldX[1]];
+        const lifts: [number, number] = [0, 0];
+        moving.forEach((k, idx) => {
+          const u = clamp((fr - (w0 + idx * span) + 1) / span, 0, 1);
+          worldX[k] = planted.worldX[k]! + (restX[k]! - planted.worldX[k]!) * smooth01(u);
+          const sC = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
+          lifts[k] = lift * legL * 0.28 * sC * sC * sC;
+        });
+        steps[fr] = { worldX, lift: lifts };
+      }
+
       const tau = 0.3;
+      const overrideEnd = spec.handover ? recControlEnd : N;
       const ov: (CharFrameOverride | undefined)[] = new Array(N);
-      for (let fr = impactFrame; fr < N; fr++) {
+      for (let fr = impactFrame; fr < overrideEnd; fr++) {
         const t = (fr - impactFrame) / fps;
-        const w = (t / tau) * Math.exp(1 - t / tau);
+        const fade = fr < stopFrame ? 1 : 1 - smooth01((fr - stopFrame + 1) / Math.max(1, settleLen));
+        const w = (t / tau) * Math.exp(1 - t / tau) * fade;
         const boneOffsets = new Map<string, number>();
         for (const rb of balance.recoilBones) {
           boneOffsets.set(rb.bone, -dirLocal * rb.deg * w);
@@ -1345,7 +1379,8 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         ov[fr] = { mode: 'recover', rootX: charXs[fr]!, fx: sign, boneOffsets, feet: steps[fr] };
       }
       // "Khả năng đặt chân để hồi phục" (PLAN Đợt 5): thử tư thế thật của chính rig; không kịp bước ⇒ ngã.
-      const fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, Math.min(N, impactFrame + Math.ceil(durF) + fps));
+      const probeTo = spec.handover ? recControlEnd : Math.min(N, recControlEnd + fps);
+      const fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, probeTo);
       if (fault) {
         recoveryRejected = fault;
         reaction = 'fall';
@@ -1353,16 +1388,23 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         recoveryDisplacementPx = 0;
       } else {
         recoverOverrides = ov;
+        controlEnd = recControlEnd;
+        finalRootX = recFinalRootX;
       }
     }
 
     if (reaction === 'brace') {
       const amp = clamp(impulseNs / balance.braceImpulseNs, 0.35, 1);
       const tau = 0.22; // đỉnh giật mượt ở 0.22 s rồi tắt dần
-      for (let fr = impactFrame; fr < N; fr++) {
+      const fadeStart = impactFrame + Math.round(3 * tau * fps);
+      controlEnd = Math.min(N, fadeStart + INTERACTION_SETTLE_FRAMES);
+      finalRootX = preChar.root[0];
+      const overrideEnd = spec.handover ? controlEnd : N;
+      for (let fr = impactFrame; fr < overrideEnd; fr++) {
         const t = (fr - impactFrame) / fps;
-        const w = (t / tau) * Math.exp(1 - t / tau);
-        if (w < 1e-4 && fr > impactFrame + 4) continue;
+        const fade = fr < fadeStart ? 1 : 1 - smooth01((fr - fadeStart + 1) / INTERACTION_SETTLE_FRAMES);
+        const w = (t / tau) * Math.exp(1 - t / tau) * fade;
+        if (w < 1e-4 && fr > impactFrame + 4 && !spec.handover) continue;
         const boneOffsets = new Map<string, number>();
         for (const rb of balance.recoilBones) {
           boneOffsets.set(rb.bone, -dirLocal * rb.deg * 0.7 * amp * w);
@@ -1370,8 +1412,10 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         charOverrides[fr] = { mode: 'brace', boneOffsets };
       }
     } else if (reaction === 'recover') {
-      for (let fr = impactFrame; fr < N; fr++) charOverrides[fr] = recoverOverrides![fr];
+      const overrideEnd = spec.handover ? controlEnd : N;
+      for (let fr = impactFrame; fr < overrideEnd; fr++) charOverrides[fr] = recoverOverrides![fr];
     } else if (reaction === 'fall') {
+      controlEnd = N;
       const preImpactState = characterState(film, ci, impactFrame, undefined, true);
       const fall = simulateArticulatedFall(
         film,
@@ -1419,6 +1463,9 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       maxPoseErrorPx,
       fallRestFrame,
       transitionVxPx,
+      controlEnd,
+      finalRootX,
+      facing,
     },
   };
 }
