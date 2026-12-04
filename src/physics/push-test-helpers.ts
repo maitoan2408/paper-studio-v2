@@ -176,28 +176,61 @@ export const describeOverlaps = (hits: Map<string, number[]>): string =>
 // Đo theo ĐA GIÁC THẬT của từng vòng SVG (tô kín, chẵn–lẻ), không theo bao lồi: chỗ lõm/khoảng rỗng trong bao lồi không
 // được tính là vật liệu. Cài đặt riêng ở đây (không dùng hàm kiểm của src/physics/interact.ts) để phép đo độc lập.
 
-/** Khoảng cách từ điểm tới vòng tô kín: 0 nếu ở trong (chẵn–lẻ), ngược lại khoảng cách tới cạnh gần nhất. */
-export function distToFilledRing(pt: V2, ring: readonly V2[]): number {
+/** Khoảng cách từ điểm tới một phần tử <path> tô kín (chẵn–lẻ trên toàn bộ các subpath M…Z của phần tử đó). */
+export function distToFilledElement(pt: V2, subpaths: readonly (readonly V2[])[]): number {
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i]!, b = ring[j]!;
-    if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  let best = Infinity;
+  for (const ring of subpaths) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i]!, b = ring[j]!;
+      if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    best = Math.min(best, distToPolygon(pt, ring));
   }
-  return inside ? 0 : distToPolygon(pt, ring);
+  return inside ? 0 : best;
 }
-export const distToRings = (pt: V2, rings: readonly (readonly V2[])[]): number => Math.min(...rings.map((r) => distToFilledRing(pt, r)));
 
-/** Các vòng SVG gốc của đạo cụ (không bao lồi) đặt theo pose đã bake tại frame. */
-export function propRingsWorld(film: Film, propId: string, fr: number): V2[][] {
-  const p = film.data.props.find((x) => x.id === propId)!;
-  const a = film.assets.get(p.asset)!;
-  const piv = propPivot(film, propId, fr, (ci, ct) => contactWorld(film, ci, fr, ct));
-  const ang = propAngle(film, propId, fr);
-  return svgOutlinePaths(a.absPath).map((ring) => ring.map((q) => {
-    const l = artToLocal(q, a.pivot);
-    const r = rotate([l[0] * p.scale, l[1] * p.scale], ang);
-    return [piv[0] + r[0], piv[1] + r[1]] as V2;
-  }));
+/** Đọc độc lập các phần tử <path> tô kín (fill ≠ none, có đóng Z) từ SVG gốc cho phép đo kiểm chứng SceneFrame. */
+function readFilledSvgElements(file: string): V2[][][] {
+  const svg = readFileSync(file, 'utf8');
+  const elements: V2[][][] = [];
+  for (const m of svg.matchAll(/<path\b([^>]*)>/g)) {
+    const attrs = m[1]!;
+    if (/\bfill\s*=\s*"none"/i.test(attrs) || /\bfill\s*:\s*none\b/i.test(attrs)) continue;
+    const dm = attrs.match(/\bd="([^"]+)"/);
+    if (!dm) continue;
+    const toks = dm[1]!.match(/[A-Za-z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) ?? [];
+    const subpaths: V2[][] = [];
+    let cmd = '', i = 0, cur: V2 = [0, 0], ring: V2[] | null = null;
+    while (i < toks.length) {
+      const t = toks[i]!;
+      if (/[A-Za-z]/.test(t)) {
+        cmd = t;
+        i++;
+        if (cmd === 'Z' || cmd === 'z') {
+          if (ring && ring.length >= 3) subpaths.push(ring);
+          ring = null;
+          continue;
+        }
+      }
+      if (cmd === 'M') { cur = [Number(toks[i]), Number(toks[i + 1])]; i += 2; ring = [cur]; cmd = 'L'; }
+      else if (cmd === 'L') { cur = [Number(toks[i]), Number(toks[i + 1])]; i += 2; if (ring) ring.push(cur); }
+      else if (cmd === 'H') { cur = [Number(toks[i]), cur[1]]; i += 1; if (ring) ring.push(cur); }
+      else if (cmd === 'V') { cur = [cur[0], Number(toks[i])]; i += 1; if (ring) ring.push(cur); }
+      else if (cmd === 'Q') {
+        const cx = Number(toks[i]), cy = Number(toks[i + 1]), ex = Number(toks[i + 2]), ey = Number(toks[i + 3]);
+        i += 4;
+        const sx = cur[0], sy = cur[1];
+        for (let k = 1; k <= 4; k++) {
+          const u = k / 4, m1 = 1 - u;
+          cur = [m1 * m1 * sx + 2 * m1 * u * cx + u * u * ex, m1 * m1 * sy + 2 * m1 * u * cy + u * u * ey];
+          if (ring) ring.push(cur);
+        }
+      } else break;
+    }
+    if (subpaths.length > 0) elements.push(subpaths);
+  }
+  return elements;
 }
 
 export interface RingTrace {
@@ -215,9 +248,9 @@ export interface RingTrace {
 }
 
 /**
- * Mốc tiếp xúc đo qua SceneFrame thật: grip = anchor `grip` trên sprite bàn tay (spriteToScreen), nét = các vòng SVG gốc của
- * sprite đạo cụ (spriteToScreen, tô kín chẵn–lẻ trên màn hình), quy về px thế giới bằng tỷ lệ của chính sprite đạo cụ.
- * Không đọc đích tay (handTargets) hay anchor đạo cụ của tương tác.
+ * Mốc tiếp xúc đo qua SceneFrame thật: grip = anchor `grip` trên sprite bàn tay (spriteToScreen), nét = các phần tử <path>
+ * tô kín của sprite đạo cụ (spriteToScreen, chẵn–lẻ có trừ lỗ subpath trên màn hình), quy về px thế giới bằng tỷ lệ của chính
+ * sprite đạo cụ. Không đọc đích tay (handTargets) hay anchor đạo cụ của tương tác.
  */
 export function traceRingContact(film: Film, id: string): RingTrace {
   const b = interactionBake(film, id);
@@ -227,18 +260,19 @@ export function traceRingContact(film: Film, id: string): RingTrace {
   const c = film.data.characters.find((x) => x.id === spec.character)!;
   const rig = film.rigs.get(c.pack)!;
   const p = film.data.props.find((x) => x.id === spec.prop)!;
-  const rings = svgOutlinePaths(film.assets.get(p.asset)!.absPath);
+  const elements = readFilledSvgElements(film.assets.get(p.asset)!.absPath);
   let firstTouchFrame = -1, propMoveFrame = -1, releaseFrame = -1, maxForceGap = 0, maxForceGapFrame = -1;
   const last = Math.min(film.data.output.durationFrames, info.controlEnd + 2);
   for (let fr = spec.start; fr < last; fr++) {
     const sf = sampleFrame(film, fr);
     const ps = sf.sprites.find((s) => s.id === p.id)!;
     const k = Math.abs(ps.scale / p.scale);
-    const ringsS = rings.map((r) => r.map((pt) => spriteToScreen(ps, pt)));
+    const elemsS = elements.map((sub) => sub.map((r) => r.map((pt) => spriteToScreen(ps, pt))));
     const d = Math.max(...info.contacts.map((x) => {
       const def = rig.data.contacts[x.contact]!;
       const hs = sf.sprites.find((s) => s.id === `${c.id}/${def.bone}`)!;
-      return distToRings(spriteToScreen(hs, film.assets.get(hs.asset)!.anchors[def.anchor]!), ringsS) / k;
+      const ptS = spriteToScreen(hs, film.assets.get(hs.asset)!.anchors[def.anchor]!);
+      return Math.min(...elemsS.map((sub) => distToFilledElement(ptS, sub))) / k;
     }));
     if (firstTouchFrame < 0 && d <= 1) firstTouchFrame = fr;
     const q = b.propPoses[fr]!;
@@ -250,9 +284,8 @@ export function traceRingContact(film: Film, id: string): RingTrace {
 }
 
 /**
- * Fixture anchor đạo cụ (phiếu 03-12-2026): bản sao tạm của toàn bộ assets/, pack sample-m0 thêm anchor cho bàn và một
- * thùng hình chữ C (lõm quay sang trái: bao lồi phủ cả khoảng rỗng). Trả assetsRoot và SHA manifest mới để ghim vào phim.
- * Anchor được tính theo scale đích để thử sát ngưỡng hai phía (CONTACT_TOL_PX = 1 px thế giới).
+ * Fixture anchor đạo cụ (phiếu 03-12-2026 + P2): bản sao tạm của toàn bộ assets/, pack sample-m0 thêm anchor cho bàn,
+ * thùng chữ C (c-crate) và khung chữ O có lỗ thủng subpath + nét trang trí fill="none" (o-crate).
  */
 export function makeAnchorFixture(repo = '.'): { assetsRoot: string; manifestSha256: string } {
   const dir = mkdtempSync(join(tmpdir(), 'ps-anchor-'));
@@ -261,13 +294,29 @@ export function makeAnchorFixture(repo = '.'): { assetsRoot: string; manifestSha
   const mf = join(packDir, 'manifest.json');
   const m = JSON.parse(readFileSync(mf, 'utf8')) as { assets: { id: string; anchors: Record<string, [number, number]> }[] };
   const table = m.assets.find((a) => a.id === 'table')!;
-  // Cạnh trái thân chịu lực của bàn: đỉnh (29.5, 61). Lệch ngang ra ngoài d/1.15 art ⇒ d px thế giới ở scale 1,15.
-  table.anchors = { ...table.anchors, air: [0, 72], edge: [29.5, 61], in115: [29.5 - 0.9 / 1.15, 61], out115: [29.5 - 1.1 / 1.15, 61], 'edge-r': [389.1, 61], 'air-r': [420, 72] };
+  // Cạnh trái yếm bàn (#2): (29.5, 61); mép mặt bàn (#3): top-lip (10, 28); chân bàn trái (#0): leg-mid (40.9, 110).
+  table.anchors = {
+    ...table.anchors,
+    air: [0, 72],
+    edge: [29.5, 61],
+    in115: [29.5 - 0.9 / 1.15, 61],
+    out115: [29.5 - 1.1 / 1.15, 61],
+    'edge-r': [389.1, 61],
+    'air-r': [420, 72],
+    'top-lip': [10, 28],
+    'leg-mid': [40.9, 110],
+  };
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 220" width="120" height="220"><path d="M0 0 L120 0 L120 220 L0 220 L0 150 L16 150 L16 40 L0 40 Z" fill="#7c4a31"/></svg>';
   writeFileSync(join(packDir, 'prop', 'c-crate.svg'), svg);
   (m.assets as unknown[]).push({
     id: 'c-crate', file: 'prop/c-crate.svg', width: 120, height: 220, pivot: [60, 220],
     anchors: { notch: [0, 95], back: [16, 95], lip: [0, 20] }, category: 'prop', sha256: sha256Hex(svg),
+  });
+  const oSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 220" width="140" height="220"><path d="M2 95 L20 95" fill="none" stroke="#3b2a24" stroke-width="3"/><path d="M20 0 L140 0 L140 220 L20 220 Z M40 30 L120 30 L120 180 L40 180 Z" fill="#7c4a31"/></svg>';
+  writeFileSync(join(packDir, 'prop', 'o-crate.svg'), oSvg);
+  (m.assets as unknown[]).push({
+    id: 'o-crate', file: 'prop/o-crate.svg', width: 140, height: 220, pivot: [80, 220],
+    anchors: { hole: [80, 75], wire: [4, 95], 'frame-left': [20, 75] }, category: 'prop', sha256: sha256Hex(oSvg),
   });
   writeFileSync(mf, `${JSON.stringify(m, null, 2)}\n`);
   return { assetsRoot: dir, manifestSha256: loadArtPack(packDir).manifestSha256 };

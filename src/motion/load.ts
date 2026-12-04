@@ -12,7 +12,7 @@
 import { join } from 'node:path';
 import { fail } from '../core/errors.ts';
 import { convexHull, polygonArea } from '../core/hull.ts';
-import { svgOutlinePaths } from '../core/outline.ts';
+import { svgFilledElements, svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { propAngle, propPivot, propTimeline, segmentAt } from './props.ts';
@@ -41,41 +41,78 @@ export function propOutlineArt(film: Film, propId: string): V2[] {
   return hull;
 }
 
-const bodyRingCache = new Map<string, { ring: V2[]; index: number; hull: V2[] }>();
+export interface PropBodyShape {
+  /** Danh sách các phần tử `<path>` tô kín cấu thành thân chịu lực; mỗi phần tử gồm các subpath `M…Z` (chẵn–lẻ trừ lỗ). */
+  elements: V2[][][];
+  /** Chỉ số phần tử `<path>` tương ứng trong file SVG. */
+  indices: number[];
+  /** Bao lồi tổng hợp của toàn bộ thân chịu lực (tọa độ art, y-xuống). */
+  hull: V2[];
+}
+
+const bodyShapeCache = new Map<string, PropBodyShape>();
 
 /**
- * VÒNG SVG THẬT của thân chịu lực: vòng khép kín có diện tích bao lồi lớn nhất (chậu của cây, thân đèn, thân bàn) — suy từ
- * art, không theo tên vật. `ring` là đa giác gốc (có thể lõm, tọa độ art y-xuống), `index` là thứ tự vòng trong file SVG.
- * Đây là vùng chịu lực của hợp đồng tiếp xúc đẩy/kéo (src/physics/interact.ts). Cache theo sha256.
+ * Hình học vật liệu chịu lực của đạo cụ (tọa độ art, y-xuống):
+ *  - Nếu `prop.bodyPaths` hoặc `asset.bodyPaths` được khai báo: lấy hợp của đúng các phần tử `<path>` tô kín đó.
+ *  - Mặc định: lấy phần tử `<path>` tô kín có diện tích bao lồi lớn nhất (giữ nguyên toàn bộ các subpath lỗ thủng bên trong
+ *    phần tử đó theo quy tắc chẵn–lẻ, đồng thời loại bỏ các nét hở / `fill="none"`).
  */
-export function propBodyRingArt(film: Film, propId: string): { ring: V2[]; index: number } {
-  return bodyRingOf(film, propId);
-}
-
-function bodyRingOf(film: Film, propId: string): { ring: V2[]; index: number; hull: V2[] } {
+export function propBodyShapeArt(film: Film, propId: string): PropBodyShape {
   const p = film.data.props.find((x) => x.id === propId)!;
   const a = film.assets.get(p.asset)!;
-  const hit = bodyRingCache.get(a.sha256);
+  const wanted = p.bodyPaths ?? a.bodyPaths;
+  const key = `${a.sha256}:${wanted ? wanted.join(',') : 'auto'}`;
+  const hit = bodyShapeCache.get(key);
   if (hit) return hit;
+
   const pack = film.packs.get(a.packId)!;
-  let best: { ring: V2[]; index: number; hull: V2[] } = { ring: [], index: -1, hull: [] };
-  let bestArea = -1;
-  svgOutlinePaths(join(pack.dir, a.file)).forEach((ring, index) => {
-    const hull = convexHull(ring);
-    const area = polygonArea(hull);
-    if (area > bestArea + 1e-9) {
-      bestArea = area;
-      best = { ring, index, hull };
+  const all = svgFilledElements(join(pack.dir, a.file));
+  if (all.length === 0) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no filled closed <path> element');
+
+  let elements: V2[][][];
+  let indices: number[];
+  if (wanted) {
+    for (const idx of wanted) {
+      if (idx < 0 || idx >= all.length) {
+        fail('PROP_BODY_PATH_RANGE', `prop ${p.id}`, `bodyPaths index ${idx} out of range for ${all.length} filled <path> element(s) in ${a.file}`);
+      }
     }
-  });
-  if (best.hull.length < 3) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no closed outline path with area');
-  bodyRingCache.set(a.sha256, best);
-  return best;
+    indices = [...wanted];
+    elements = indices.map((idx) => all[idx]!);
+  } else {
+    let bestIdx = -1;
+    let bestArea = -1;
+    all.forEach((subpaths, idx) => {
+      const h = convexHull(subpaths.flat());
+      const area = polygonArea(h);
+      if (area > bestArea + 1e-9) {
+        bestArea = area;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx < 0) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no closed outline path with area');
+    indices = [bestIdx];
+    elements = [all[bestIdx]!];
+  }
+  const hull = convexHull(elements.flat(2));
+  if (hull.length < 3 || polygonArea(hull) <= 0) {
+    fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'load-bearing outline hull has no area');
+  }
+  const out: PropBodyShape = { elements, indices, hull };
+  bodyShapeCache.set(key, out);
+  return out;
 }
 
-/** Bao lồi của vòng thân chịu lực (propBodyRingArt) — khung hình học (dải cao) của thân, KHÔNG phải vùng vật liệu. */
+/** Vòng ngoài của phần tử chịu lực đầu tiên (giữ tương thích API cũ). */
+export function propBodyRingArt(film: Film, propId: string): { ring: V2[]; index: number } {
+  const s = propBodyShapeArt(film, propId);
+  return { ring: s.elements[0]![0]!, index: s.indices[0]! };
+}
+
+/** Bao lồi của thân chịu lực (dải cao hình học của thân, KHÔNG phải vùng vật liệu đặc). */
 export function propBodyOutlineArt(film: Film, propId: string): V2[] {
-  return bodyRingOf(film, propId).hull;
+  return propBodyShapeArt(film, propId).hull;
 }
 
 /** Kiểm giới hạn tải trọng của mọi lần cầm/trao/bê trong phim (fail closed LOAD_OVERWEIGHT). */

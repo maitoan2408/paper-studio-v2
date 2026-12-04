@@ -22,6 +22,7 @@ import { AnchorName, loadArtPack, type ArtPack, type Asset } from './art-pack.ts
 import { BoneId, validateRig, type Rig } from './rig.ts';
 import { Finite, Id, Semver, Sha256, firstDuplicate } from './common.ts';
 import { convexHull, polygonArea } from '../core/hull.ts';
+import { svgFilledElements } from '../core/outline.ts';
 
 export const MAX_FRAMES = 24 * 600;
 const Frame = z.number().int().min(0);
@@ -85,6 +86,8 @@ const Prop = z
     massKg: z.number().finite().positive().max(1000).optional(),
     /** Dùng đường bao nét vẽ SVG thật thay khung hộp art (khử khoảng hở lề SVG khi đặt & rơi). */
     outlineCollider: z.boolean().optional(),
+    /** Ghi đè danh sách chỉ số phần tử `<path>` tô kín chịu lực cho riêng đạo cụ này (mặc định: theo asset hoặc path lớn nhất). */
+    bodyPaths: z.array(z.number().int().min(0)).min(1).max(64).optional(),
   })
   .strict();
 /**
@@ -400,6 +403,16 @@ export function validateFilm(
     if (!(o.y0 < o.y1)) fail('FILM_SCHEMA', `film.stage.obstacles[${i}]`, `y0 ${o.y0} must be < y1 ${o.y1}`);
   });
   f.props.forEach((p, i) => {
+    if (p.bodyPaths) {
+      const dupIdx = firstDuplicate(p.bodyPaths.map(String));
+      if (dupIdx) fail('FILM_SCHEMA', `film.props[${i}].bodyPaths`, `duplicate path index ${dupIdx}`);
+      const a = assets.get(p.asset)!;
+      const filledCount = svgFilledElements(a.absPath).length;
+      const outIdx = p.bodyPaths.find((idx) => idx >= filledCount);
+      if (outIdx !== undefined) {
+        fail('PROP_BODY_PATH_RANGE', `film.props[${i}](${p.id}).bodyPaths`, `index ${outIdx} out of range for ${filledCount} filled <path> element(s) in asset "${a.id}" (${a.file})`);
+      }
+    }
     if (p.on === undefined) return;
     const s = surfaces.get(p.on);
     if (!s) fail('FILM_UNKNOWN_REF', `film.props[${i}].on`, `surface "${p.on}" does not exist`);

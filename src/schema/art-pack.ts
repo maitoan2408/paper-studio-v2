@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { fail, parseWith, readJsonFile } from '../core/errors.ts';
 import { canonicalSha256, sha256Hex } from '../core/hash.ts';
 import { Id, Semver, Sha256, Vec2, firstDuplicate } from './common.ts';
+import { svgFilledElements } from '../core/outline.ts';
 import { checkSvg } from './svg.ts';
 
 export const MAX_SVG_BYTES = 2 * 1024 * 1024;
@@ -56,6 +57,8 @@ const AssetSchema = z
     anchors: z.record(AnchorName, Vec2),
     category: Category,
     cardstock: CardstockSchema.optional(),
+    /** Chỉ số các phần tử `<path>` tô kín cấu thành thân chịu lực (mặc định: phần tử có bao lồi lớn nhất). */
+    bodyPaths: z.array(z.number().int().min(0)).min(1).max(64).optional(),
     sha256: Sha256,
   })
   .strict();
@@ -131,6 +134,15 @@ export function loadArtPack(dir: string): ArtPack {
     if (!inBounds(a.pivot)) fail('ART_ANCHOR_OUT_OF_BOUNDS', `${where}.pivot`, `[${a.pivot}] outside ${a.width}x${a.height}`);
     for (const [name, p] of Object.entries(a.anchors)) {
       if (!inBounds(p)) fail('ART_ANCHOR_OUT_OF_BOUNDS', `${where}.anchors.${name}`, `[${p}] outside ${a.width}x${a.height}`);
+    }
+    if (a.bodyPaths) {
+      const dupIdx = firstDuplicate(a.bodyPaths.map(String));
+      if (dupIdx) fail('ART_SCHEMA', `${where}.bodyPaths`, `duplicate path index ${dupIdx}`);
+      const filledCount = svgFilledElements(absPath).length;
+      const outIdx = a.bodyPaths.find((idx) => idx >= filledCount);
+      if (outIdx !== undefined) {
+        fail('PROP_BODY_PATH_RANGE', `${where}.bodyPaths`, `index ${outIdx} out of range for ${filledCount} filled <path> element(s) in ${a.file}`);
+      }
     }
     assets.set(a.id, { ...a, absPath });
   });

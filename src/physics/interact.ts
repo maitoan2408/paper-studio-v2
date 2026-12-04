@@ -10,7 +10,7 @@
  *    `bone.limits` (∩ gập một chiều) và vật liệu/ma sát khớp `rig.balance.fall`.
  */
 import { fail, StudioError } from '../core/errors.ts';
-import { convexHull, distToFilledPolygon, polygonArea } from '../core/hull.ts';
+import { convexHull, distToFilledShape, polygonArea } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
@@ -20,7 +20,7 @@ import { INTERACTION_SETTLE_FRAMES, pushControlEnd } from '../motion/handover.ts
 import type { Asset } from '../schema/art-pack.ts';
 import type { Film, InteractionSpec, PushPullSpec, ImpactSpec } from '../schema/film.ts';
 import { characterState, contactWorld, legsOf } from '../motion/character.ts';
-import { propBodyRingArt, propOutlineArt } from '../motion/load.ts';
+import { propBodyShapeArt, propOutlineArt } from '../motion/load.ts';
 import { propTimeline } from '../motion/props.ts';
 import { RAPIER } from './rapier.ts';
 import { SLAB_PX, SUBSTEPS } from './drop.ts';
@@ -346,10 +346,13 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     const l = artToLocal(q, propAsset.pivot);
     return rotate([l[0] * p.scale, l[1] * p.scale], p.rotation);
   };
-  const body = propBodyRingArt(film, p.id);
-  const bodyRing = body.ring.map(toPropLocal);
-  const bodyLabel = `SVG ring #${body.index} of ${propAsset.file} (filled, after pivot, scale ${p.scale}, rotation ${p.rotation}°)`;
-  const inkGap = (loc: V2): number => distToFilledPolygon(loc, bodyRing);
+  const body = propBodyShapeArt(film, p.id);
+  const bodyShape = body.elements.map((sub) => sub.map((ring) => ring.map(toPropLocal)));
+  const bodyShapePts = bodyShape.flat(2);
+  const bodyLabel = body.indices.length === 1
+    ? `SVG ring #${body.indices[0]} of ${propAsset.file} (filled, after pivot, scale ${p.scale}, rotation ${p.rotation}°)`
+    : `SVG paths [${body.indices.join(', ')}] of ${propAsset.file} (filled, after pivot, scale ${p.scale}, rotation ${p.rotation}°)`;
+  const inkGap = (loc: V2): number => distToFilledShape(loc, bodyShape);
   let anchorLocal: V2 | undefined;
   if (spec.contactAnchor !== undefined) {
     const an = propAsset.anchors[spec.contactAnchor];
@@ -591,7 +594,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   if (anchorLocal !== undefined) {
     candidates.push(contacts.map(() => anchorLocal!));
   } else {
-    const ys = bodyRing.map((q) => q[1]);
+    const ys = bodyShapePts.map((q) => q[1]);
     const yLo = Math.min(...ys), yHi = Math.max(...ys);
     const margin = 0.08 * (yHi - yLo);
     const yMid = (yLo + yHi) / 2;
@@ -606,7 +609,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
         any = true;
         const pts = contacts.map((_, i) => {
           const y = y0 + (contacts.length === 2 ? (i === 0 ? handGap / 2 : -handGap / 2) : 0);
-          return [nearOutlineX(bodyRing, y, faceSign), y] as V2;
+          return [nearShapeX(bodyShape, y, faceSign), y] as V2;
         });
         if (pts.every((q) => Number.isFinite(q[0]))) candidates.push(pts);
       }
@@ -735,7 +738,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     const lowestOf = (ps: Posture): number => Math.max(...reachesAt(ps).map((r) => (r ? rootYOf(ps) + r.shoulder[1] - REACH_FRAC * r.R : -Infinity)));
     const deepest = okPostures.length ? okPostures.reduce((a, b2) => (lowestOf(b2) < lowestOf(a) ? b2 : a)) : postures[0]!;
     const lowestHand = lowestOf(deepest);
-    const bodyTop = pivotY0 + Math.max(...bodyRing.map((q) => q[1]));
+    const bodyTop = pivotY0 + Math.max(...bodyShapePts.map((q) => q[1]));
     const leanNote = leanRejected.length ? `; torso lean postures rejected by bone.limits: ${leanRejected.join(', ')}` : '';
     const tooLow = bodyTop < lowestHand
       ? `; the load-bearing body top y=${bodyTop.toFixed(1)} is below the lowest hand reach y=${lowestHand.toFixed(1)} of this rig (deepest allowed posture: knee squat ${deepest.squatRatio}·leg, lean ×${deepest.leanScale}; needs a waist/hip bend — PLAN M1b — or a foot push)${leanNote}`
@@ -1032,14 +1035,18 @@ function simulateArticulatedFall(
  * tương tác trước đã có), tính tư thế thật bằng characterState trên [from, to) và kiểm bone.limits + maxDegPerFrame — đúng
  * phép kiểm của validator. Trả mô tả lỗi đầu tiên ('' nếu khả thi). Luôn khôi phục thế giới (hàm thuần với bên ngoài).
  */
-/** x của nét ngoài cùng trên vòng thật (có thể lõm, khung pivot) tại độ cao y, phía đối diện nhân vật (faceSign: vật ở bên phải ⇒ cạnh trái). */
-function nearOutlineX(poly: V2[], y: number, faceSign: 1 | -1): number {
+/** x của nét ngoài cùng trên tập các phần tử chịu lực (có thể lõm/nhiều vòng, khung pivot) tại độ cao y, phía đối diện nhân vật. */
+function nearShapeX(elements: readonly (readonly (readonly V2[])[])[], y: number, faceSign: 1 | -1): number {
   let best = faceSign > 0 ? Infinity : -Infinity;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
-    if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue;
-    const x = a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
-    best = faceSign > 0 ? Math.min(best, x) : Math.max(best, x);
+  for (const subpaths of elements) {
+    for (const poly of subpaths) {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+        if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue;
+        const x = a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
+        best = faceSign > 0 ? Math.min(best, x) : Math.max(best, x);
+      }
+    }
   }
   return Number.isFinite(best) ? best : NaN;
 }

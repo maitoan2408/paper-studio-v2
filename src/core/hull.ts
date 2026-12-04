@@ -40,3 +40,39 @@ export function distToFilledPolygon(pt: readonly [number, number], poly: readonl
   }
   return inside ? 0 : best;
 }
+
+/**
+ * Khoảng cách từ điểm tới một phần tử `<path>` phức hợp có thể chứa lỗ thủng subpath (`M…Z M…Z`, quy tắc tô chẵn–lẻ):
+ * 0 nếu điểm thuộc miền đặc (tổng số giao cắt tia lẻ trên mọi subpath), ngược lại khoảng cách tới cạnh gần nhất (vỏ ngoài hoặc thành lỗ).
+ */
+export function distToCompoundPolygon(
+  pt: readonly [number, number],
+  subpaths: readonly (readonly (readonly [number, number])[])[],
+): number {
+  let inside = false;
+  let best = Infinity;
+  for (const poly of subpaths) {
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i]!, b = poly[j]!;
+      if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+      const dx = a[0] - b[0], dy = a[1] - b[1];
+      const t = Math.max(0, Math.min(1, ((pt[0] - b[0]) * dx + (pt[1] - b[1]) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(pt[0] - b[0] - t * dx, pt[1] - b[1] - t * dy));
+    }
+  }
+  return inside ? 0 : best;
+}
+
+/** Khoảng cách từ điểm tới hợp (union) của nhiều phần tử `<path>` tô kín (mỗi phần tử trừ đúng các lỗ thủng subpath của nó). */
+export function distToFilledShape(
+  pt: readonly [number, number],
+  elements: readonly (readonly (readonly (readonly [number, number])[])[])[],
+): number {
+  let best = Infinity;
+  for (const subpaths of elements) {
+    const d = distToCompoundPolygon(pt, subpaths);
+    if (d === 0) return 0;
+    if (d < best) best = d;
+  }
+  return best;
+}

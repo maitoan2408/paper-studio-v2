@@ -142,3 +142,52 @@ test('distToFilledPolygon: concavity is empty, inside is 0, rotation-invariant a
     assert.equal(distToFilledPolygon(rotate([60, 100], deg), r), 0);
   }
 });
+
+test('P2 compound SVG subpath hole & fill="none" stroke (Lan push & Tam pull on o-crate): hollow interior and unfilled strokes are rejected, solid pillar succeeds', () => {
+  const oCrate = (who: string, x: number) => scene((d) => {
+    stand(who, x)(d);
+    const p = d.props.find((q) => q.id === 'crate-1')!;
+    p.asset = 'o-crate';
+  });
+  // Lỗ thủng M40 30..120 180 Z: điểm [80, 75] nằm trọn trong tầm tay nhưng cách thành đặc gần nhất 40 px ⇒ phải bị từ chối trước mọi lực!
+  assertRejected(oCrate('lan', 680), push({ contactAnchor: 'hole' }), 'hole', '40.00', 'lan o-crate hole');
+  assertRejected(oCrate('tam', 660), push({ type: 'pull', character: 'tam', direction: -1, forceN: 120, contactAnchor: 'hole' }), 'hole', '40.00', 'tam o-crate hole');
+  // Nét trang trí fill="none" (wire [4, 95] cách cột trái x=20 đúng 16 px) không phải vật liệu chịu lực.
+  assertRejected(oCrate('lan', 650), push({ contactAnchor: 'wire' }), 'wire', '16.00', 'lan o-crate wire');
+  // Cột trái đặc [20, 75] (x thế giới = 740, y = 190) hợp lệ cho cả đẩy lẫn kéo.
+  const okPush = compilePhysicsIntents(oCrate('lan', 650), [push({ contactAnchor: 'frame-left' })], OPT);
+  assert.equal(okPush.status, 'SUCCESS', JSON.stringify(okPush.steps));
+  assertTouchesInk(traceRingContact(okPush.film!, 'p'), 'lan o-crate frame-left');
+  const okPull = compilePhysicsIntents(oCrate('tam', 610), [push({ type: 'pull', character: 'tam', direction: -1, forceN: 120, contactAnchor: 'frame-left' })], OPT);
+  assert.equal(okPull.status, 'SUCCESS', JSON.stringify(okPull.steps));
+  assertTouchesInk(traceRingContact(okPull.film!, 'p'), 'tam o-crate frame-left');
+});
+
+test('P2 multi-path bodyPaths contract (table [0, 1, 2, 3] on Lan & Tam): tabletop lip and table leg are rejected when single-ring default is active, accepted when bodyPaths declares all rigid parts, and out-of-range index fails closed with PROP_BODY_PATH_RANGE', () => {
+  // Mặc định (chỉ path lớn nhất = yếm bàn #2): top-lip (#3) và leg-mid (#0) nằm ngoài path #2 ⇒ bị từ chối.
+  const noMulti = compilePhysicsIntents(scene(stand('lan', 490)), [push({ contactAnchor: 'top-lip' })], OPT);
+  assert.equal(noMulti.steps[0]!.code, 'INTERACTION_CONTACT_OFF_BODY', JSON.stringify(noMulti.steps));
+  const noLeg = compilePhysicsIntents(scene(stand('tam', 500)), [push({ character: 'tam', contactAnchor: 'leg-mid' })], OPT);
+  assert.equal(noLeg.steps[0]!.code, 'INTERACTION_CONTACT_OFF_BODY', JSON.stringify(noLeg.steps));
+
+  // Khai báo dữ liệu bodyPaths: [0, 1, 2, 3] trên đạo cụ bàn ⇒ cả mặt bàn (#3) lẫn chân bàn (#0) đều là vật liệu chịu lực hợp lệ!
+  const withMulti = (who: string, x: number) => scene((d) => {
+    stand(who, x)(d);
+    (d.props.find((q) => q.id === 'crate-1') as unknown as { bodyPaths: number[] }).bodyPaths = [0, 1, 2, 3];
+  });
+  const lanTop = compilePhysicsIntents(withMulti('lan', 490), [push({ contactAnchor: 'top-lip' })], OPT);
+  assert.equal(lanTop.steps[0]!.code, 'WALL_BLOCKED', JSON.stringify(lanTop.steps));
+  assertTouchesInk(traceRingContact(lanTop.film!, 'p'), 'lan table top-lip');
+
+  const tamLeg = compilePhysicsIntents(withMulti('tam', 500), [push({ type: 'pull', character: 'tam', direction: -1, forceN: 120, contactAnchor: 'leg-mid' })], OPT);
+  assert.equal(tamLeg.status, 'SUCCESS', JSON.stringify(tamLeg.steps));
+  assertTouchesInk(traceRingContact(tamLeg.film!, 'p'), 'tam table leg-mid');
+
+  // Chỉ số bodyPaths vượt số phần tử <path> tô kín (table có 4 phần tử 0..3) ⇒ fail closed PROP_BODY_PATH_RANGE.
+  const badIdx = scene((d) => {
+    (d.props.find((q) => q.id === 'crate-1') as unknown as { bodyPaths: number[] }).bodyPaths = [0, 4];
+  });
+  const badRes = compilePhysicsIntents(badIdx, [push({})], OPT);
+  assert.equal(badRes.status, 'FAILED');
+  assert.equal(badRes.steps[0]!.code, 'PROP_BODY_PATH_RANGE', JSON.stringify(badRes.steps));
+});
