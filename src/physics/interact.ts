@@ -926,7 +926,8 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     const finalRootX = charXs[controlEnd - 1]!;
     {
       const lift = rig.data.gait?.liftRatio ?? 0.14;
-      const restX = [0, 1].map((k) => finalRootX + faceSign * c.scale * legs[k]!.restSole[0]);
+      const surfT = terrainOf(surf);
+      const restX = [0, 1].map((k) => surfT.xAt(surfT.arc(finalRootX) + faceSign * c.scale * legs[k]!.restSole[0]));
       let lastMove = spec.start;
       for (let fr = spec.start + 1; fr < controlEnd; fr++) if (Math.abs(charXs[fr]! - charXs[fr - 1]!) > 1e-9) lastMove = fr;
       const w0 = Math.max(lastMove + 1, controlEnd - INTERACTION_SETTLE_FRAMES);
@@ -1885,7 +1886,8 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       const lift = rig.data.gait?.liftRatio ?? 0.14;
       const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, lift);
       // Khép các chân còn lệch về đúng thế đứng nghỉ quanh recFinalRootX để trả quyền điều khiển liên tục tại controlEnd.
-      const restX = [0, 1].map((k) => recFinalRootX + sign * c.scale * legs[k]!.restSole[0]);
+      const charSurfT = terrainOf(charSurf);
+      const restX = [0, 1].map((k) => charSurfT.xAt(charSurfT.arc(recFinalRootX) + sign * c.scale * legs[k]!.restSole[0]));
       const w0 = Math.min(stopFrame, N);
       const planted = steps[Math.min(w0, N - 1)] ?? { worldX: [restX[0]!, restX[1]!] as [number, number], lift: [0, 0] as [number, number] };
       const moving = [0, 1].filter((k) => Math.abs(planted.worldX[k]! - restX[k]!) > 1e-6);

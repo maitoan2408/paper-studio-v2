@@ -100,6 +100,8 @@ interface DynamicPlan {
   Ddec: number;
   vc: number;
   aPeak: number;
+  aAcc: number;
+  aDec: number;
   alpha: number;
   gPx: number;
   vScale: number;
@@ -192,7 +194,7 @@ function evalProfile(p: DynamicPlan, t: number): { arc: number; v: number; a: nu
   let arc: number, vRaw: number, aRaw: number;
   if (th <= p.Tacc && p.Tacc > 0) {
     const u = th / p.Tacc;
-    aRaw = p.aPeak * Math.sin(Math.PI * u) ** 2;
+    aRaw = p.aAcc * Math.sin(Math.PI * u) ** 2;
     vRaw = p.vc * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI));
     arc = p.Dacc * (u * u - (1 - Math.cos(2 * Math.PI * u)) / (2 * Math.PI * Math.PI));
   } else if (th <= p.Tacc + p.Tcruise) {
@@ -201,7 +203,7 @@ function evalProfile(p: DynamicPlan, t: number): { arc: number; v: number; a: nu
     arc = p.Dacc + p.vc * (th - p.Tacc);
   } else {
     const w = p.Tdec > 0 ? Math.max(0, (p.Traw - th) / p.Tdec) : 0;
-    aRaw = -p.aPeak * Math.sin(Math.PI * w) ** 2;
+    aRaw = -p.aDec * Math.sin(Math.PI * w) ** 2;
     vRaw = p.vc * (w - Math.sin(2 * Math.PI * w) / (2 * Math.PI));
     arc = p.D - p.Ddec * (w * w - (1 - Math.cos(2 * Math.PI * w)) / (2 * Math.PI * Math.PI));
   }
@@ -212,6 +214,7 @@ function buildDynamicPlan(
   film: Film,
   ci: number,
   w: Film['data']['walks'][number] & { speed: number },
+  fromX: number,
   D: number,
   turnFrames: number,
   legLength: number,
@@ -244,13 +247,42 @@ function buildDynamicPlan(
 
   const muGrip = Math.min(dyn.maxAccelG, surface.friction);
   const aPeak = muGrip * gPx;
-  const Tacc = (2 * vc) / aPeak;
-  const Tdec = (2 * vc) / aPeak;
-  const Dacc = (vc * vc) / aPeak;
-  const Ddec = (vc * vc) / aPeak;
+  const T = terrainOf(surface);
+  let aAcc = aPeak;
+  let aDec = aPeak;
+  if (!T.flat) {
+    const s0 = T.arc(fromX);
+    const s1 = T.arc(w.toX);
+    const dir = w.toX >= fromX ? 1 : -1;
+    const Lzone = Math.max(1e-3, Math.min(0.5 * D, (vc * vc) / aPeak));
+    const sAccEnd = s0 + dir * Lzone;
+    const sDecStart = s1 - dir * Lzone;
+    const aCap = dyn.maxAccelG * gPx;
+    const aMin = 0.08 * gPx;
+    const NS = 16;
+    let cosAccSum = 0;
+    let cosDecSum = 0;
+    for (let i = 0; i <= NS; i++) {
+      const u = i / NS;
+      const radAcc = (T.segmentDeg(T.xAt(s0 + (sAccEnd - s0) * u)) * Math.PI) / 180;
+      cosAccSum += Math.cos(radAcc);
+      const radDec = (T.segmentDeg(T.xAt(sDecStart + (s1 - sDecStart) * u)) * Math.PI) / 180;
+      cosDecSum += Math.cos(radDec);
+    }
+    const meanCosAcc = cosAccSum / (NS + 1);
+    const meanCosDec = cosDecSum / (NS + 1);
+    const meanSinAcc = (T.height(T.xAt(sAccEnd)) - T.height(fromX)) / Lzone;
+    const meanSinDec = (T.height(w.toX) - T.height(T.xAt(sDecStart))) / Lzone;
+    aAcc = Math.min(aCap, Math.max(aMin, (muGrip * meanCosAcc - meanSinAcc) * gPx));
+    aDec = Math.min(aCap, Math.max(aMin, (muGrip * meanCosDec + meanSinDec) * gPx));
+  }
+  const Tacc = (2 * vc) / aAcc;
+  const Tdec = (2 * vc) / aDec;
+  const Dacc = (vc * vc) / aAcc;
+  const Ddec = (vc * vc) / aDec;
   const Dmin = Dacc + Ddec;
   if (D < Dmin - 1e-6) {
-    const vSafe = Math.sqrt((aPeak * D) / 2);
+    const vSafe = T.flat ? Math.sqrt((aPeak * D) / 2) : Math.sqrt(D / (1 / aAcc + 1 / aDec));
     fail(
       'WALK_BRAKE_SHORT',
       where,
@@ -276,7 +308,7 @@ function buildDynamicPlan(
   const alpha = Traw / Tmove;
 
   const basePlan: DynamicPlan = {
-    moveFrames, settleFrames, Tmove, Traw, Tacc, Tcruise, Tdec, D, Dacc, Ddec, vc, aPeak, alpha, gPx, vScale,
+    moveFrames, settleFrames, Tmove, Traw, Tacc, Tcruise, Tdec, D, Dacc, Ddec, vc, aPeak, aAcc, aDec, alpha, gPx, vScale,
     maxFroude: dyn.maxFroude, runFroude: dyn.runFroude, compressionRatio: dyn.compressionRatio,
     liftRatio: gait.liftRatio, runLiftRatio: dyn.runLiftRatio,
     steps: 2, stepTimes: [], swings: [], stances: [], flights: [],
@@ -451,7 +483,7 @@ function walkOnlyX(film: Film, ci: number, frame: number): number {
     const D = Math.abs(T.arc(w.toX) - T.arc(x));
     const dur =
       'speed' in w && w.speed !== undefined
-        ? buildDynamicPlan(film, ci, w as Film['data']['walks'][number] & { speed: number }, D, turnFrames, L, `film.walks(${c.id}@${w.start})`, curSurfaceId).totalFrames
+        ? buildDynamicPlan(film, ci, w as Film['data']['walks'][number] & { speed: number }, x, D, turnFrames, L, `film.walks(${c.id}@${w.start})`, curSurfaceId).totalFrames
         : w.durationFrames!;
     if (frame >= w.start + dur) {
       x = w.toX;
@@ -585,7 +617,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
     }
 
     if ('speed' in w! && w!.speed !== undefined) {
-      const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, D, turnFrames, legLength, where, curSurfaceId);
+      const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, x, D, turnFrames, legLength, where, curSurfaceId);
       const brakeFrames = Math.max(1, Math.round((plan.Tdec / plan.Traw) * (plan.moveFrames - 1)));
       const seg: WalkSegment = {
         start: w!.start,
@@ -672,8 +704,9 @@ function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number
       const u = (t - activeSw.tOff) / (activeSw.tOn - activeSw.tOff);
       const e = smoothSwing(u);
       shift[leg] = s.dir * (activeSw.fromShift + (activeSw.toShift - activeSw.fromShift) * e);
-      const walkWave = Math.sin(Math.PI * u) ** 2;
-      const runWave = Math.sin(Math.PI * u) ** 1.5;
+      const sRun = Math.sin(Math.PI * u);
+      const walkWave = sRun * sRun;
+      const runWave = sRun * Math.sqrt(sRun);
       const amp = p.liftRatio * (1 - activeSw.runBlend) * walkWave + p.runLiftRatio * activeSw.runBlend * runWave;
       lift[leg] = legLength * amp;
       swings[leg] = { leg, e, u, from: s.dir * activeSw.fromShift, to: s.dir * activeSw.toShift };

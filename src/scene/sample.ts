@@ -9,12 +9,14 @@
  * nên ở frame 0 bố cục đúng như dữ liệu; khi camera dịch/zoom, lớp xa đổi ít hơn lớp gần.
  */
 import { fail } from '../core/errors.ts';
-import type { V2 } from '../core/space.ts';
+import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { ease } from '../motion/easing.ts';
 import type { Film } from '../schema/film.ts';
 import type { Asset } from '../schema/art-pack.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
 import { propAngle, propPivot, segmentAt } from '../motion/props.ts';
+import { propOutlineArt } from '../motion/load.ts';
+import { isRagdollFrame } from '../physics/interact.ts';
 import { forwardKinematics } from '../rig/pose.ts';
 import { terrainOf } from '../core/terrain.ts';
 
@@ -209,7 +211,7 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     shapes.push({ id: `obstacle:${o.id}`, before: sprites.length, fill: lk.fill, points: ring.map((p): V2 => { const q = project(p[0], p[1], lk.depth); return [q.sx, q.sy]; }) });
     return [];
   };
-  /** Bóng tiếp xúc động dưới nhân vật: tìm mặt đỡ cao nhất nằm ngay dưới chân trên cùng mặt phẳng vật lý, co/mờ theo độ cao bay. */
+  /** Bóng tiếp xúc động dưới nhân vật: ôm sát mặt cong `arch`, cắt gọn ở mép vực `[x0, x1]`, và trải dưới thân khi ngã `ragdoll`. */
   const contactShadowFor = (ci: number): void => {
     const cs = film.data.stage.contactShadows;
     if (!cs) return;
@@ -218,15 +220,48 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     const activeSurf = film.data.stage.surfaces.find((s) => s.id === (st.walk.surfaceId ?? c.on))!;
     const plane = activeSurf.plane ?? 'main';
     const rig = film.rigs.get(c.pack);
-    const groundContacts = rig?.data.ground ?? [];
-    const soles = groundContacts.map((g) => contactWorld(film, ci, frame, g, st));
-    const footX = soles.length ? soles.reduce((acc, p) => acc + p[0], 0) / soles.length : st.root[0];
-    const footMinY = soles.length ? Math.min(...soles.map((p) => p[1])) : st.root[1];
-    // Cao độ đường nối hai đế TẠI footX (= trung bình y vì footX là trung bình x): so mặt đỡ tại cùng vị trí x đó. So với đế
-    // thấp nhất (ở x khác) làm loại mặt cầu trên sườn đổ xuống trong pha bay ⇒ bóng rơi xuống mặt thấp hơn.
-    const footLineY = soles.length ? soles.reduce((acc, p) => acc + p[1], 0) / soles.length : st.root[1];
+    const pack = film.packs.get(c.pack);
+    const ragdoll = isRagdollFrame(film, ci, frame);
 
-    // Tìm mặt đỡ cao nhất trên cùng plane bao hàm footX và có cao độ ≤ (đường nối hai đế tại footX) + 12 px.
+    let footX: number;
+    let footMinY: number;
+    let footLineY: number;
+    let baseRx: number;
+
+    if (ragdoll && rig && pack) {
+      const fk = forwardKinematics(rig, pack, c.character, {
+        angle: (bn) => st.angles.get(bn)!,
+        variant: (bn) => st.variants.get(bn) ?? 'default',
+      });
+      const sign = st.fx >= 0 ? 1 : -1;
+      let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity;
+      for (const pt of fk) {
+        const px0 = st.root[0] + st.fx * pt.pos[0] * c.scale;
+        const py0 = st.root[1] + pt.pos[1] * c.scale;
+        const wAng = sign * pt.angle;
+        const a = pt.asset;
+        for (const q of [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]] as V2[]) {
+          const l = artToLocal(q, a.pivot);
+          const r = rotate([sign * l[0] * c.scale, l[1] * c.scale], wAng);
+          const wx = px0 + r[0], wy = py0 + r[1];
+          if (wx < bMinX) bMinX = wx;
+          if (wx > bMaxX) bMaxX = wx;
+          if (wy < bMinY) bMinY = wy;
+        }
+      }
+      footX = Number.isFinite(bMinX) ? (bMinX + bMaxX) / 2 : st.root[0];
+      footMinY = Number.isFinite(bMinY) ? bMinY : st.root[1];
+      footLineY = footMinY + 14 * c.scale;
+      baseRx = Math.max(32 * c.scale, ((bMaxX - bMinX) / 2) * 0.88) * (cs.radiusScale ?? 1);
+    } else {
+      const groundContacts = rig?.data.ground ?? [];
+      const soles = groundContacts.map((g) => contactWorld(film, ci, frame, g, st));
+      footX = soles.length ? soles.reduce((acc, p) => acc + p[0], 0) / soles.length : st.root[0];
+      footMinY = soles.length ? Math.min(...soles.map((p) => p[1])) : st.root[1];
+      footLineY = soles.length ? soles.reduce((acc, p) => acc + p[1], 0) / soles.length : st.root[1];
+      baseRx = (soles.length === 2 ? Math.max(26 * c.scale, Math.abs(soles[0]![0] - soles[1]![0]) * 0.65 + 22 * c.scale) : 34 * c.scale) * (cs.radiusScale ?? 1);
+    }
+
     let bestY = -Infinity;
     let bestSurf: (typeof film.data.stage.surfaces)[number] | null = null;
     for (const s of film.data.stage.surfaces) {
@@ -238,23 +273,127 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
         bestSurf = s;
       }
     }
-    if (!bestSurf) return; // ngay trên khe rỗng không có mặt đỡ bên dưới
+    if (!bestSurf) return;
     const airH = Math.max(0, footMinY - bestY);
-    const baseRx = (soles.length === 2 ? Math.max(26 * c.scale, Math.abs(soles[0]![0] - soles[1]![0]) * 0.65 + 22 * c.scale) : 34 * c.scale) * (cs.radiusScale ?? 1);
     const atten = 1 / (1 + airH / Math.max(80, 140 * c.scale));
     const opacity = (cs.opacity ?? 0.28) * atten;
     if (opacity < 0.015) return;
     const rx = baseRx * (0.45 + 0.55 * atten);
     const ry = Math.max(3, 7.5 * c.scale * (0.5 + 0.5 * atten));
+    const xLo = Math.max(bestSurf.x0, footX - rx);
+    const xHi = Math.min(bestSurf.x1, footX + rx);
+    if (xHi - xLo < 4) return;
+    const midX = (xLo + xHi) / 2;
+    const effRx = (xHi - xLo) / 2;
+    const bestT = terrainOf(bestSurf);
+    const sx0 = Math.max(bestSurf.x0, midX - 16);
+    const sx1 = Math.min(bestSurf.x1, midX + 16);
+    const slope = sx1 > sx0 + 1e-3 ? (bestT.height(sx1) - bestT.height(sx0)) / (sx1 - sx0) : 0;
+    const midY = bestT.height(midX);
     const NSEG = 16;
     const pts: V2[] = [];
     for (let k = 0; k < NSEG; k++) {
       const th = (2 * Math.PI * k) / NSEG;
-      const q = project(footX + rx * Math.cos(th), bestY + ry * Math.sin(th), c.depth);
+      const wx = midX + effRx * Math.cos(th);
+      const wy = midY + slope * (wx - midX) + ry * Math.sin(th);
+      const q = project(wx, wy, c.depth);
       pts.push([q.sx, q.sy]);
     }
     shapes.push({
       id: `shadow:${c.id}`,
+      before: sprites.length,
+      fill: cs.fill ?? '#1a1410',
+      opacity: Number(opacity.toFixed(4)),
+      points: pts,
+    });
+  };
+
+  /** Bóng tiếp xúc động dưới đạo cụ tự do/đang rơi/đang trượt trên mặt đỡ cùng plane. */
+  const contactShadowForProp = (pi: number): void => {
+    const cs = film.data.stage.contactShadows;
+    if (!cs) return;
+    const p = film.data.props[pi]!;
+    const seg = segmentAt(film, p.id, frame);
+    const unlaunched =
+      !p.on &&
+      !seg.drop &&
+      !seg.placed &&
+      (film.data.interactions ?? []).some((it) => it.type === 'impact' && it.prop === p.id && frame < it.launchFrame);
+    if (unlaunched) return;
+
+    let plane = 'main';
+    if (seg.drop) {
+      const onto = film.data.physics.find((d) => d.id === seg.drop)?.onto;
+      plane = film.data.stage.surfaces.find((s) => s.id === onto)?.plane ?? 'main';
+    } else if (seg.placed) {
+      plane = film.data.stage.surfaces.find((s) => s.id === seg.placed!.surface)?.plane ?? 'main';
+    } else if (p.on) {
+      plane = film.data.stage.surfaces.find((s) => s.id === p.on)?.plane ?? 'main';
+    } else {
+      const imp = (film.data.interactions ?? []).find((it): it is Extract<typeof it, { type: 'impact' }> => it.type === 'impact' && it.prop === p.id);
+      if (imp) {
+        plane = imp.plane ?? film.data.stage.surfaces.find((s) => s.id === imp.onto)?.plane ?? 'main';
+      }
+    }
+
+    const asset = film.assets.get(p.asset);
+    if (!asset) return;
+    const piv = propPivot(film, p.id, frame, (ci, contact) => contactWorld(film, ci, frame, contact));
+    const ang = propAngle(film, p.id, frame);
+    const rawPts: V2[] = p.outlineCollider
+      ? propOutlineArt(film, p.id)
+      : [[0, 0], [asset.width, 0], [asset.width, asset.height], [0, asset.height]];
+    let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity;
+    for (const q of rawPts) {
+      const l = artToLocal(q, asset.pivot);
+      const r = rotate([l[0] * p.scale, l[1] * p.scale], ang);
+      const wx = piv[0] + r[0], wy = piv[1] + r[1];
+      if (wx < pMinX) pMinX = wx;
+      if (wx > pMaxX) pMaxX = wx;
+      if (wy < pMinY) pMinY = wy;
+    }
+    const centerX = (pMinX + pMaxX) / 2;
+    const halfW = Math.max(12, (pMaxX - pMinX) / 2);
+
+    let bestY = -Infinity;
+    let bestSurf: (typeof film.data.stage.surfaces)[number] | null = null;
+    for (const s of film.data.stage.surfaces) {
+      if ((s.plane ?? 'main') !== plane) continue;
+      if (centerX < s.x0 || centerX > s.x1) continue;
+      const y = terrainOf(s).height(centerX);
+      if (y <= pMinY + 10 && y > bestY) {
+        bestY = y;
+        bestSurf = s;
+      }
+    }
+    if (!bestSurf) return;
+    const airH = Math.max(0, pMinY - bestY);
+    const atten = 1 / (1 + airH / Math.max(85, halfW * 3));
+    const opacity = (cs.opacity ?? 0.28) * 0.85 * atten;
+    if (opacity < 0.015) return;
+    const rx = halfW * 0.92 * (cs.radiusScale ?? 1) * (0.45 + 0.55 * atten);
+    const ry = Math.max(2.5, Math.min(9, halfW * 0.14) * (0.5 + 0.5 * atten));
+    const xLo = Math.max(bestSurf.x0, centerX - rx);
+    const xHi = Math.min(bestSurf.x1, centerX + rx);
+    if (xHi - xLo < 4) return;
+    const midX = (xLo + xHi) / 2;
+    const effRx = (xHi - xLo) / 2;
+    const bestT = terrainOf(bestSurf);
+    const sx0 = Math.max(bestSurf.x0, midX - 16);
+    const sx1 = Math.min(bestSurf.x1, midX + 16);
+    const slope = sx1 > sx0 + 1e-3 ? (bestT.height(sx1) - bestT.height(sx0)) / (sx1 - sx0) : 0;
+    const midY = bestT.height(midX);
+    const NSEG = 16;
+    const pts: V2[] = [];
+    for (let k = 0; k < NSEG; k++) {
+      const th = (2 * Math.PI * k) / NSEG;
+      const wx = midX + effRx * Math.cos(th);
+      const wy = midY + slope * (wx - midX) + ry * Math.sin(th);
+      const q = project(wx, wy, p.depth);
+      pts.push([q.sx, q.sy]);
+    }
+    shapes.push({
+      id: `shadow:prop:${p.id}`,
       before: sprites.length,
       fill: cs.fill ?? '#1a1410',
       opacity: Number(opacity.toFixed(4)),
@@ -268,7 +407,16 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     ...(film.data.stage.obstacles ?? []).flatMap((it, oi) =>
       it.look ? [{ depth: it.look.depth, kind: 0, index: film.data.stage.layers.length + film.data.stage.surfaces.length + oi, make: () => obstacleShape(oi) }] : [],
     ),
-    ...film.data.props.map((it, index) => ({ depth: it.depth, kind: 1, index, make: () => (heldBy(it.id) || segmentAt(film, it.id, frame).releasedBy ? [] : flat(it, true)) })),
+    ...film.data.props.map((it, index) => ({
+      depth: it.depth,
+      kind: 1,
+      index,
+      make: () => {
+        if (heldBy(it.id) || segmentAt(film, it.id, frame).releasedBy) return [];
+        contactShadowForProp(index);
+        return flat(it, true);
+      },
+    })),
     ...film.data.characters.map((it, index) => ({
       depth: it.depth,
       kind: 2,

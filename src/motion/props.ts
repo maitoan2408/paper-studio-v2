@@ -228,7 +228,6 @@ export function propBottom(film: Film, propId: string, frame: number): number {
 export function placePivot(film: Film, propId: string, place: { surface: string; x: number }, frame: number, where = `prop ${propId} place`): V2 {
   const s = film.data.stage.surfaces.find((x) => x.id === place.surface);
   if (!s) return fail('FILM_UNKNOWN_REF', where, `surface "${place.surface}" does not exist`);
-  if (s.arch) fail('FILM_UNSUPPORTED', where, `placing on the curved surface "${s.id}" is not supported yet (bridge batch 1 covers walking and drops)`);
   // dải mặt đỡ trong hệ quanh pivot; cắt đa giác lồi (khung đã xoay) bởi hai nửa mặt phẳng x ≥ lo, x ≤ hi
   const lo = s.x0 - place.x, hi = s.x1 - place.x;
   let poly = frameCorners(film, propId, frame);
@@ -246,7 +245,44 @@ export function placePivot(film: Film, propId: string, place: { surface: string;
   if (overlap <= ALIGN_TOLERANCE_PX) {
     fail('PROP_PLACE_OFF_SURFACE', where, `"${propId}" at angle ${propAngle(film, propId, frame).toFixed(3)}° placed at x=${place.x} overlaps "${s.id}" (x∈[${s.x0}, ${s.x1}]) by ${overlap.toFixed(3)} px ≤ ${ALIGN_TOLERANCE_PX} px — no support under it in this pose; move the place inward`);
   }
-  return [place.x, s.y - Math.min(...poly.map((p) => p[1]))];
+  if (!s.arch) {
+    return [place.x, s.y - Math.min(...poly.map((p) => p[1]))];
+  }
+  // Mặt cầu cong rời rạc gấp khúc T: tiếp tuyến chính xác đạt cực đại tại tập đỉnh của `poly` ∪ các đỉnh gấp khúc của `T` nằm trong dải phủ.
+  const T = terrainOf(s);
+  const minLx = Math.min(...xs);
+  const maxLx = Math.max(...xs);
+  const minPolyYAt = (lx: number): number => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const P = poly[i]!, Q = poly[(i + 1) % poly.length]!;
+      if (Math.abs(P[0] - lx) <= 1e-9 && P[1] < best) best = P[1];
+      if ((P[0] <= lx && Q[0] >= lx) || (Q[0] <= lx && P[0] >= lx)) {
+        const dx = Q[0] - P[0];
+        if (Math.abs(dx) > 1e-9) {
+          const y = P[1] + ((lx - P[0]) / dx) * (Q[1] - P[1]);
+          if (y < best) best = y;
+        }
+      }
+    }
+    return best;
+  };
+  let py = -Infinity;
+  for (const P of poly) {
+    const cand = T.height(place.x + P[0]) - P[1];
+    if (cand > py) py = cand;
+  }
+  for (const tp of T.points) {
+    const lx = tp[0] - place.x;
+    if (lx > minLx + 1e-9 && lx < maxLx - 1e-9) {
+      const ly = minPolyYAt(lx);
+      if (Number.isFinite(ly)) {
+        const cand = tp[1] - ly;
+        if (cand > py) py = cand;
+      }
+    }
+  }
+  return [place.x, py];
 }
 
 /** Chỗ nằm yên của một đoạn không rơi: chỗ đặt có kiểm soát theo góc của vật (placePivot), hoặc `rest` (vị trí ban đầu). */
@@ -277,12 +313,18 @@ export const ALIGN_TOLERANCE_PX = 0.5;
 
 /** Đồ đang cầm không được xuyên xuống dưới mặt đỡ của người cầm. Đáy = điểm thấp nhất của khung art theo góc thế giới
  *  (góc 0, pivot ở cạnh đáy: đúng pivot — như trước; vật nhặt lại khi đang nằm nghiêng: góc thấp nhất của khung đã xoay). */
-export function checkHeldAboveSurface(film: Film, frame: number, hand: (ci: number, contact: string) => V2): void {
+export function checkHeldAboveSurface(
+  film: Film,
+  frame: number,
+  hand: (ci: number, contact: string) => V2,
+  surfaceFor?: (ci: number) => string,
+): void {
   for (const p of film.data.props) {
     const s = segmentAt(film, p.id, frame);
     if (s.holders.length === 0) continue;
     const owner = s.holders[s.holders.length - 1]!;
-    const surface = film.data.stage.surfaces.find((x) => x.id === film.data.characters[owner.ci]!.on)!;
+    const surfId = surfaceFor ? surfaceFor(owner.ci) : film.data.characters[owner.ci]!.on;
+    const surface = film.data.stage.surfaces.find((x) => x.id === surfId)!;
     const pv = propPivot(film, p.id, frame, hand);
     const y = pv[1] + propBottom(film, p.id, frame);
     const T = terrainOf(surface); // mặt cong: độ cao dưới pivot (kẹp trong mặt); mặt phẳng: đúng surface.y

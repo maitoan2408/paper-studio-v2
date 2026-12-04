@@ -666,7 +666,14 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
   });
   checkInteractionHandovers(film);
   checkParallaxFootSlip(film, N);
-  for (let fr = 0; fr < N; fr++) checkHeldAboveSurface(film, fr, (ci, contact) => contactWorld(film, ci, fr, contact));
+  for (let fr = 0; fr < N; fr++) {
+    checkHeldAboveSurface(
+      film,
+      fr,
+      (ci, contact) => contactWorld(film, ci, fr, contact),
+      (ci) => characterState(film, ci, fr).walk.surfaceId ?? film.data.characters[ci]!.on,
+    );
+  }
   checkLiftClearance(film, (ci, contact, f) => contactWorld(film, ci, f, contact));
   checkProps(film, (ci, contact, fr) => contactWorld(film, ci, fr, contact));
   checkCarryObstacles(
