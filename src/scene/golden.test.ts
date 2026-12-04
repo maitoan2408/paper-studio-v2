@@ -39,9 +39,11 @@ const GOLDEN: Record<string, string> = {
   // kéo mép NGOÀI hai bờ và sàn hố ±900 → ±1400 (camera thấy tới x≈−1101…+1070: hai góc dưới khung từng đen). Pose nhân vật 0 frame khác.
   // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (mặt đỡ vẽ ở depth 1), đáy hố vẽ ở depth 1 và xếp đầu danh sách (vẫn nằm sau hai
   // bờ) — chân không còn trượt trên màn hình khi camera dịch (trước: 10,6 px trên bờ, 9,5 px dưới đáy hố). Pose thế giới 0 frame khác.
-  'm3-jump-gap': '54995e3af75cb948dd42398da4bedc4e3ff267499a1680496e1d10c41067fa53',
+  // U3: kẹp bóng tiếp xúc gọn theo mép mặt đỡ [x0, x1] (không thò ra khoảng không miệng hố) + bóng tiếp xúc động dưới đạo cụ (plant-1, lantern-1).
+  'm3-jump-gap': '60c2a5ede517260a8bfe1e331caf194fa4810925bcc238eaef9e5f0d78ebbd8c',
   // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
-  'm3-heavy-carry': '6c2d343217734904298b153695a2977a5dc98b9e2488683cfd59941fbf16e663',
+  // U2–U3: đường cong tải nhân quả Hann (0 nghiêng/nhún trước frame grip) + tuân thủ prop.massKg trong drop.ts + bóng tiếp xúc động dưới đạo cụ.
+  'm3-heavy-carry': '0ddaed36fd85199015e73c5321be3504bda96773ca48c989557457e6cfbcb60a',
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
   // Sửa ngã: rapier2d 0.21 bỏ qua JointData.limits → đặt setLimits trên khớp; collider = bao lồi nét SVG thật; ma sát khớp +
   // gối gập một chiều từ rig.balance.fall. Trước: lộn ~280°, root nâng bù tới 82 px/frame; sau: ngã ngửa ngồi tựa cọc, nâng bù ≤ 1 px.
@@ -55,7 +57,8 @@ const GOLDEN: Record<string, string> = {
   // P1: bật outlineCollider (ColliderDesc.convexHull từ nét SVG thật) cho crate-1 ⇒ mặt bàn chạm sát cọc stop-wall (xóa khe 10 px lề art).
   // P4: hợp nhất thế giới Rapier giữa đạo cụ va (`lantern-hit`) và ragdoll 15 đốt của Lan (bảo toàn động lượng ngang
   // lúc bàn giao + contact_natural_frequency theo lịch bước) ⇒ xóa xuyên lồng 35,8 px qua đùi/bắp chân Lan khi nằm nghỉ.
-  'm3-push-impact': '6afb43fe0929ba32711adb77f40fe70cdd51c7544ef05ea6005316c50c3aa642',
+  // U2–U3: chặn tường theo hướng pháp tuyến sau attachFrame + bóng ragdoll trải dưới toàn thân nằm + bóng tiếp xúc động dưới đạo cụ.
+  'm3-push-impact': '788825dc51dd248499764ac75393217ec82198d1d9481721c8c13e2092762587',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
   // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
   // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
@@ -63,11 +66,11 @@ const GOLDEN: Record<string, string> = {
   // Bóng tiếp xúc: chọn mặt đỡ theo đường nối hai đế tại footX (trước: so với đế thấp nhất ⇒ f35 bóng rơi xuống đáy hố).
   // A0: Tam đẩy chậu ở đây là đẩy giả (tay lơ lửng) và không có cấu hình trong tầm vừa bậc phải ⇒ bỏ bước đẩy (chậu + cọc
   // giữ làm cảnh). Khác từ f222 (tam, crate-1).
-  'm3-workflow-demo': '62c2d4344567f6070a8aaa89ccddd5e7416265ff1fabff0cfccaa37bd171f894',
+  // U2–U3: đường cong tải nhân quả Hann cho Lan + bóng tiếp xúc nghiêng tiếp tuyến theo mặt cầu cong & kẹp mép + bóng động đạo cụ;
+  // thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754 trên mọi bản Node/CPU.
+  'm3-workflow-demo': '412b30e11674d026d23b679db34fe5f25383d1ada0117dedf6a9400977691e23',
   // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
   // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
-  // Tính bằng Node 24 (engines trong package.json, = CI): pow(x, 1.5) của V8 Node 22 khác bit cuối (walk.ts runWave) ⇒
-  // f59/f311 lệch 1 ULP góc đùi nếu tính bằng Node 22.
   // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
   // examples/intents/m3-chase/setup-out-of-reach.json (đối chứng âm). Khác từ f0 (crate-1, stump, lan); Tam không đổi.
   // A1: đẩy trả quyền điều khiển ở f336 (handover x 700,00095, phải) ⇒ lan-look-back quay TRÁI thật; chân khép về thế
@@ -77,7 +80,9 @@ const GOLDEN: Record<string, string> = {
   // Đẩy bắt đầu f263 (thay f268), handover x 670,00095. Khác bản trước ở f187–459 (lan), f263–322 (bàn).
   // P1: bật outlineCollider cho crate-1 ⇒ bàn trượt 150 px chạm khít gốc cây x=1150 (xóa khe 10 px), handover x 680.
   // P4: hợp nhất thế giới Rapier cho lantern-fall (outlineCollider) & ragdoll 15 đốt của Tam ⇒ xóa xuyên lồng 73,4 px qua thân/cẳng chân Tam.
-  'm3-chase': '22e0ac3f09bbb99b565c04412be9e42b78a579ac366a269f1f9d592764e4dddb',
+  // U3–U4: thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754, nghiêng tiếp tuyến bóng cầu cong, bóng ragdoll toàn thân & đạo cụ,
+  // vận tốc động năng sqrt(2K/M) chuẩn thứ nguyên px/s ⇒ Tam đạt nghỉ vật lý tại f478 (phim 502 frame).
+  'm3-chase': 'b3bf3102aae00da88aa6bdc0912eb062ba3f28b444738a675a09cdd51291104d',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

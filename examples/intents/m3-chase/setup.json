@@ -5,7 +5,7 @@
     "width": 1920,
     "height": 1080,
     "fps": 24,
-    "durationFrames": 460
+    "durationFrames": 480
   },
   "packs": [
     {
@@ -308,7 +308,7 @@
         "ease": "inOutSine"
       },
       {
-        "frame": 459,
+        "frame": 479,
         "x": 2059,
         "y": 235,
         "zoom": 0.95

@@ -75,6 +75,9 @@ export type PhysicsIntent =
       character: string;
       prop: string;
       hand?: 'l' | 'r';
+      clip?: string;
+      holdClip?: string;
+      role?: string;
       durationFrames?: number;
       start?: number;
       gapFrames?: number;
@@ -84,6 +87,7 @@ export type PhysicsIntent =
       id?: string;
       character: string;
       hand?: 'l' | 'r';
+      clip?: string;
       durationFrames: number;
       start?: number;
       gapFrames?: number;
@@ -97,6 +101,8 @@ export type PhysicsIntent =
       x: number;
       hand?: 'l' | 'r';
       low?: boolean;
+      clip?: string;
+      role?: string;
       durationFrames?: number;
       start?: number;
       gapFrames?: number;
@@ -109,6 +115,8 @@ export type PhysicsIntent =
       onto: string;
       hand?: 'l' | 'r';
       point: [number, number];
+      clip?: string;
+      pointKey?: string;
       durationFrames?: number;
       body?: DropSpec['body'];
       start?: number;
@@ -323,12 +331,14 @@ export function compilePhysicsIntents(
       case 'pickUp': {
         const dur = intent.durationFrames ?? 120;
         const hand = intent.hand ?? 'l';
+        const role = intent.role ?? 'item';
+        const holdClip = intent.holdClip ?? 'carry';
         nextDraft.timeline.push({
           character: intent.character,
-          clip: 'pick-up',
+          clip: intent.clip ?? 'pick-up',
           start: startFrame,
           durationFrames: dur,
-          bind: { active: hand, roles: { item: intent.prop } },
+          bind: { active: hand, roles: { [role]: intent.prop } },
           layer: 1,
         });
         expectedEnd = startFrame + dur;
@@ -338,7 +348,7 @@ export function compilePhysicsIntents(
         const holdIdx = nextDraft.timeline.length;
         nextDraft.timeline.push({
           character: intent.character,
-          clip: 'carry',
+          clip: holdClip,
           start: expectedEnd,
           durationFrames: holdDur,
           bind: { active: hand },
@@ -349,10 +359,11 @@ export function compilePhysicsIntents(
       }
       case 'carry': {
         const hand = intent.hand ?? nextAutoCarry.get(intent.character)?.hand ?? 'l';
+        const carryClip = intent.clip ?? 'carry';
         trimAutoCarryBefore(intent.character, startFrame);
         nextDraft.timeline.push({
           character: intent.character,
-          clip: 'carry',
+          clip: carryClip,
           start: startFrame,
           durationFrames: intent.durationFrames,
           bind: { active: hand },
@@ -364,7 +375,7 @@ export function compilePhysicsIntents(
         const holdIdx = nextDraft.timeline.length;
         nextDraft.timeline.push({
           character: intent.character,
-          clip: 'carry',
+          clip: carryClip,
           start: expectedEnd,
           durationFrames: holdDur,
           bind: { active: hand },
@@ -376,15 +387,16 @@ export function compilePhysicsIntents(
       case 'place': {
         const dur = intent.durationFrames ?? 128;
         const hand = intent.hand ?? nextAutoCarry.get(intent.character)?.hand ?? 'l';
+        const role = intent.role ?? 'item';
         trimAutoCarryBefore(intent.character, startFrame);
         nextDraft.timeline.push({
           character: intent.character,
-          clip: intent.low ? 'place-low' : 'place',
+          clip: intent.clip ?? (intent.low ? 'place-low' : 'place'),
           start: startFrame,
           durationFrames: dur,
           bind: {
             active: hand,
-            roles: { item: intent.prop },
+            roles: { [role]: intent.prop },
             place: { surface: intent.surface, x: intent.x },
           },
           layer: 1,
@@ -396,16 +408,17 @@ export function compilePhysicsIntents(
       case 'drop': {
         const dur = intent.durationFrames ?? 84;
         const hand = intent.hand ?? nextAutoCarry.get(intent.character)?.hand ?? 'l';
+        const ptKey = intent.pointKey ?? 'meet';
         trimAutoCarryBefore(intent.character, startFrame);
         const releaseIdx = nextDraft.timeline.length;
         nextDraft.timeline.push({
           character: intent.character,
-          clip: 'give',
+          clip: intent.clip ?? 'give',
           start: startFrame,
           durationFrames: dur,
           bind: {
             active: hand,
-            points: { meet: { x: intent.point[0], y: intent.point[1] } },
+            points: { [ptKey]: { x: intent.point[0], y: intent.point[1] } },
           },
           layer: 1,
         });
@@ -463,10 +476,13 @@ export function compilePhysicsIntents(
     }
 
     // Cập nhật độ dài các clip autoCarry còn đang mở theo durationFrames mới của nextDraft.
-    for (const ac of nextAutoCarry.values()) {
-      const it = nextDraft.timeline[ac.itemIndex]!;
-      it.durationFrames = Math.max(1, nextDraft.output.durationFrames - it.start);
-    }
+    const syncAutoCarry = () => {
+      for (const ac of nextAutoCarry.values()) {
+        const it = nextDraft.timeline[ac.itemIndex]!;
+        it.durationFrames = Math.max(1, nextDraft.output.durationFrames - it.start);
+      }
+    };
+    syncAutoCarry();
 
     // Xóa các mảng tùy chọn rỗng nếu chưa dùng để JSON gọn gàng.
     if (nextDraft.turns?.length === 0) delete nextDraft.turns;
@@ -474,29 +490,43 @@ export function compilePhysicsIntents(
     if (nextDraft.interactions?.length === 0) delete nextDraft.interactions;
 
     // Kiểm chứng qua CHÍNH `validateFilm` chuẩn (tất cả IK, bone.limits, speed, jump sweep, carry load, Rapier!).
-    let validated: Film;
-    try {
-      validated = validateFilm(nextDraft, packs, rigs, clips);
-    } catch (e) {
-      const code = e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR';
-      const reason = e instanceof Error ? e.message : String(e);
-      steps.push({
-        index: i,
-        id: stepId,
-        type: intent.type,
-        character: charId,
-        status: 'FAILED',
-        startFrame,
-        endFrame: startFrame,
-        code,
-        reason,
-      });
-      return {
-        status: 'FAILED',
-        failedStepIndex: i,
-        steps,
-        ...(lastValidFilm ? { filmData: draft, film: lastValidFilm } : {}),
-      };
+    // Nếu bước hợp lệ nhưng đạo cụ rơi/trượt cần thêm thời gian dừng nghỉ (`PHYSICS_NOT_AT_REST`), tự nới tới tối đa `MAX_FRAMES`.
+    let validated: Film | undefined;
+    while (true) {
+      try {
+        validated = validateFilm(nextDraft, packs, rigs, clips);
+        break;
+      } catch (e) {
+        if (
+          autoExtend &&
+          e instanceof StudioError &&
+          e.code === 'PHYSICS_NOT_AT_REST' &&
+          nextDraft.output.durationFrames < MAX_FRAMES
+        ) {
+          ensureDuration(nextDraft, Math.min(MAX_FRAMES, nextDraft.output.durationFrames + 96), true);
+          syncAutoCarry();
+          continue;
+        }
+        const code = e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR';
+        const reason = e instanceof Error ? e.message : String(e);
+        steps.push({
+          index: i,
+          id: stepId,
+          type: intent.type,
+          character: charId,
+          status: 'FAILED',
+          startFrame,
+          endFrame: startFrame,
+          code,
+          reason,
+        });
+        return {
+          status: 'FAILED',
+          failedStepIndex: i,
+          steps,
+          ...(lastValidFilm ? { filmData: draft, film: lastValidFilm } : {}),
+        };
+      }
     }
 
     // Đẩy/kéo & va chạm hồi phục được (A1 / P3): ghi vị trí/hướng THẬT mô phỏng để lại làm mốc bàn giao cho bước kế, rồi kiểm lại phim.
@@ -515,10 +545,7 @@ export function compilePhysicsIntents(
       if (info.hit && (info.reaction === 'brace' || info.reaction === 'recover')) {
         if (autoExtend && info.controlEnd >= nextDraft.output.durationFrames) {
           ensureDuration(nextDraft, info.controlEnd + 48 + tailFrames, autoExtend);
-          for (const ac of nextAutoCarry.values()) {
-            const it = nextDraft.timeline[ac.itemIndex]!;
-            it.durationFrames = Math.max(1, nextDraft.output.durationFrames - it.start);
-          }
+          syncAutoCarry();
           validated = validateFilm(nextDraft, packs, rigs, clips);
           info = interactionBake(validated, interactionId).impact!;
         }
@@ -546,6 +573,11 @@ export function compilePhysicsIntents(
       const matched = segs.find((s) => s.start === startFrame) ?? segs[segs.length - 1];
       if (matched) {
         actualEnd = matched.end;
+        if (autoExtend && actualEnd + tailFrames > nextDraft.output.durationFrames) {
+          ensureDuration(nextDraft, actualEnd + tailFrames, autoExtend);
+          syncAutoCarry();
+          validated = validateFilm(nextDraft, packs, rigs, clips);
+        }
         metrics.fromX = Number(matched.fromX.toFixed(1));
         metrics.toX = Number(matched.toX.toFixed(1));
         if (matched.jump) {
@@ -560,8 +592,24 @@ export function compilePhysicsIntents(
         }
       }
     } else if ((intent.type === 'push' || intent.type === 'pull') && interactionId) {
-      const info = interactionBake(validated, interactionId).push!;
+      const bake = interactionBake(validated, interactionId);
+      const info = bake.push!;
+      let lastMotionEnd = info.controlEnd;
+      // Nếu đạo cụ chính hoặc đạo cụ bị đẩy dây chuyền rơi/trượt tiếp sau khi buông tay, lấy frame dừng nghỉ thực.
+      const findMoveEnd = (poses: readonly ({ frame: number; x: number; y: number; angle: number } | undefined)[]) => {
+        for (let k = poses.length - 1; k >= 1; k--) {
+          const a = poses[k - 1], b = poses[k];
+          if (!a || !b) continue;
+          if (Math.hypot(b.x - a.x, b.y - a.y) > 0.05 || Math.abs(b.angle - a.angle) > 0.05) return b.frame + 1;
+        }
+        return 0;
+      };
+      lastMotionEnd = Math.max(lastMotionEnd, findMoveEnd(bake.propPoses));
+      if (bake.secondaryPropPoses) {
+        for (const sp of bake.secondaryPropPoses.values()) lastMotionEnd = Math.max(lastMotionEnd, findMoveEnd(sp));
+      }
       actualEnd = info.controlEnd;
+      if (lastMotionEnd > actualEnd) metrics.propRestFrame = lastMotionEnd;
       metrics.displacementPx = Number(info.displacementPx.toFixed(1));
       metrics.charDisplacementPx = Number(info.charDisplacementPx.toFixed(1));
       metrics.blockedByWall = info.blockedByWall;
@@ -625,9 +673,11 @@ export function compilePhysicsIntents(
     lastValidFilm = validated;
   }
 
-  // Làm gọn độ dài phim cuối theo mốc kết thúc thực tế + tailFrames nếu autoExtend bật.
+  // Làm gọn độ dài phim cuối theo mốc kết thúc thực tế (cả nhân vật lẫn đạo cụ trượt/rơi) + tailFrames nếu autoExtend bật.
   if (autoExtend && steps.length > 0) {
-    const maxEnd = Math.max(...steps.map((s) => s.endFrame));
+    const maxEnd = Math.max(
+      ...steps.map((s) => Math.max(s.endFrame, typeof s.metrics?.propRestFrame === 'number' ? s.metrics.propRestFrame : 0)),
+    );
     const trimmed = Math.max(sceneSetup.output.durationFrames, Math.min(MAX_FRAMES, maxEnd + tailFrames));
     if (trimmed !== draft.output.durationFrames) {
       draft.output.durationFrames = trimmed;

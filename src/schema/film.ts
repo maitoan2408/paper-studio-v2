@@ -609,6 +609,19 @@ export function validateFilm(
     const charId = it.type === 'impact' ? it.target : it.character;
     if (!chars.has(charId)) fail('FILM_UNKNOWN_REF', `${where}.${it.type === 'impact' ? 'target' : 'character'}`, `character "${charId}" does not exist`);
     if (it.type === 'impact' && !surfaces.has(it.onto)) fail('FILM_UNKNOWN_REF', `${where}.onto`, `surface "${it.onto}" does not exist`);
+    if (it.type === 'impact' && it.body.collider?.type === 'hull') {
+      const col = it.body.collider;
+      const a = assets.get(f.props.find((x) => x.id === it.prop)!.asset)!;
+      col.points.forEach(([x, y], k) => {
+        if (x < 0 || x > a.width || y < 0 || y > a.height) {
+          fail('PHYSICS_COLLIDER', `${where}.body.collider.points[${k}]`, `(${x}, ${y}) is outside the art frame ${a.width}×${a.height} of "${a.id}"`);
+        }
+      });
+      const area = convexHullArea(col.points);
+      if (area < 1) {
+        fail('PHYSICS_COLLIDER', `${where}.body.collider`, `hull of ${col.points.length} points has area ${area.toFixed(3)} px² (collinear or repeated points)`);
+      }
+    }
     isInteractionSpecValid(it, f);
   });
 

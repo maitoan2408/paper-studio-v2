@@ -1388,6 +1388,14 @@ function simulateArticulatedFall(
   let maxPoseErrorPx = 0;
   let calmFrames = 0;
   let restFrame = -1;
+  const prevBoneState = new Map<string, { x: number; y: number; deg: number }>();
+  for (const b of rig.order) {
+    const rb = bodies.get(b.id);
+    if (rb) {
+      const tr = rb.translation();
+      prevBoneState.set(b.id, { x: tr.x * ppm, y: tr.y * ppm, deg: rb.rotation() * RAD });
+    }
+  }
 
   // Frame impactFrame: giữ chính xác tư thế FK preState (liên tục vị trí 0 px lúc chuyển điều khiển!).
   frames.set(impactFrame, { root: [preState.root[0], preState.root[1]], angles: new Map(preState.angles) });
@@ -1420,7 +1428,8 @@ function simulateArticulatedFall(
       const rootWorld: [number, number] = [rtr.x * ppm, rtr.y * ppm];
       const worldDeg = new Map<string, number>();
       const localAngles = new Map<string, number>();
-      let maxSpeed = 0;
+      let keWeightedSum = 0;
+      let massSum = 0;
 
       for (const b of rig.order) {
         const rb = bodies.get(b.id);
@@ -1428,9 +1437,21 @@ function simulateArticulatedFall(
           localAngles.set(b.id, preState.angles.get(b.id)!);
           continue;
         }
-        const lv = rb.linvel();
-        maxSpeed = Math.max(maxSpeed, Math.hypot(lv.x * ppm, lv.y * ppm), Math.abs(rb.angvel() * RAD));
+        const btr = rb.translation();
+        const curX = btr.x * ppm;
+        const curY = btr.y * ppm;
         const wDeg = rb.rotation() * RAD;
+        const prev = prevBoneState.get(b.id);
+        if (prev) {
+          const vxPx = (curX - prev.x) * fps;
+          const vyPx = (curY - prev.y) * fps;
+          const omegaRad = wrapDeg(wDeg - prev.deg) * DEG * fps;
+          const mBone = rb.mass();
+          const iBonePx2 = rb.principalInertia() * ppm * ppm;
+          keWeightedSum += mBone * (vxPx * vxPx + vyPx * vyPx) + iBonePx2 * omegaRad * omegaRad;
+          massSum += mBone;
+        }
+        prevBoneState.set(b.id, { x: curX, y: curY, deg: wDeg });
         worldDeg.set(b.id, wDeg);
         if (b.parent === null) {
           // Xương gốc là hướng cả cơ thể trong thế giới khi ngã tự do (−180..180°); chỉ các khớp con mới bị ràng buộc giải phẫu.
@@ -1443,6 +1464,7 @@ function simulateArticulatedFall(
           localAngles.set(b.id, clamp(rawLocal, lim.min, lim.max));
         }
       }
+      const maxSpeed = massSum > 0 ? Math.sqrt(keWeightedSum / massSum) : 0;
 
       // Kiểm chống xuyên sàn trên mọi đỉnh bao lồi của từng đốt (đúng hình collider) sau bước mô phỏng.
       const fk = forwardKinematics(rig, pack, c.character, {

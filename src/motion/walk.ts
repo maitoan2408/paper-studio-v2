@@ -273,8 +273,11 @@ function buildDynamicPlan(
     const meanCosDec = cosDecSum / (NS + 1);
     const meanSinAcc = (T.height(T.xAt(sAccEnd)) - T.height(fromX)) / Lzone;
     const meanSinDec = (T.height(w.toX) - T.height(T.xAt(sDecStart))) / Lzone;
-    aAcc = Math.min(aCap, Math.max(aMin, (muGrip * meanCosAcc - meanSinAcc) * gPx));
-    aDec = Math.min(aCap, Math.max(aMin, (muGrip * meanCosDec + meanSinDec) * gPx));
+    const slipAccG = surface.friction * meanCosAcc - meanSinAcc;
+    const muscleAccG = dyn.maxAccelG - Math.max(0, meanSinAcc);
+    const slipDecG = surface.friction * meanCosDec + meanSinDec;
+    aAcc = Math.min(aCap, Math.max(aMin, Math.min(slipAccG, muscleAccG) * gPx));
+    aDec = Math.min(aCap, Math.max(aMin, Math.min(dyn.maxAccelG, slipDecG) * gPx));
   }
   const Tacc = (2 * vc) / aAcc;
   const Tdec = (2 * vc) / aDec;
