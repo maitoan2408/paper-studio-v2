@@ -14,9 +14,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { sha256Hex } from '../core/hash.ts';
 import { loadArtPack } from '../schema/art-pack.ts';
 import { loadFilm, type Film } from '../schema/film.ts';
 import { validateRig } from '../schema/rig.ts';
@@ -128,6 +129,95 @@ test('wall-blocked push: static obstacle on same plane stops BOTH crate AND push
   assert.ok(wallInfo.displacementPx < freeInfo.displacementPx * 0.5, `wall disp ${wallInfo.displacementPx} should be much less than free ${freeInfo.displacementPx}`);
   // Nhân vật cũng dừng lại cùng thùng, không xuyên qua thùng hay tường!
   assert.ok(Math.abs(wallInfo.charDisplacementPx - wallInfo.displacementPx) < 5, `char disp ${wallInfo.charDisplacementPx} must track stopped crate ${wallInfo.displacementPx}`);
+});
+
+test('P1 outlineCollider in push/pull (Tam & Lan): flushes real SVG ink against tall wall (eliminates 10 px art-box gap) and lets tabletop overhang clear a low curb via true convexHull', () => {
+  // 1. Tường cao (y1=250): hộp art (420 px, ±210) dừng cách tường ~10 px vì lề trong suốt; outlineCollider (±200) chạm sát tường ≤ 0,5 px.
+  for (const [charId, charX, propX, dir, wallX0, wallX1] of [
+    ['tam', -320, 30, 1, 260, 300],
+    ['lan', 400, 50, -1, -220, -180],
+  ] as const) {
+    const run = (outlineCollider: boolean) => {
+      const f = makeFilm((d) => {
+        d.characters[0].x = -320;
+        d.characters[1].x = 400;
+        d.props[0].x = propX;
+        d.props[0].outlineCollider = outlineCollider;
+        d.stage.obstacles = [{ id: 'wall', x0: wallX0, x1: wallX1, y0: 0, y1: 250, plane: 'main' }];
+        d.interactions = [
+          { type: 'push', id: 'pw', character: charId, prop: 'crate', start: 10, durationFrames: 60, forceN: 160, direction: dir, hand: 'l' },
+        ];
+      })();
+      return interactionBake(f, 'pw');
+    };
+    const boxBake = run(false);
+    const outBake = run(true);
+    assert.equal(boxBake.push!.blockedByWall, true, `${charId} box`);
+    assert.equal(outBake.push!.blockedByWall, true, `${charId} outline`);
+    // Mép nét mực thật mặt bàn nằm ở ±200 quanh pivot; tường đón từ phía dir ở wallFace.
+    const wallFace = dir > 0 ? wallX0 : wallX1;
+    const boxEndX = propX + boxBake.push!.displacementPx;
+    const outEndX = propX + outBake.push!.displacementPx;
+    const boxInkGap = Math.abs(wallFace - (boxEndX + dir * 200));
+    const outInkGap = Math.abs(wallFace - (outEndX + dir * 200));
+    assert.ok(boxInkGap > 9 && boxInkGap < 11, `${charId}: expected ~10 px transparent margin gap without outlineCollider, got ${boxInkGap.toFixed(2)}`);
+    assert.ok(outInkGap <= 0.5, `${charId}: expected ≤ 0.5 px ink-to-wall gap with outlineCollider, got ${outInkGap.toFixed(2)}`);
+  }
+
+  // 2. Gờ thấp dưới đất (y1=25): cuboid của outline vẫn lấy bề rộng mặt bàn (±200) xuống tận sàn nên đụng gờ sớm ~30 px;
+  //    bao lồi SVG thật (đáy chân ±166, vát lên ±200 ở y=216 ⇒ tại y=25 rộng ~169,94 px) cho mặt bàn chìa qua gờ tới khi chân chạm!
+  for (const [type, charId, charX, propX, dir, curbX0, curbX1] of [
+    ['push', 'tam', -320, 50, 1, 260, 300],
+    ['pull', 'lan', 440, 80, 1, 290, 330],
+  ] as const) {
+    const f = makeFilm((d) => {
+      d.characters[0].x = -320;
+      d.characters[1].x = 440;
+      d.characters[1].facing = 'left';
+      d.props[0].x = propX;
+      d.props[0].outlineCollider = true;
+      d.stage.obstacles = [{ id: 'curb', x0: curbX0, x1: curbX1, y0: 0, y1: 25, plane: 'main' }];
+      d.interactions = [
+        { type, id: 'pc', character: charId, prop: 'crate', start: 10, durationFrames: 64, forceN: 160, direction: dir, hand: 'l' },
+      ];
+    })();
+    const b = interactionBake(f, 'pc').push!;
+    assert.equal(b.blockedByWall, true, `${charId} ${type} curb`);
+    const endX = propX + b.displacementPx;
+    // Với cuboid ±200 cũ, bàn dừng ở curbX0 − 200 (disp = 10 px); với convexHull thật, dừng ở curbX0 − 169,94 (disp ≈ 40 px).
+    const hullXAt25 = 166 + (25 / 216) * (200 - 166);
+    const curbGap = Math.abs(curbX0 - (endX + hullXAt25));
+    assert.ok(curbGap <= 1.0, `${charId} ${type}: expected sloped hull to stop at curb (gap ≤ 1 px), got endX=${endX.toFixed(2)} (gap ${curbGap.toFixed(2)} px)`);
+  }
+
+  // 3. Bao lồi suy biến (< 1 px²) với outlineCollider: true → fail closed PHYSICS_COLLIDER.
+  const assetsTmp = mkdtempSync(join(tmpdir(), 'ps-p1-deg-'));
+  cpSync('assets', assetsTmp, { recursive: true });
+  const packDir = join(assetsTmp, 'sample-m0');
+  const mfPath = join(packDir, 'manifest.json');
+  const mf = JSON.parse(readFileSync(mfPath, 'utf8'));
+  const degSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 220" width="100" height="220"><path d="M50 10 L50.4 10 L50 12 Z" fill="#000"/></svg>';
+  writeFileSync(join(packDir, 'prop', 'sliver.svg'), degSvg);
+  mf.assets.push({ id: 'sliver', file: 'prop/sliver.svg', width: 100, height: 220, pivot: [50, 220], anchors: {}, category: 'prop', sha256: sha256Hex(degSvg) });
+  writeFileSync(mfPath, `${JSON.stringify(mf, null, 2)}\n`);
+  const degSha = loadArtPack(packDir).manifestSha256;
+  const degFilmPath = join(assetsTmp, 'deg-film.json');
+  writeFileSync(degFilmPath, JSON.stringify({
+    schemaVersion: 1,
+    id: 'deg-push',
+    output: { width: 1920, height: 1080, fps: 24, durationFrames: 90 },
+    packs: [{ id: 'sample-m0', version: '0.1.0', manifestSha256: degSha }, packs[1]!],
+    world: { gravity: 9.81, pxPerMeter: 140 },
+    stage: { layers: [], surfaces: [{ id: 'floor', y: 0, x0: -900, x1: 900, friction: 0.85, plane: 'main' }] },
+    props: [{ id: 'sliver-1', asset: 'sliver', x: -150, y: 0, scale: 1, rotation: 0, depth: 1, on: 'floor', massKg: 2, outlineCollider: true }],
+    characters: [{ id: 'tam', pack: 'xuong-giay', rig: 'biped-demo', character: 'tam', x: -300, scale: 1.3, depth: 1, facing: 'right', on: 'floor' }],
+    camera: { keys: [{ frame: 0, x: 0, y: 240, zoom: 1 }] },
+    timeline: [],
+    walks: [],
+    interactions: [{ type: 'push', id: 'p-deg', character: 'tam', prop: 'sliver-1', start: 10, durationFrames: 36, forceN: 100, direction: 1, hand: 'l' }],
+    physics: [],
+  }));
+  assert.throws(() => loadFilm(degFilmPath, assetsTmp), code('PHYSICS_COLLIDER'));
 });
 
 test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides on Tam & Lan + separate-plane pass-by', () => {

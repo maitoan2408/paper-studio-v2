@@ -63,6 +63,7 @@
       "depth": 1,
       "on": "floor",
       "massKg": 4.5,
+      "outlineCollider": true,
       "shadow": { "dx": 7, "dy": -5, "blur": 8, "opacity": 0.35 }
     },
     {

@@ -178,6 +178,7 @@
       "depth": 1,
       "on": "ledge",
       "massKg": 12,
+      "outlineCollider": true,
       "shadow": {
         "dx": 7,
         "dy": -5,
@@ -376,7 +377,7 @@
       "direction": 1,
       "hand": "l",
       "handover": {
-        "x": 670.0009536743164,
+        "x": 680.0021839141846,
         "facing": "right"
       }
     },

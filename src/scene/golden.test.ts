@@ -52,7 +52,8 @@ const GOLDEN: Record<string, string> = {
   // Khác bản A0 từ f98 (tam, bóng tam).
   // Lượt 1: lọc tầm với tính cả độ chùng 0,035·chân mà pose vẫn áp ⇒ điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05).
   // Khác bản A1 ở f10–f108, chỉ tam/upper-arm.l, forearm.l, hand.l; vật, gốc, chân, bóng không đổi.
-  'm3-push-impact': '2d49ec2dd3a5d1e6c9f74511b61b6a40f8cf90120aef68ea148b15e3b610e92c',
+  // P1: bật outlineCollider (ColliderDesc.convexHull từ nét SVG thật) cho crate-1 ⇒ mặt bàn chạm sát cọc stop-wall (xóa khe 10 px lề art).
+  'm3-push-impact': 'fae46ad69603b0e8395913d888fc5628bbb5941163aa0c7083529c707a6d4469',
   // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
   // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
   // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
@@ -72,7 +73,8 @@ const GOLDEN: Record<string, string> = {
   // Lượt 1: điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05). Dữ liệu cảnh: Lan chạy tới x=530 (thay 560) — ở 560
   // hông/thân chồng mặt bàn f268–335 và đùi/cẳng chân/bàn chân chồng chân bàn f281–302 (bodyPropOverlaps); ở 530 sạch.
   // Đẩy bắt đầu f263 (thay f268), handover x 670,00095. Khác bản trước ở f187–459 (lan), f263–322 (bàn).
-  'm3-chase': '17b85487e9baf9476f9ba8fb21401956c57d4b38521bad76d5297a8ee0e365c7',
+  // P1: bật outlineCollider cho crate-1 ⇒ bàn trượt 150 px chạm khít gốc cây x=1150 (xóa khe 10 px), handover x 680.
+  'm3-chase': 'ccf233fa7e53a8a94c86fcff2afc4f3b8ae5cba8333556b0d84ac1b72d457a92',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

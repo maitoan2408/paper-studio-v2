@@ -10,7 +10,7 @@
  *    `bone.limits` (∩ gập một chiều) và vật liệu/ma sát khớp `rig.balance.fall`.
  */
 import { fail, StudioError } from '../core/errors.ts';
-import { convexHull, distToFilledPolygon } from '../core/hull.ts';
+import { convexHull, distToFilledPolygon, polygonArea } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
@@ -385,6 +385,15 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   const hh = Math.max(4, (b.maxY - b.minY) / 2);
   const cxOff = (b.minX + b.maxX) / 2;
   const cyOff = (b.minY + b.maxY) / 2;
+  const outlineHullBody = p.outlineCollider
+    ? propOutlineArt(film, p.id).map((q) => {
+        const loc = toPropLocal(q);
+        return [(loc[0] - cxOff) / ppm, (loc[1] - cyOff) / ppm] as V2;
+      })
+    : null;
+  if (outlineHullBody && polygonArea(outlineHullBody) * ppm * ppm < 1) {
+    fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `prop "${p.id}" outline collider hull is degenerate`);
+  }
   const mProp = p.massKg ?? 5.0;
   const muProp = spec.propFriction ?? 0.45;
   const mChar = balance.bodyMassKg * c.scale;
@@ -438,7 +447,11 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
       .lockRotations()
       .setLinearDamping(0.06);
     const body = world.createRigidBody(bodyDesc);
-    const colDesc = RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm)
+    const baseDesc = outlineHullBody
+      ? RAPIER.ColliderDesc.convexHull(new Float32Array(outlineHullBody.flatMap((q) => [q[0], q[1]])))
+      : RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm);
+    if (!baseDesc) fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `prop "${p.id}" outline collider hull could not be built`);
+    const colDesc = baseDesc
       .setMass(mProp)
       .setFriction(muProp)
       .setRestitution(0);
