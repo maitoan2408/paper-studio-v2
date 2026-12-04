@@ -34,6 +34,7 @@ import type { DropSpec, Film } from '../schema/film.ts';
 import { contactWorld } from '../motion/character.ts';
 import { propAngle, propPivot, propTimeline } from '../motion/props.ts';
 import { propOutlineArt } from '../motion/load.ts';
+import { interactionPropPose } from './interact.ts';
 import { RAPIER, RAPIER_VERSION } from './rapier.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 
@@ -473,7 +474,12 @@ function actorOf(film: Film, d: DropSpec): Actor {
   if (!seg) return fail('PHYSICS_NO_RELEASE', where, `"${d.prop}" is never let go by timeline[${d.release}]`);
   const R = seg.from;
   const list = propTimeline(film).get(d.prop)!;
-  const end = list[list.indexOf(seg) + 1]?.from ?? film.data.output.durationFrames; // đoạn sau đoạn rơi = grip nhặt lại
+  const nextGrip = list[list.indexOf(seg) + 1]?.from ?? film.data.output.durationFrames; // đoạn sau đoạn rơi = grip nhặt lại
+  const nextInter = (film.data.interactions ?? [])
+    .filter((it) => it.prop === d.prop)
+    .map((it) => (it.type === 'impact' ? it.launchFrame : it.start))
+    .filter((st) => st > R && st < nextGrip);
+  const end = Math.min(nextGrip, ...nextInter);
   const heldAt = (fr: number) => fr >= 0 && list.filter((s) => s.from <= fr).at(-1)!.holders.length > 0;
   if (!heldAt(R - 1) || !heldAt(R - 2)) fail('PHYSICS_RELEASE_TOO_EARLY', where, `release at frame ${R} needs the prop held at frames ${R - 2} and ${R - 1} (hand velocity)`);
   const prop = film.data.props.find((x) => x.id === d.prop)!;
@@ -699,6 +705,20 @@ function verdicts(film: Film, traces: Map<string, DropTrace>): Map<string, DropB
 export function checkPickups(film: Film): void {
   for (const [propId, list] of propTimeline(film)) {
     for (const seg of list) {
+      if (seg.pickedAt && seg.from === seg.pickedAt.frame) {
+        const G = seg.pickedAt.frame;
+        const ip = interactionPropPose(film, propId, G - 1);
+        if (ip) {
+          const speed = Math.hypot(ip.vx, ip.vy);
+          if (speed <= REST_SPEED_PX && ip.supported !== false) continue;
+          const where = `film.timeline[${seg.pickedAt.item}] frame ${G}`;
+          fail(
+            'PHYSICS_PICKUP_NOT_AT_REST',
+            where,
+            `"${propId}" can only be picked up while it rests and is supported: at frame ${G - 1} it has speed ${speed.toFixed(1)} px/s${ip.supported === false ? ', unsupported' : ''} at (${ip.x.toFixed(1)}, ${ip.y.toFixed(1)}); grip later or move the pickup`,
+          );
+        }
+      }
       const pk = seg.picked;
       if (!pk || seg.from !== pk.frame) continue;
       const G = pk.frame;

@@ -44,6 +44,9 @@ export interface Segment {
   /** Đạo cụ được nhặt lại sau lần rơi `drop` ở frame grip `frame`: pivot/góc nằm yên = pose bake ở frame − 1. Kế thừa qua
    *  các đoạn sau (cầm, trao, đặt) tới lần rơi kế tiếp — góc thế giới của đạo cụ trong suốt khoảng đó. */
   picked?: { drop: string; frame: number; item: number };
+  /** Đạo cụ được nhặt từ trạng thái tự do (đặt, rơi tự do, hoặc sau tương tác đẩy/kéo/va chạm) tại frame `frame`: kế thừa
+   *  góc thế giới ở `frame − 1` qua các đoạn cầm/trao/đặt kế tiếp cho tới lần rơi hoặc tương tác mới. */
+  pickedAt?: { frame: number; item: number };
 }
 interface PropEvent {
   frame: number;
@@ -103,8 +106,9 @@ export function propTimeline(film: Film): Map<string, Segment[]> {
     let rest = last.rest;
     let placed = last.placed;
     let drop: string | undefined;
-    // Nhặt lại vật đang ở đoạn rơi tự do: góc/pivot lấy từ bake ở e.frame − 1 (kiểm nằm yên: checkPickups sau khi bake).
+    // Nhặt lại vật đang ở đoạn rơi tự do / sau tương tác: góc/pivot lấy từ trạng thái thực ở e.frame − 1.
     let picked = last.drop ? (e.kind === 'grip' ? { drop: last.drop, frame: e.frame, item: e.item } : undefined) : last.picked;
+    let pickedAt = e.kind === 'grip' && last.holders.length === 0 && e.frame > 0 ? { frame: e.frame, item: e.item } : last.pickedAt;
     if (e.kind === 'grip') {
       if (holding.has(key)) fail('HAND_BUSY', where, `${film.data.characters[e.ci]!.id}.${e.contact} already holds "${holding.get(key)}"`);
       if (holders.length >= 2) fail('HAND_BUSY', where, `prop "${prop}" already held by two hands`);
@@ -131,9 +135,20 @@ export function propTimeline(film: Film): Map<string, Segment[]> {
         placed = { ...e.place, item: e.item, frame: e.frame };
       }
     }
-    if (drop) picked = undefined;
-    if (drop) placed = undefined;
-    const seg: Segment = { from: e.frame, holders, rest, ...(placed ? { placed } : {}), ...(drop ? { drop, releasedBy: last.holders[last.holders.length - 1]! } : {}), ...(picked ? { picked } : {}) };
+    if (drop) {
+      picked = undefined;
+      pickedAt = undefined;
+      placed = undefined;
+    }
+    const seg: Segment = {
+      from: e.frame,
+      holders,
+      rest,
+      ...(placed ? { placed } : {}),
+      ...(drop ? { drop, releasedBy: last.holders[last.holders.length - 1]! } : {}),
+      ...(picked ? { picked } : {}),
+      ...(pickedAt ? { pickedAt } : {}),
+    };
     if (last.from === e.frame) list[list.length - 1] = seg;
     else list.push(seg);
   }
@@ -149,26 +164,28 @@ export function segmentAt(film: Film, propId: string, frame: number): Segment {
   return s;
 }
 
-/** Pivot khi không ai cầm: chỗ nằm yên, hoặc vị trí mô phỏng nếu đang/đã rơi tự do / chịu tương tác đẩy-kéo-va chạm. */
+/** Pivot khi không ai cầm: vị trí mô phỏng tương tác (trong đoạn tự do hiện tại), rơi tự do, hoặc chỗ nằm yên/đặt. */
 export function restPivot(film: Film, propId: string, frame: number): V2 {
   const s = segmentAt(film, propId, frame);
-  if (!s.drop) {
+  if (s.holders.length === 0) {
     const ip = interactionPropPose(film, propId, frame);
     if (ip) return [ip.x, ip.y];
-    return segRest(film, propId, s);
   }
+  if (!s.drop) return segRest(film, propId, s);
   const p = dropPose(film, s.drop, frame);
   return [p.x, p.y];
 }
 
 /** Góc thế giới của đạo cụ ở frame (độ, ngược chiều kim đồng hồ): góc dàn cảnh, góc mô phỏng khi rơi/tương tác, hoặc góc nằm yên
- *  lúc được nhặt lại (giữ nguyên trong tay và sau khi đặt/trao, tới lần rơi kế tiếp). */
+ *  lúc được nhặt lại (giữ nguyên trong tay và sau khi đặt/trao, tới lần rơi hoặc tương tác kế tiếp). */
 export function propAngle(film: Film, propId: string, frame: number): number {
   const s = segmentAt(film, propId, frame);
-  if (s.drop) return dropPose(film, s.drop, frame).angle;
-  if (s.picked) return dropPose(film, s.picked.drop, s.picked.frame - 1).angle;
-  const ip = interactionPropPose(film, propId, frame);
-  if (ip) return ip.angle;
+  if (s.holders.length === 0) {
+    const ip = interactionPropPose(film, propId, frame);
+    if (ip) return ip.angle;
+    if (s.drop) return dropPose(film, s.drop, frame).angle;
+  }
+  if (s.pickedAt) return propAngle(film, propId, s.pickedAt.frame - 1);
   return film.data.props.find((x) => x.id === propId)!.rotation;
 }
 
@@ -233,7 +250,7 @@ export function placePivot(film: Film, propId: string, place: { surface: string;
 }
 
 /** Chỗ nằm yên của một đoạn không rơi: chỗ đặt có kiểm soát theo góc của vật (placePivot), hoặc `rest` (vị trí ban đầu). */
-function segRest(film: Film, propId: string, seg: Segment): V2 {
+export function segRest(film: Film, propId: string, seg: Segment): V2 {
   const pl = seg.placed;
   return pl ? placePivot(film, propId, pl, pl.frame, `film.timeline[${pl.item}].bind.place frame ${pl.frame}`) : seg.rest;
 }
@@ -280,8 +297,8 @@ export function checkHeldAboveSurface(film: Film, frame: number, hand: (ci: numb
  * Nhấc lên trước khi rời chỗ, đặt xuống từ phía trên (không "lún" qua mặt đỡ). Trong một lần cầm:
  *  - từ frame nắm cho tới khi TÂM (pivot x) của đạo cụ lần đầu ra khỏi bề ngang chỗ nó vừa nằm, đáy không được thấp hơn chỗ đó;
  *  - từ lần cuối tâm đi vào bề ngang chỗ sẽ đặt cho tới frame thả, đáy không được thấp hơn chỗ đặt.
- * Bề ngang = khung art × scale quanh pivot, theo góc thế giới khi cầm (góc 0: bbox art). Chỗ nhặt sau rơi tự do = pivot bake
- * ở frame trước grip. Mặt đỡ chưa có chiều sâu (2.5D): ở giữa hai đoạn đó, đồ có thể đi phía trước mặt
+ * Bề ngang = khung art × scale quanh pivot, theo góc thế giới khi cầm (góc 0: bbox art). Chỗ nhặt = vị trí thực ở frame
+ * trước grip (kể cả sau rơi tự do hoặc sau đẩy/kéo/va chạm). Mặt đỡ chưa có chiều sâu (2.5D): ở giữa hai đoạn đó, đồ có thể đi phía trước mặt
  * bàn (thấp hơn mặt bàn). Va chạm đầy đủ theo hình khối thuộc M3 (vật lý thống nhất).
  */
 export function checkLiftClearance(film: Film, hand: (ci: number, contact: string, frame: number) => V2): void {
@@ -294,7 +311,7 @@ export function checkLiftClearance(film: Film, hand: (ci: number, contact: strin
       const xs = frameCorners(film, propId, from).map((c) => c[0]);
       const lo = Math.min(...xs), hi = Math.max(...xs);
       const inside = (x: number, spot: V2) => x > spot[0] + lo && x < spot[0] + hi;
-      const origin = k > 0 && list[k - 1]!.drop ? restPivot(film, propId, from - 1) : segRest(film, propId, list[k]!);
+      const origin = from > 0 ? restPivot(film, propId, from - 1) : segRest(film, propId, list[k]!);
       const endIdx = list.findIndex((x, j) => j > k && x.holders.length === 0);
       const to = endIdx < 0 ? N : list[endIdx]!.from;
       const at = (fr: number) => propPivot(film, propId, fr, (ci, c) => hand(ci, c, fr));
