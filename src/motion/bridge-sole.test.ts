@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadFilm, type Film } from '../schema/film.ts';
+import { loadFilm, type Film, type FilmData } from '../schema/film.ts';
 import { footFromFrame, pairwiseClearance, stancePhases } from './footing.ts';
 import { ringClearance } from './footprint.ts';
 import { terrainOf, type Terrain } from '../core/terrain.ts';
@@ -110,3 +110,325 @@ test('all three measures agree on every stance frame of the bridge films and the
     });
   }
 });
+
+/**
+ * Phép đo độc lập A1 trực tiếp từ `SceneFrame` (`sf.sprites` + `sf.shapes`):
+ *  - Chiếu các vòng khép kín của đế giày qua `spriteToScreen` rồi đổi ngược về hệ thế giới;
+ *  - Đọc đường gấp khúc mặt cầu trực tiếp từ `sf.shapes` trong `SceneFrame` (nửa trên của đa giác dải mặt cầu vẽ ra;
+ *    nếu mặt phẳng không khai `look` thì lấy đoạn phẳng `[x0, y] → [x1, y]`);
+ *  - Xét giao của TỪNG CẠNH khép kín của đế giày với đường dọc qua mỗi đỉnh mặt cầu, VÀ NGƯỢC LẠI (đường dọc qua mỗi
+ *    đỉnh đế giày cắt từng đoạn mặt cầu); đồng thời đo khoảng cách Euclid có dấu cạnh–cạnh (`edgeDist`).
+ */
+function independentSceneFrameSoleClearance(
+  film: Film,
+  sf: ReturnType<typeof sampleFrame>,
+  ci: number,
+  contact: 'sole.l' | 'sole.r',
+): { verticalGap: number; verticalAtX: number; edgeDist: number } {
+  const c = film.data.characters[ci]!;
+  const ft = footFromFrame(film, sf, ci, contact);
+  const surf = film.data.stage.surfaces.find((s) => s.id === c.on)!;
+  const shape = sf.shapes?.find((sh) => sh.id === surf.id);
+  const surfDepth = surf.look?.depth ?? c.depth;
+  const { width: W, height: H } = film.data.output;
+  const cam = sf.camera;
+  const cam0 = film.data.camera.keys[0]!;
+  const p = 1 / (1 + surfDepth);
+  const z = cam0.zoom * (1 + (cam.zoom / cam0.zoom - 1) * p);
+  const unproj = (pt: V2): V2 => [
+    (pt[0] - W / 2) / z + cam0.x + (cam.x - cam0.x) * p,
+    -(pt[1] - H / 2) / z + cam0.y + (cam.y - cam0.y) * p,
+  ];
+  const bridgePts: V2[] = shape
+    ? shape.points.slice(0, shape.points.length / 2).map(unproj)
+    : [[surf.x0, surf.y], [surf.x1, surf.y]];
+
+  let verticalGap = Infinity;
+  let verticalAtX = NaN;
+  const evalVerticalAt = (shoeA: V2, shoeB: V2, surfA: V2, surfB: V2, x: number) => {
+    const sy =
+      shoeA[0] === shoeB[0]
+        ? Math.min(shoeA[1], shoeB[1])
+        : shoeA[1] + ((x - shoeA[0]) / (shoeB[0] - shoeA[0])) * (shoeB[1] - shoeA[1]);
+    const by =
+      surfA[0] === surfB[0]
+        ? Math.max(surfA[1], surfB[1])
+        : surfA[1] + ((x - surfA[0]) / (surfB[0] - surfA[0])) * (surfB[1] - surfA[1]);
+    const g = sy - by;
+    if (g < verticalGap) {
+      verticalGap = g;
+      verticalAtX = x;
+    }
+  };
+
+  // (1) Đường dọc qua mỗi đỉnh mặt cầu cắt từng cạnh khép kín của đế giày:
+  for (const ring of ft.outline) {
+    for (let i = 0; i < ring.length; i++) {
+      const P = ring[i]!, Q = ring[(i + 1) % ring.length]!;
+      const sLo = Math.min(P[0], Q[0]), sHi = Math.max(P[0], Q[0]);
+      for (let j = 0; j + 1 < bridgePts.length; j++) {
+        const A = bridgePts[j]!, B = bridgePts[j + 1]!;
+        const bLo = Math.min(A[0], B[0]), bHi = Math.max(A[0], B[0]);
+        for (const vx of [A[0], B[0]]) {
+          if (vx >= sLo - 1e-9 && vx <= sHi + 1e-9 && vx >= bLo - 1e-9 && vx <= bHi + 1e-9) {
+            evalVerticalAt(P, Q, A, B, Math.max(Math.max(sLo, bLo), Math.min(Math.min(sHi, bHi), vx)));
+          }
+        }
+        // (2) Ngược lại: đường dọc qua mỗi đỉnh đế giày cắt từng đoạn mặt cầu:
+        for (const ux of [P[0], Q[0]]) {
+          if (ux >= sLo - 1e-9 && ux <= sHi + 1e-9 && ux >= bLo - 1e-9 && ux <= bHi + 1e-9) {
+            evalVerticalAt(P, Q, A, B, Math.max(Math.max(sLo, bLo), Math.min(Math.min(sHi, bHi), ux)));
+          }
+        }
+      }
+    }
+  }
+
+  // Khoảng cách Euclid có dấu cạnh–cạnh (âm khi cạnh giày lún dưới đoạn mặt cầu, dương = khoảng cách đoạn–đoạn 2D):
+  const ptSegDist = (pt: V2, a: V2, b: V2): number => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    if (l2 === 0) return Math.hypot(pt[0] - a[0], pt[1] - a[1]);
+    const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / l2));
+    return Math.hypot(pt[0] - (a[0] + t * dx), pt[1] - (a[1] + t * dy));
+  };
+  let edgeDist = Infinity;
+  if (verticalGap < 0) {
+    for (const ring of ft.outline) {
+      for (let i = 0; i < ring.length; i++) {
+        const P = ring[i]!, Q = ring[(i + 1) % ring.length]!;
+        const sLo = Math.min(P[0], Q[0]), sHi = Math.max(P[0], Q[0]);
+        const shoeY = (x: number) => (sLo === sHi ? Math.min(P[1], Q[1]) : P[1] + ((x - P[0]) / (Q[0] - P[0])) * (Q[1] - P[1]));
+        for (let j = 0; j + 1 < bridgePts.length; j++) {
+          const A = bridgePts[j]!, B = bridgePts[j + 1]!;
+          const lo = Math.max(sLo, A[0]), hi = Math.min(sHi, B[0]);
+          if (lo > hi) continue;
+          const cosSlope = (B[0] - A[0]) / Math.hypot(B[0] - A[0], B[1] - A[1]);
+          for (const x of [lo, hi]) {
+            const by = A[1] + ((x - A[0]) / (B[0] - A[0])) * (B[1] - A[1]);
+            const dn = (shoeY(x) - by) * cosSlope;
+            if (dn < edgeDist) edgeDist = dn;
+          }
+        }
+      }
+    }
+  } else {
+    const xMin = bridgePts[0]![0], xMax = bridgePts.at(-1)![0];
+    for (const ring of ft.outline) {
+      for (let i = 0; i < ring.length; i++) {
+        const P = ring[i]!, Q = ring[(i + 1) % ring.length]!;
+        if (Math.max(P[0], Q[0]) < xMin || Math.min(P[0], Q[0]) > xMax) continue;
+        for (let j = 0; j + 1 < bridgePts.length; j++) {
+          const A = bridgePts[j]!, B = bridgePts[j + 1]!;
+          const d = Math.min(ptSegDist(P, A, B), ptSegDist(Q, A, B), ptSegDist(A, P, Q), ptSegDist(B, P, Q));
+          if (d < edgeDist) edgeDist = d;
+        }
+      }
+    }
+  }
+  return { verticalGap, verticalAtX, edgeDist };
+}
+
+test('Việc A (A1–A3): ma trận Tam & Lan × sole.l & sole.r × gờ hẹp / pha vung chân / dốc lớn / vòm thấp / vòm cao / mặt phẳng + báo rõ tên hành động, frame, khe hở', async () => {
+  const { compilePhysicsIntents } = await import('./intent.ts');
+  const { loadArtPack } = await import('../schema/art-pack.ts');
+  const { loadPackMotion } = await import('../schema/film.ts');
+
+  // 1. Gờ hẹp nằm GIỮA hai đỉnh liên tiếp của cạnh đế cho cả 4 tổ hợp (Tam/Lan × sole.l/sole.r):
+  //    - rise = 4: bất khả thi ⇒ FOOT_PENETRATION phải nêu rõ tên hành động (action=standing), frame và khe hở (clearance);
+  //    - rise = 2: khả thi ⇒ qua loadFilm và phép đo độc lập từ SceneFrame (sf.shapes + sf.sprites) đạt ≥ −0.5 px;
+  //    - đối chứng dời gờ sang [−2, 2] rise = 4 ⇒ khe hở đúng bằng nền phẳng (+1.40 Tam / +1.10 Lan).
+  const narrowCases: [string, 'sole.l' | 'sole.r', string, number, number, number][] = [
+    ['tam', 'sole.l', 'bridge-front', 242, 246, 1.4],
+    ['tam', 'sole.r', 'bridge-front', 331, 335, 1.4],
+    ['lan', 'sole.l', 'bridge-back', -267, -263, 1.1],
+    ['lan', 'sole.r', 'bridge-back', -319.9, -316.9, 1.1],
+  ];
+  for (const [who, leg, surfId, x0, x1, flatExpected] of narrowCases) {
+    assert.throws(
+      variant('m3-bridge-high', (d) => {
+        d.walks = [];
+        const s = d.stage.surfaces.find((x: any) => x.id === surfId);
+        s.arch = { from: x0, to: x1, rise: 4 };
+        s.friction = 5;
+      }),
+      (e: unknown) => {
+        if (!(e instanceof Error) || !e.message.startsWith(`FOOT_PENETRATION: ${who}.leg.${leg.slice(-1)} `)) return false;
+        assert.match(e.message, /action=standing/, `expected action=standing in ${who} ${leg}: ${e.message}`);
+        assert.match(e.message, /frame 0/, `expected frame 0 in ${who} ${leg}: ${e.message}`);
+        assert.match(e.message, /clearance=-\d+\.\d{3} px/, `expected signed clearance px in ${who} ${leg}: ${e.message}`);
+        return true;
+      },
+    );
+
+    const fRise2 = variant('m3-bridge-high', (d) => {
+      d.walks = [];
+      const s = d.stage.surfaces.find((x: any) => x.id === surfId);
+      s.arch = { from: x0, to: x1, rise: 2 };
+      s.friction = 5;
+    })();
+    const ci = fRise2.data.characters.findIndex((c) => c.id === who);
+    const ind2 = independentSceneFrameSoleClearance(fRise2, sampleFrame(fRise2, 0), ci, leg);
+    assert.ok(ind2.verticalGap >= -0.5 && ind2.verticalGap <= flatExpected + 0.5, `${who} ${leg} rise=2 verticalGap=${ind2.verticalGap}`);
+    assert.ok(ind2.edgeDist >= -0.5, `${who} ${leg} rise=2 edgeDist=${ind2.edgeDist}`);
+  }
+
+  const fCtrl = bump({ from: -2, to: 2, rise: 4 })();
+  for (const [who, expected] of [['tam', 1.4], ['lan', 1.1]] as const) {
+    const ci = fCtrl.data.characters.findIndex((c) => c.id === who);
+    for (const leg of ['sole.l', 'sole.r'] as const) {
+      const ind = independentSceneFrameSoleClearance(fCtrl, sampleFrame(fCtrl, 0), ci, leg);
+      assert.ok(Math.abs(ind.verticalGap - expected) < 1e-6, `control [-2,2] ${who} ${leg}: ${ind.verticalGap}`);
+      assert.ok(Math.abs(ind.edgeDist - expected) < 1e-6, `control [-2,2] edgeDist ${who} ${leg}: ${ind.edgeDist}`);
+    }
+  }
+
+  // 2. Đi bộ qua gờ hẹp mà hai bước trụ giạng qua gờ nhưng bàn chân ĐANG VUNG (lift > 0) quệt xuyên đỉnh gờ:
+  //    cả validator (walks) lẫn compiler (moveTo) phải bắt FOOT_PENETRATION trên ĐÚNG nhân vật đó kèm tên hành động, frame và khe hở!
+  for (const [who, surfId, fromX, toX] of [
+    ['tam', 'bridge-front', -6, 6],
+    ['lan', 'bridge-back', 10, 22],
+  ] as const) {
+    assert.throws(
+      variant('m3-bridge-low', (d) => {
+        const N = 390;
+        d.output.durationFrames = N;
+        d.camera.keys.at(-1).frame = N - 1;
+        for (const t of d.timeline) t.durationFrames = N;
+        for (const w of d.walks) w.durationFrames = 350;
+        for (const s of d.stage.surfaces) {
+          if (s.id === surfId) { s.arch = { from: fromX, to: toX, rise: 6 }; s.friction = 5; }
+          else delete s.arch;
+        }
+      }),
+      (e: unknown) => {
+        if (!(e instanceof Error) || !e.message.startsWith(`FOOT_PENETRATION: ${who}.leg.`)) return false;
+        assert.match(e.message, /action=film\.walks\[\d+\] \(walk\)/, `expected walk action name for ${who}: ${e.message}`);
+        assert.match(e.message, /frame \d+/, `expected frame in ${who}: ${e.message}`);
+        assert.match(e.message, /clearance=-\d+\.\d{3} px/, `expected signed clearance in ${who}: ${e.message}`);
+        return true;
+      },
+    );
+  }
+
+  // Qua compilePhysicsIntents (moveTo trên mặt cong xuong-giay): phải trả FAILED / FOOT_PENETRATION kèm id & loại intent!
+  {
+    const samplePack = loadArtPack('assets/sample-m0');
+    const xuongPack = loadArtPack('assets/xuong-giay');
+    const xuongMotion = loadPackMotion(xuongPack);
+    for (const [who, scale, startX, goalX, bumpRange] of [
+      ['tam', 1.3, 180, -180, [-6, 6] as const],
+      ['lan', 1.08, -180, 180, [-6, 6] as const],
+    ] as const) {
+      const setup: FilmData = {
+        schemaVersion: 1,
+        id: `intent-bump-${who}`,
+        output: { width: 1920, height: 1080, fps: 24, durationFrames: 60 },
+        packs: [
+          { id: 'sample-m0', version: '0.1.0', manifestSha256: samplePack.manifestSha256 },
+          { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+        ],
+        world: { gravity: 9.81, pxPerMeter: 140 },
+        stage: {
+          layers: [],
+          surfaces: [
+            {
+              id: 'bridge',
+              y: 0,
+              x0: -600,
+              x1: 600,
+              arch: { from: bumpRange[0], to: bumpRange[1], rise: 16 },
+              friction: 5,
+              look: { fill: '#5b4a3f', thickness: 40, depth: 1 },
+            },
+          ],
+        },
+        props: [],
+        characters: [
+          {
+            id: who,
+            pack: 'xuong-giay',
+            rig: 'biped-demo',
+            character: who,
+            x: startX,
+            scale,
+            depth: 1,
+            facing: (goalX > startX ? 'right' : 'left') as 'left' | 'right',
+            on: 'bridge',
+          },
+        ],
+        camera: {
+          keys: [
+            { frame: 0, x: 0, y: 120, zoom: 1, ease: 'linear' as const },
+            { frame: 59, x: 0, y: 120, zoom: 1 },
+          ],
+        },
+        timeline: [],
+        walks: [],
+        physics: [],
+      };
+      const res = compilePhysicsIntents(
+        setup,
+        [{ id: `${who}-cross-spike`, type: 'moveTo', character: who, toX: goalX, speed: 62 }],
+        {
+          packs: new Map([['sample-m0', samplePack], ['xuong-giay', xuongPack]]),
+          rigs: new Map([['xuong-giay', xuongMotion.rig!]]),
+          clips: new Map([['sample-m0', new Map()], ['xuong-giay', xuongMotion.clips]]),
+        },
+      );
+      assert.equal(res.status, 'FAILED', `expected moveTo over 16px spike to fail for ${who}`);
+      assert.equal(res.steps[0]?.code, 'FOOT_PENETRATION', `${who}: got ${res.steps[0]?.code}: ${res.steps[0]?.reason}`);
+      assert.ok(res.steps[0]?.reason?.includes(`${who}-cross-spike`), `reason must include intent id: ${res.steps[0]?.reason}`);
+      assert.match(res.steps[0]!.reason!, /frame \d+/);
+      assert.match(res.steps[0]!.reason!, /clearance=-\d+\.\d{3} px/);
+    }
+  }
+
+  // 3. Dốc lớn hợp lệ trong giới hạn ma sát & giới hạn khớp cổ chân (|θ| ≈ 51°, hướng xuống dốc facing='right' ở x=225, friction = 2.0):
+  //    đế giày nằm áp sát mặt dốc với khoảng cách vuông góc cạnh–cạnh đúng bằng nền phẳng (+1.4000 Tam / +1.1000 Lan),
+  //    KHÔNG bị báo nhầm là "nổi trên mặt" (trên 5aef1a7 báo lỗi giả floats 2.25 px > 1.90)!
+  for (const [who, xPos, expectedPerp] of [
+    ['tam', 225, 1.4],
+    ['lan', 225, 1.1],
+  ] as const) {
+    const fSteep = variant('m3-bridge-high', (d) => {
+      d.walks = [];
+      for (const c of d.characters) {
+        if (c.id === who) {
+          c.x = xPos;
+          c.facing = 'right';
+        } else {
+          c.x = -400;
+        }
+      }
+      for (const s of d.stage.surfaces) if (s.arch) { s.arch = { from: 0, to: 300, rise: 130 }; s.friction = 2.0; }
+    })();
+    const ci = fSteep.data.characters.findIndex((c) => c.id === who);
+    for (const leg of ['sole.l', 'sole.r'] as const) {
+      const ind = independentSceneFrameSoleClearance(fSteep, sampleFrame(fSteep, 0), ci, leg);
+      assert.ok(ind.edgeDist >= -0.5 && ind.edgeDist <= expectedPerp + 0.5, `steep ${who} ${leg} edgeDist=${ind.edgeDist}`);
+    }
+  }
+
+  // 4. Quét TOÀN BỘ frame (cả pha trụ lẫn pha vung chân) bằng phép đo độc lập SceneFrame (sf.shapes + sf.sprites)
+  //    cho Tam & Lan × sole.l & sole.r trên vòm thấp (m3-bridge-low), vòm cao (m3-bridge-high) và mặt phẳng:
+  for (const [label, f] of [
+    ['m3-bridge-low', loadFilm('examples/films/m3-bridge-low.json', 'assets')],
+    ['m3-bridge-high', loadFilm('examples/films/m3-bridge-high.json', 'assets')],
+    ['flat', variant('m3-bridge-low', (d) => { for (const s of d.stage.surfaces) delete s.arch; })()],
+  ] as const) {
+    f.data.characters.forEach((c, ci) => {
+      for (let fr = 0; fr < f.data.output.durationFrames; fr++) {
+        const sf = sampleFrame(f, fr);
+        for (const leg of ['sole.l', 'sole.r'] as const) {
+          const ind = independentSceneFrameSoleClearance(f, sf, ci, leg);
+          assert.ok(
+            ind.verticalGap >= -0.5 && ind.edgeDist >= -0.5,
+            `${label} ${c.id} ${leg} f${fr}: verticalGap=${ind.verticalGap.toFixed(4)} edgeDist=${ind.edgeDist.toFixed(4)}`,
+          );
+        }
+      }
+    });
+  }
+});
+

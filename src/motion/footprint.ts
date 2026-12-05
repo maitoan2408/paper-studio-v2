@@ -18,13 +18,16 @@ import type { Terrain } from '../core/terrain.ts';
 export const FOOT_GAP_TOL_PX = 0.5;
 
 const memo = new WeakMap<Terrain, Map<string, { phi: number; gap: number; at: number }>>();
+const xsMemo = new WeakMap<Terrain, number[]>();
+const baseMemo = new WeakMap<V2[][], Map<number, number>>();
 
 /**
  * Khoảng hở theo phương đứng giữa các vòng khép kín `rings` (tọa độ thế giới) và mặt T — xét từng cạnh với các điểm ứng
  * viên (a)(b)(c) ở đầu file. Trả giá trị nhỏ nhất và x tại đó (Infinity nếu không cạnh nào nằm trên mặt).
  */
 export function ringClearance(T: Terrain, rings: V2[][]): { gap: number; at: number } {
-  const xs = T.points.map((p) => p[0]);
+  let xs = xsMemo.get(T);
+  if (!xs) xsMemo.set(T, (xs = T.points.map((p) => p[0])));
   let best = { gap: Infinity, at: NaN };
   const at = (P: V2, Q: V2, x: number) => {
     if (x < T.x0 || x > T.x1) return;
@@ -79,5 +82,9 @@ export function footAngleOn(T: Terrain, rings: V2[][], key: string, paper: numbe
 
 /** Khoảng hở NỀN của art: nét giày trên mặt phẳng ở góc phẳng `base` (đáy nét − anchor), px thế giới. */
 export function baseClearance(rings: V2[][], base: number): number {
-  return Math.min(...rings.flat().map((o) => rotate(o, base)[1]));
+  let m = baseMemo.get(rings);
+  if (!m) baseMemo.set(rings, (m = new Map()));
+  let v = m.get(base);
+  if (v === undefined) m.set(base, (v = Math.min(...rings.flat().map((o) => rotate(o, base)[1]))));
+  return v;
 }

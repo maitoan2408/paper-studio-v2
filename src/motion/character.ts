@@ -16,12 +16,47 @@ import { solveChain } from './ik.ts';
 import { activeItems, characterPose, keyValue } from './timeline.ts';
 import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
-import { groundOf, walkState, type WalkState } from './walk.ts';
+import { groundOf, walkSegments, walkState, type WalkState } from './walk.ts';
 import { characterLoadAt } from './load.ts';
 import { interactionCharState } from '../physics/interact.ts';
-import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX } from './footprint.ts';
+import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX, ringClearance } from './footprint.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { join } from 'node:path';
+
+function activeFootActionLabel(
+  film: Film,
+  ci: number,
+  frame: number,
+  legLength: number,
+  walk: WalkState,
+  hasInterFeet: boolean,
+): string {
+  const c = film.data.characters[ci]!;
+  if (hasInterFeet) {
+    const idx = (film.data.interactions ?? []).findIndex((it) =>
+      it.type === 'impact' ? it.target === c.id && frame >= it.launchFrame : it.character === c.id && frame >= it.start,
+    );
+    if (idx >= 0) {
+      const it = film.data.interactions![idx]!;
+      return `film.interactions[${idx}] (${it.type} "${it.id}")`;
+    }
+  }
+  const seg = walkSegments(film, ci, legLength).find((s) => frame >= s.start && frame <= s.end);
+  if (seg) {
+    if (seg.jump) {
+      const ji = (film.data.jumps ?? []).findIndex((j) => j.character === c.id && j.start === seg.start);
+      return ji >= 0 ? `film.jumps[${ji}] (jump)` : 'jump';
+    }
+    const wi = film.data.walks.findIndex((w) => w.character === c.id && w.start === seg.start);
+    if (wi >= 0) {
+      const mode = walk.dynamic && walk.dynamic.runBlend > 0.5 ? 'run' : 'walk';
+      return `film.walks[${wi}] (${mode})`;
+    }
+    const ti = (film.data.turns ?? []).findIndex((t) => t.character === c.id && t.start === seg.start);
+    if (ti >= 0) return `film.turns[${ti}] (turn)`;
+  }
+  return 'standing';
+}
 
 export interface CharacterState {
   angles: Map<string, number>;
@@ -285,18 +320,26 @@ export function characterState(
         phi = a0 + (a1 - a0) * sw.e;
       } else phi = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base).phi;
       angle = sign * phi;
-      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền + tol] so với mặt ở góc tốt nhất; nếu không có góc
+      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền_dốc + tol] so với mặt ở góc tốt nhất; nếu không có góc
       // nào thỏa (vd. gờ hẹp sát anchor) — dừng, không vẽ giày cắt vào mặt.
       if (lift <= 1e-9) {
-        const r = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base), flat0 = baseClearance(meta.outline, meta.base);
-        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > flat0 + FOOT_GAP_TOL_PX) {
+        const r = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base);
+        const flat0 = baseClearance(meta.outline, meta.base);
+        const slopeCos = Math.cos((T.segmentDeg(worldX) * Math.PI) / 180);
+        const maxGap = flat0 / Math.max(0.25, slopeCos) + FOOT_GAP_TOL_PX;
+        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > maxGap) {
           const sinks = r.gap < 0;
-          fail('FOOT_PENETRATION', where, `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${meta.asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${(flat0 + FOOT_GAP_TOL_PX).toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'}`);
+          const act = activeFootActionLabel(film, ci, frame, legs[0]!.L, walk, Boolean(inter?.feet));
+          fail(
+            'FOOT_PENETRATION',
+            where,
+            `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${meta.asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${maxGap.toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'} [action=${act}, frame=${frame}, clearance=${r.gap.toFixed(3)} px]`,
+          );
         }
       }
     }
     const a2s = angle === undefined ? leg.ankleToSole : rotate(leg.soleInFoot, angle);
-    return { x, lift, ground, angle, a2s };
+    return { worldX, x, lift, ground, angle, a2s };
   });
 
   // Hông theo pose hiện tại (pelvis có thể bị clip hoặc leanBones xoay).
@@ -392,6 +435,33 @@ export function characterState(
   if (load.squatArt > 0) h -= load.squatArt;
   if (inter?.squatArt && inter.squatArt > 0) h -= inter.squatArt;
   const hFinal = h + clip.root[1];
+
+  // Chân đang vung/nhấc trên mặt cong/gờ hẹp (lift > 0): kiểm toàn bộ cạnh khép kín của đế giày tại đúng pose đã giải;
+  // không im lặng nâng chân — nếu cạnh giày cắt xuống dưới mặt quá dung sai thì báo FOOT_PENETRATION kèm tên hành động, frame, khe hở.
+  if (!T.flat) {
+    legs.forEach((leg, k) => {
+      const meta = footOutlineMeta[k];
+      const tg = target[k]!;
+      if (!meta || tg.angle === undefined || tg.lift <= 1e-9) return;
+      const phi = sign * tg.angle;
+      const soleWorldY = T.height(tg.worldX) + tg.lift * c.scale;
+      const swingRings = meta.outline.map((ring) =>
+        ring.map((o): V2 => {
+          const r = rotate(o, phi);
+          return [tg.worldX + meta.paper * r[0], soleWorldY + r[1]];
+        }),
+      );
+      const sg = ringClearance(T, swingRings);
+      if (sg.gap < -FOOT_GAP_TOL_PX) {
+        const act = activeFootActionLabel(film, ci, frame, legs[0]!.L, walk, Boolean(inter?.feet));
+        fail(
+          'FOOT_PENETRATION',
+          `${c.id}.${leg.chain} frame ${frame}`,
+          `with the swinging sole at x=${tg.worldX.toFixed(2)} (lift ${(tg.lift * c.scale).toFixed(2)} px) on "${surface.id}", the drawn shoe (${meta.asset.id}) cuts ${(-sg.gap).toFixed(3)} px into the surface at x=${sg.at.toFixed(2)} for foot angle ${phi.toFixed(2)}° (allowed ≥ ${(-FOOT_GAP_TOL_PX).toFixed(1)} px): swing clearance is insufficient over the surface ridge [action=${act}, frame=${frame}, clearance=${sg.gap.toFixed(3)} px]`,
+        );
+      }
+    });
+  }
 
   let cur: PoseInput = pose;
   legs.forEach((leg, k) => {

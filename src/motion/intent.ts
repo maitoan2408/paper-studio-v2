@@ -830,7 +830,11 @@ export function compilePhysicsIntents(
           continue;
         }
         const code = e instanceof StudioError ? e.code : 'INTENT_COMPILE_ERROR';
-        const reason = e instanceof Error ? e.message : String(e);
+        const rawReason = e instanceof Error ? e.message : String(e);
+        const reason =
+          code === 'FOOT_PENETRATION' && !rawReason.includes(stepId)
+            ? `${rawReason} [intent="${stepId}" (${intent.type})]`
+            : rawReason;
         steps.push({
           index: i,
           id: stepId,
