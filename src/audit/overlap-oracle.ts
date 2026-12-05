@@ -28,6 +28,10 @@ export const OverlapOracleConfigSchema = z
     maxUndeclaredCharPropPenetrationPx: z.number().nonnegative(),
     maxPushBodyPropPenetrationPx: z.number().nonnegative(),
     maxPostRestImpactPenetrationPx: z.number().nonnegative(),
+    minUnsupportedOverhangPx: z.number().nonnegative(),
+    minUnsupportedClearancePx: z.number().nonnegative(),
+    maxJointLimitSlackDeg: z.number().nonnegative(),
+    hangingRestFrames: z.number().int().min(2),
   })
   .strict();
 
@@ -44,7 +48,8 @@ export interface OverlapViolation {
     | 'BYSTANDER_CHAR_PROP'
     | 'PUSH_BODY_PROP'
     | 'POST_REST_IMPACT'
-    | 'RELEASER_POST_SEPARATION';
+    | 'RELEASER_POST_SEPARATION'
+    | 'UNSUPPORTED_HANGING_SEGMENT';
   a: string;
   b: string;
   plane: string;
@@ -574,6 +579,36 @@ function meshPenetrationScreen(mA: ScreenMesh, mB: ScreenMesh): number {
   return worst;
 }
 
+function wrapDeg180(a: number): number {
+  let r = ((a + 180) % 360 + 360) % 360 - 180;
+  if (r <= -180) r += 360;
+  return r;
+}
+
+function meshDistanceScreenBounded(mA: ScreenMesh, mB: ScreenMesh, maxScreenDist: number): number {
+  const gapX = Math.max(0, mA.minX - mB.maxX, mB.minX - mA.maxX);
+  const gapY = Math.max(0, mA.minY - mB.maxY, mB.minY - mA.maxY);
+  if (Math.hypot(gapX, gapY) > maxScreenDist) return Infinity;
+  if (meshPenetrationScreen(mA, mB) > 0) return 0;
+  let best = Infinity;
+  for (const eA of mA.elems) {
+    for (const eB of mB.elems) {
+      const egX = Math.max(0, eA.minX - eB.maxX, eB.minX - eA.maxX);
+      const egY = Math.max(0, eA.minY - eB.maxY, eB.minY - eA.maxY);
+      if (Math.hypot(egX, egY) >= Math.min(best, maxScreenDist + 1e-6)) continue;
+      for (const v of eA.verts) {
+        const d = distPtToEdges(v, eB.edges);
+        if (d < best) best = d;
+      }
+      for (const w of eB.verts) {
+        const d = distPtToEdges(w, eA.edges);
+        if (d < best) best = d;
+      }
+    }
+  }
+  return best;
+}
+
 // ─── 3. Giải mã vòng đời cầm/thả & mặt phẳng khai báo độc lập từ JSON phim + action ──────────────────────────────────
 
 interface DeclaredPropFrameInfo {
@@ -797,10 +832,23 @@ export function auditFilmOverlaps(
   const propSchedules = buildDeclaredPropSchedules(film);
   const { planes: charPlanes, candidateSurfs: charCandidateSurfs } = buildCharacterPlanes(film);
 
-  // Tra cứu chuỗi xương tay bám của từng nhân vật cho tương tác push/pull (bỏ các contact mặt đất `rig.ground`).
+  interface RigBoneMeta {
+    id: string;
+    parent: string | null;
+    limits: { min: number; max: number };
+    descendants: string[];
+  }
+  interface CharRigMeta {
+    rootBoneId: string | undefined;
+    bonesById: Map<string, RigBoneMeta>;
+  }
+
+  // Tra cứu cây xương, giới hạn khớp và chuỗi xương tay bám của từng nhân vật trực tiếp từ rig.json (không hardcode tên xương).
   const pushArmBonesByChar = new Map<string, Map<string, Set<string>>>();
+  const charRigMeta = new Map<string, CharRigMeta>();
   for (const c of film.data.characters) {
     const rigJson = JSON.parse(readFileSync(join(film.packs.get(c.pack)!.dir, 'rig.json'), 'utf8')) as {
+      bones?: { id: string; parent: string | null; limits: { min: number; max: number } }[];
       ground?: string[];
       ik?: Record<string, { upper: string; lower: string; end: string; contact: string }>;
     };
@@ -812,11 +860,44 @@ export function auditFilmOverlaps(
       if (m) byHand.set(m[1]!, new Set([ch.upper, ch.lower, ch.end]));
     }
     pushArmBonesByChar.set(c.id, byHand);
+
+    const rawBones = rigJson.bones ?? [];
+    const childrenMap = new Map<string, string[]>();
+    let rootBoneId: string | undefined;
+    for (const b of rawBones) {
+      if (b.parent === null) rootBoneId = b.id;
+      else {
+        const list = childrenMap.get(b.parent) ?? [];
+        list.push(b.id);
+        childrenMap.set(b.parent, list);
+      }
+    }
+    const collectDesc = (id: string): string[] => {
+      const out: string[] = [];
+      const stack = [...(childrenMap.get(id) ?? [])];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        out.push(cur);
+        for (const nxt of childrenMap.get(cur) ?? []) stack.push(nxt);
+      }
+      return out;
+    };
+    const bonesById = new Map<string, RigBoneMeta>();
+    for (const b of rawBones) {
+      bonesById.set(b.id, {
+        id: b.id,
+        parent: b.parent,
+        limits: b.limits,
+        descendants: collectDesc(b.id),
+      });
+    }
+    charRigMeta.set(c.id, { rootBoneId, bonesById });
   }
 
-  // Tiền giải mẫu SceneFrame toàn phim 1 lượt để biết chính xác đạo cụ nào đang chuyển động thực trong thế giới (khử dịch chuyển camera).
+  // Tiền giải mẫu SceneFrame toàn phim 1 lượt để biết chính xác đạo cụ và từng đốt xương nào đang chuyển động thực trong thế giới.
   const sceneFrames: SceneFrame[] = new Array(N);
   const propWorldPoseByFrame = new Map<string, ({ wx: number; wy: number; rot: number } | undefined)[]>();
+  const charBonePoseByFrame = new Map<string, ({ wx: number; wy: number; rot: number; scaleX: number } | undefined)[]>();
   for (const p of film.data.props) propWorldPoseByFrame.set(p.id, new Array(N));
   for (let fr = 0; fr < N; fr++) {
     const sf = sampleFrameFn(film, fr);
@@ -827,7 +908,34 @@ export function auditFilmOverlaps(
       const [wx, wy] = unprojectScreenPointIndependent(W, H, cam0, sf.camera, sp.x, sp.y, p.depth);
       propWorldPoseByFrame.get(p.id)![fr] = { wx, wy, rot: sp.rot };
     }
+    for (const c of film.data.characters) {
+      for (const sp of sf.sprites) {
+        if (!sp.id.startsWith(`${c.id}/`)) continue;
+        let arr = charBonePoseByFrame.get(sp.id);
+        if (!arr) {
+          arr = new Array(N);
+          charBonePoseByFrame.set(sp.id, arr);
+        }
+        const [wx, wy] = unprojectScreenPointIndependent(W, H, cam0, sf.camera, sp.x, sp.y, c.depth);
+        arr[fr] = { wx, wy, rot: sp.rot, scaleX: sp.scaleX };
+      }
+    }
   }
+
+  const isBoneStationaryFor = (charId: string, boneId: string, fr: number, restFrames: number): boolean => {
+    if (fr < restFrames - 1) return false;
+    const arr = charBonePoseByFrame.get(`${charId}/${boneId}`);
+    if (!arr) return false;
+    for (let k = fr - restFrames + 2; k <= fr; k++) {
+      const prev = arr[k - 1];
+      const cur = arr[k];
+      if (!prev || !cur) return false;
+      if (Math.hypot(cur.wx - prev.wx, cur.wy - prev.wy) > 0.5 || Math.abs(wrapDeg180(cur.rot - prev.rot)) > 0.5) {
+        return false;
+      }
+    }
+    return true;
+  };
 
   const isPropMovingWorld = (propId: string, fr: number): boolean => {
     const poses = propWorldPoseByFrame.get(propId)!;
@@ -997,10 +1105,11 @@ export function auditFilmOverlaps(
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       let zoomL = 1;
       let rootSp: Sprite | undefined;
+      const rootBoneId = charRigMeta.get(c.id)?.rootBoneId;
       for (const sp of sf.sprites) {
         if (!sp.id.startsWith(`${c.id}/`)) continue;
         const bone = sp.id.slice(c.id.length + 1);
-        if (!rootSp || bone === 'pelvis') rootSp = sp;
+        if (!rootSp || bone === rootBoneId) rootSp = sp;
         const asset = film.assets.get(sp.asset)!;
         const artElems = getAssetTrisIndependent(asset.absPath, `${asset.sha256}:all`);
         if (artElems.length === 0) continue;
@@ -1322,6 +1431,140 @@ export function auditFilmOverlaps(
               limitPx: cfg.maxUndeclaredCharPropPenetrationPx,
             });
           }
+        }
+      }
+    }
+
+    // 4e. Kiểm đoạn cơ thể thò qua mép mặt đỡ mà không có vật đỡ bên dưới, đứng yên và khớp gốc CHƯA chạm giới hạn rig.json (`UNSUPPORTED_HANGING_SEGMENT`).
+    for (const c of film.data.characters) {
+      const cm = charMeshes.get(c.id);
+      const rigMeta = charRigMeta.get(c.id);
+      if (!cm || !rigMeta || !rigMeta.rootBoneId) continue;
+      const rootPose = charBonePoseByFrame.get(`${c.id}/${rigMeta.rootBoneId}`)?.[fr];
+      if (!rootPose || Math.abs(wrapDeg180(-rootPose.rot)) < 45) continue;
+
+      const clearScreenBound = cfg.minUnsupportedClearancePx * cm.zoomL;
+      const boneMeshById = new Map(cm.bones.map((bm) => [bm.bone, bm.mesh]));
+      const boneClearanceCache = new Map<string, number>();
+      const minClearanceOfBone = (boneId: string): number => {
+        const hit = boneClearanceCache.get(boneId);
+        if (hit !== undefined) return hit;
+        const bMesh = boneMeshById.get(boneId);
+        if (!bMesh) return Infinity;
+        let bestPx = Infinity;
+        for (const sm of surfaceMeshes) {
+          if (sm.plane !== cm.plane) continue;
+          const d = meshDistanceScreenBounded(bMesh, sm.mesh, clearScreenBound) / cm.zoomL;
+          if (d < bestPx) bestPx = d;
+        }
+        if (bestPx > cfg.minUnsupportedClearancePx) {
+          for (const om of obstacleMeshes) {
+            if (om.plane !== cm.plane) continue;
+            const d = meshDistanceScreenBounded(bMesh, om.mesh, clearScreenBound) / cm.zoomL;
+            if (d < bestPx) bestPx = d;
+          }
+        }
+        if (bestPx > cfg.minUnsupportedClearancePx) {
+          for (const pm of propMeshes.values()) {
+            if (pm.plane !== cm.plane || pm.info.holders.length > 0) continue;
+            const d = meshDistanceScreenBounded(bMesh, pm.mesh, clearScreenBound) / cm.zoomL;
+            if (d < bestPx) bestPx = d;
+          }
+        }
+        boneClearanceCache.set(boneId, bestPx);
+        return bestPx;
+      };
+
+      // Xác định dải ngang [suppMinX, suppMaxX] của các mặt đỡ thực sự đang đỡ cơ thể nhân vật.
+      let suppMinX = Infinity;
+      let suppMaxX = -Infinity;
+      for (const s of film.data.stage.surfaces) {
+        if ((s.plane ?? 'main') !== cm.plane) continue;
+        const sm = surfaceMeshes.find((m) => m.id === s.id);
+        if (!sm) continue;
+        const supportsAnyBone = cm.bones.some(
+          (bm) => meshDistanceScreenBounded(bm.mesh, sm.mesh, Math.max(clearScreenBound, 8 * cm.zoomL)) / cm.zoomL <= Math.max(cfg.minUnsupportedClearancePx, 8),
+        );
+        if (supportsAnyBone) {
+          if (s.x0 < suppMinX) suppMinX = s.x0;
+          if (s.x1 > suppMaxX) suppMaxX = s.x1;
+        }
+      }
+      if (!Number.isFinite(suppMinX) || !Number.isFinite(suppMaxX)) continue;
+
+      for (const bm of cm.bones) {
+        const boneDef = rigMeta.bonesById.get(bm.bone);
+        if (!boneDef || boneDef.parent === null) continue;
+        const bPose = charBonePoseByFrame.get(`${c.id}/${bm.bone}`)?.[fr];
+        const pPose = charBonePoseByFrame.get(`${c.id}/${boneDef.parent}`)?.[fr];
+        if (!bPose || !pPose) continue;
+
+        // Đo cực trị ngang thế giới và tâm khối diện tích của đốt xương từ mesh màn hình.
+        let wMinX = Infinity;
+        let wMaxX = -Infinity;
+        let areaSum = 0;
+        let centWxSum = 0;
+        for (const el of bm.mesh.elems) {
+          for (const v of el.verts) {
+            const [wx] = unprojectScreenPointIndependent(W, H, cam0, cam, v[0], v[1], c.depth);
+            if (wx < wMinX) wMinX = wx;
+            if (wx > wMaxX) wMaxX = wx;
+          }
+          for (const [ta, tb, tc] of el.tris) {
+            const area2 = Math.abs((tb[0] - ta[0]) * (tc[1] - ta[1]) - (tc[0] - ta[0]) * (tb[1] - ta[1]));
+            if (area2 <= 1e-6) continue;
+            const [cwx] = unprojectScreenPointIndependent(
+              W,
+              H,
+              cam0,
+              cam,
+              (ta[0] + tb[0] + tc[0]) / 3,
+              (ta[1] + tb[1] + tc[1]) / 3,
+              c.depth,
+            );
+            areaSum += area2;
+            centWxSum += cwx * area2;
+          }
+        }
+        if (areaSum <= 1e-6 || !Number.isFinite(wMinX)) continue;
+
+        const centWx = centWxSum / areaSum;
+        const overhangPx =
+          centWx < suppMinX ? Math.max(0, suppMinX - wMinX) : centWx > suppMaxX ? Math.max(0, wMaxX - suppMaxX) : 0;
+        if (overhangPx < cfg.minUnsupportedOverhangPx) continue;
+
+        // Nếu chính đốt này hoặc bất kỳ đốt con nối tiếp nào có điểm tựa trong ngưỡng clearance thì chuỗi đã được đỡ.
+        let subtreeClearance = minClearanceOfBone(bm.bone);
+        if (subtreeClearance > cfg.minUnsupportedClearancePx) {
+          for (const descId of boneDef.descendants) {
+            const dc = minClearanceOfBone(descId);
+            if (dc < subtreeClearance) subtreeClearance = dc;
+            if (subtreeClearance <= cfg.minUnsupportedClearancePx) break;
+          }
+        }
+        if (subtreeClearance <= cfg.minUnsupportedClearancePx) continue;
+
+        if (!isBoneStationaryFor(c.id, bm.bone, fr, cfg.hangingRestFrames)) continue;
+
+        const leverDx = centWx - bPose.wx;
+        if (Math.abs(leverDx) < 3.0) continue;
+
+        const sign = Math.sign(bPose.scaleX) || 1;
+        const localDeg = wrapDeg180(sign * wrapDeg180(-bPose.rot - -pPose.rot));
+        const tauWorldSign = -Math.sign(leverDx);
+        const localTorqueSign = sign * tauWorldSign;
+        const slackDeg = localTorqueSign > 0 ? boneDef.limits.max - localDeg : localDeg - boneDef.limits.min;
+        bumpMax('UNSUPPORTED_HANGING_SEGMENT', Math.max(0, slackDeg));
+        if (slackDeg > cfg.maxJointLimitSlackDeg) {
+          violations.push({
+            frame: fr,
+            kind: 'UNSUPPORTED_HANGING_SEGMENT',
+            a: `${c.id}/${bm.bone}`,
+            b: `joint-limit:[${boneDef.limits.min},${boneDef.limits.max}]`,
+            plane: cm.plane,
+            penetrationPx: Number(slackDeg.toFixed(3)),
+            limitPx: cfg.maxJointLimitSlackDeg,
+          });
         }
       }
     }

@@ -19,6 +19,7 @@ import { loadFilm, loadPackMotion, validateFilm, type Film, type FilmData } from
 import { compilePhysicsIntents } from '../motion/intent.ts';
 import { makeAnchorFixture } from '../physics/push-test-helpers.ts';
 import { sampleFrame } from '../scene/sample.ts';
+import { svgFilledElements } from '../core/outline.ts';
 
 test('Pha 2.1 (a) — Độc lập kiến trúc: overlap-oracle.ts hoàn toàn không import physics/motion/rig/hull/outline/triangulate', () => {
   const src = readFileSync('src/audit/overlap-oracle.ts', 'utf8');
@@ -279,5 +280,189 @@ test('Pha 2.1 (c) — Toàn bộ 20 phim mẫu trong examples/films/*.json vư�
       true,
       `${file} failed overlap oracle (${rep.violations.length} violations): ${JSON.stringify(rep.violations.slice(0, 5))}`,
     );
+  }
+});
+
+test('F3.1 — UNSUPPORTED_HANGING_SEGMENT: bắt đoạn cơ thể thò qua mép mặt đỡ đứng yên khi khớp gốc chưa chạm giới hạn rig.json (kiểm cả 2 phía ngưỡng trên Tam & Lan × 2 hướng)', () => {
+  const xuongPack = loadArtPack('assets/xuong-giay');
+  const samplePack = loadArtPack('assets/sample-m0');
+  const xuongMotion = loadPackMotion(xuongPack);
+  const packs = new Map([
+    ['sample-m0', samplePack],
+    ['xuong-giay', xuongPack],
+  ]);
+  const rigs = new Map([['xuong-giay', xuongMotion.rig!]]);
+  const clips = new Map([
+    ['sample-m0', new Map()],
+    ['xuong-giay', xuongMotion.clips],
+  ]);
+  const cfg = loadOverlapOracleConfig();
+
+  for (const [who, scale] of [
+    ['tam', 1.3],
+    ['lan', 1.08],
+  ] as const) {
+    for (const edgeSide of ['left', 'right'] as const) {
+      // edgeSide='left': mặt bậc [0..900], nhân vật bị húc ngã sang trái khiến đầu thò qua mép x=0;
+      // edgeSide='right': mặt bậc [-900..0], nhân vật bị húc ngã sang phải khiến đầu thò qua mép x=0.
+      const sgn = edgeSide === 'left' ? 1 : -1;
+      const ledgeSurf =
+        edgeSide === 'left'
+          ? { id: 'ledge', y: 45, x0: 0, x1: 900, friction: 0.85, plane: 'main' }
+          : { id: 'ledge', y: 45, x0: -900, x1: 0, friction: 0.85, plane: 'main' };
+      const charX = Math.round(sgn * (who === 'tam' ? 210 : 225) * scale);
+      const bagMass = who === 'tam' ? 26 : 18;
+      const bagY = who === 'tam' ? 310 : 270;
+      const bagVx = -sgn * (who === 'tam' ? 950 : 880);
+      const bagVy = who === 'tam' ? -80 : -60;
+      const d: FilmData = {
+        schemaVersion: 1,
+        id: `f3-hang-${who}-${edgeSide}`,
+        output: { width: 1920, height: 1080, fps: 24, durationFrames: 120 },
+        packs: [
+          { id: 'sample-m0', version: '0.1.0', manifestSha256: samplePack.manifestSha256 },
+          { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+        ],
+        world: { gravity: 9.81, pxPerMeter: 140 },
+        stage: {
+          layers: [],
+          surfaces: [
+            ledgeSurf,
+            { id: 'pit-floor', y: -140, x0: -1400, x1: 1400, friction: 0.85, plane: 'main' },
+          ],
+        },
+        props: [
+          {
+            id: 'ko-bag',
+            asset: 'lantern',
+            x: charX + sgn * 180,
+            y: bagY,
+            scale: 0.92,
+            rotation: 0,
+            depth: 1,
+            massKg: bagMass,
+            outlineCollider: true,
+          },
+        ],
+        characters: [
+          {
+            id: who,
+            pack: 'xuong-giay',
+            rig: 'biped-demo',
+            character: who,
+            x: charX,
+            scale,
+            depth: 1,
+            facing: edgeSide === 'left' ? 'right' : 'left',
+            on: 'ledge',
+          },
+        ],
+        camera: {
+          keys: [
+            { frame: 0, x: 0, y: 120, zoom: 1, ease: 'linear' },
+            { frame: 119, x: 0, y: 120, zoom: 1 },
+          ],
+        },
+        timeline: [],
+        walks: [],
+        physics: [],
+      };
+      const res = compilePhysicsIntents(
+        d,
+        [
+          {
+            id: 'ko-fall',
+            type: 'impact',
+            prop: 'ko-bag',
+            target: who,
+            velocity: [bagVx, bagVy],
+            onto: 'ledge',
+            body: { massKg: bagMass, friction: 0.65, restitution: 0.2 },
+            start: 4,
+          },
+        ],
+        { packs, rigs, clips },
+      );
+      assert.ok(res.film, `${who} ${edgeSide}: ${res.steps[0]?.reason}`);
+      const film = res.film!;
+
+      // Phía 1 của ngưỡng (ĐẠT — S1): tư thế ragdoll thật chạm kịch trần giới hạn cổ rig.json (+25°, slack = 0° ≤ 2°) ⇒ passed=true!
+      const repRealPinned = auditFilmOverlaps(film, cfg);
+      assert.equal(
+        repRealPinned.passed,
+        true,
+        `real ragdoll pinned at neck limit must pass completely for ${who} (${edgeSide}): ${JSON.stringify(repRealPinned.violations.slice(0, 3))}`,
+      );
+
+      // Phía 2 của ngưỡng (VI PHẠM): ở đoạn nằm yên cuối phim (f95..f119), kẹp giả góc cổ lùi 17° khỏi giới hạn (còn 17° > maxJointLimitSlackDeg=2° dư địa xoay xuống dưới trọng lực)!
+      const freezeHeadWithSlack = (f: Film, fr: number) => {
+        const sf = sampleFrame(f, fr);
+        if (fr < 95) return sf;
+        return {
+          ...sf,
+          sprites: sf.sprites.map((sp) =>
+            sp.id === `${who}/head` ? { ...sp, rot: sp.rot + sgn * 17 } : sp,
+          ),
+        };
+      };
+      const repSlack = auditFilmOverlaps(film, cfg, freezeHeadWithSlack);
+      assert.equal(
+        repSlack.passed,
+        false,
+        `expected UNSUPPORTED_HANGING_SEGMENT for ${who} (${edgeSide}) when neck stops 17° short of limit`,
+      );
+      assert.ok(
+        repSlack.violations.some((v) => v.kind === 'UNSUPPORTED_HANGING_SEGMENT' && v.a === `${who}/head`),
+        `expected UNSUPPORTED_HANGING_SEGMENT on ${who}/head, got ${JSON.stringify(repSlack.violations.slice(0, 3))}`,
+      );
+
+      // Phía 3 của ngưỡng (ĐẠT — có điểm đỡ ngay sát dưới đầu): trên cùng cửa sổ nghỉ tĩnh (f100..f107) với cổ dư 17°,
+      // đặt bệ đỡ tĩnh cách đáy mực SVG thật của đầu đúng 1.5 px (≤ minUnsupportedClearancePx=4 px) ⇒ passed=true!
+      const sfRest = freezeHeadWithSlack(film, 105);
+      const headSp = sfRest.sprites.find((sp) => sp.id === `${who}/head`)!;
+      const headAsset = film.assets.get(headSp.asset)!;
+      const rad = (headSp.rot * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+      let maxInkScreenY = -Infinity;
+      let minInkWorldX = Infinity;
+      let maxInkWorldX = -Infinity;
+      for (const rings of svgFilledElements(headAsset.absPath)) {
+        for (const ring of rings) {
+          for (const [ax, ay] of ring) {
+            const vx = (ax - headAsset.pivot[0]) * headSp.scaleX;
+            const vy = (ay - headAsset.pivot[1]) * headSp.scale;
+            const sx = headSp.x + vx * cosR - vy * sinR;
+            const sy = headSp.y + vx * sinR + vy * cosR;
+            if (sy > maxInkScreenY) maxInkScreenY = sy;
+            const wx = sx - 960;
+            if (wx < minInkWorldX) minInkWorldX = wx;
+            if (wx > maxInkWorldX) maxInkWorldX = wx;
+          }
+        }
+      }
+      const inkBottomWorldY = 540 - maxInkScreenY + 120;
+      const dSupported = structuredClone(film.data);
+      dSupported.output.durationFrames = 8;
+      dSupported.camera.keys = [
+        { frame: 0, x: 0, y: 120, zoom: 1, ease: 'linear' },
+        { frame: 7, x: 0, y: 120, zoom: 1 },
+      ];
+      dSupported.stage.obstacles = [
+        edgeSide === 'left'
+          ? { id: 'head-rest', x0: Math.floor(minInkWorldX - 20), x1: -2, y0: -140, y1: Number((inkBottomWorldY - 1.5).toFixed(2)), plane: 'main' }
+          : { id: 'head-rest', x0: 2, x1: Math.ceil(maxInkWorldX + 20), y0: -140, y1: Number((inkBottomWorldY - 1.5).toFixed(2)), plane: 'main' },
+      ];
+      const filmSupported: Film = { ...film, data: dSupported };
+      const repSupported = auditFilmOverlaps(filmSupported, cfg, (_f, fr) => ({
+        ...freezeHeadWithSlack(film, 100 + fr),
+        frame: fr,
+      }));
+      assert.equal(
+        repSupported.passed,
+        true,
+        `supported head within 1.5 px of obstacle must pass completely for ${who} (${edgeSide}): ${JSON.stringify(repSupported.violations.slice(0, 3))}`,
+      );
+    }
   }
 });

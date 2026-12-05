@@ -2534,7 +2534,9 @@ function simulateArticulatedFall(
           for (const G of grounds) {
             if (wx < G.x0 || wx > G.x1) continue;
             const clr = wy - G.height(wx);
-            if (clr > -SLAB_PX && clr < frameClear) frameClear = clr;
+            const edgeDx = Math.min(wx - G.x0, G.x1 - wx);
+            // Điểm chạm thành bên vách bậc (cận mép x0/x1 hơn mặt trên: edgeDx < -clr) có pháp tuyến ngang, không phải lún mặt sàn từ trên xuống.
+            if (clr > -SLAB_PX && (clr >= 0 || -clr <= edgeDx) && clr < frameClear) frameClear = clr;
           }
         }
       }

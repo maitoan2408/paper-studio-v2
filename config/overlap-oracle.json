@@ -8,5 +8,9 @@
   "maxStaticPropPropPenetrationPx": 3.5,
   "maxUndeclaredCharPropPenetrationPx": 1.0,
   "maxPushBodyPropPenetrationPx": 2.0,
-  "maxPostRestImpactPenetrationPx": 2.5
+  "maxPostRestImpactPenetrationPx": 2.5,
+  "minUnsupportedOverhangPx": 15.0,
+  "minUnsupportedClearancePx": 4.0,
+  "maxJointLimitSlackDeg": 2.0,
+  "hangingRestFrames": 4
 }
