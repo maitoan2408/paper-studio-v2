@@ -2,9 +2,9 @@
  * Bộ kiểm thử nghiệm thu vật lý toàn diện T1 → T6 (PLAN.md §6 M3):
  *  - T1: Vật rơi từ trên cao (Tam & Lan, chậu & đèn, bàn & sàn, 2 độ cao bao gồm rơi cao ~820 px, độc lập khối lượng 1 kg vs 26 kg,
  *        độ cao nảy ≈ e²·h, độ lún ≤ 0,5 px trên mọi bước con, đứng yên 0 rung, từ chối PHYSICS_NO_LANDING & PHYSICS_HITS_CHARACTER).
- *  - T2: Đạn & vật bay nhanh (quét dày 1..600 m/s bước 500 px/s × 3 góc bắn × 2 cỡ đạn × Tam & Lan = 2.028 ca + ca sượt đầu/chân;
- *        đối chiếu hình học độc lập bao lồi quét từng frame với 15 đốt bodyParts; xung lực đơn điệu ≈ m·|Δv|; mức phản ứng không giảm;
- *        tốc độ vượt khả năng mô phỏng fail-closed IMPACT_OVERSPEED).
+ *  - T2: Vật phóng nhanh trong phạm vi ≤ 50 m/s + fail-closed IMPACT_OVERSPEED ở > 50..600 m/s (180/2.028 ca mô phỏng thật,
+ *        1.848/2.028 ca từ chối rõ ràng; kèm ma trận 144 ca tốc độ × khối lượng × độ dày vật cản/đạo cụ mỏng 8–26 px + sượt đầu/chân;
+ *        0 xuyên hình kiểm qua auditFilmOverlaps, J ≈ m·|Δv|, mức phản ứng đơn điệu; đạn siêu tốc > 50 m/s chưa hỗ trợ).
  *  - T3: Nhảy đạn đạo jumpTo (khe hẹp/rộng × 2 cao độ đáp × Tam & Lan, khớp công thức ném xiên, chân rời đất pha bay, không xuyên sàn,
  *        JUMP_UNREACHABLE, JUMP_OBSTRUCTED, allowEdgeFall → INTERRUPTED / EDGE_FALL).
  *  - T4: Đi/chạy gặp vật cản tĩnh & thùng đặt trên đường ở tốc độ đi & chạy trên Tam & Lan (trả INTERRUPTED / WALK_BLOCKED kèm
@@ -28,6 +28,8 @@ import { propOutlineArt } from '../motion/load.ts';
 import { dropBake, SUBSTEPS } from './drop.ts';
 import { bodyParts, intersects } from './hits.ts';
 import { interactionBake, MAX_IMPACT_SPEED_MPS } from './interact.ts';
+import { physicsBakeRecord } from './bake.ts';
+import { makeAnchorFixture } from './push-test-helpers.ts';
 import { auditFilmOverlaps } from '../audit/overlap-oracle.ts';
 import {
   measureCharacterJumpFromSceneFrames,
@@ -288,7 +290,7 @@ test('T1 — Vật rơi từ trên cao: Tam & Lan, chậu & đèn, bàn & sàn, 
   }
 });
 
-test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s × 3 góc × 2 cỡ × Tam & Lan) + sượt rìa cơ thể, 0 xuyên hình, J ≈ m·Δv, phản ứng đơn điệu, fail-closed IMPACT_OVERSPEED', () => {
+test('T2 — Vật phóng nhanh (≤ 50 m/s mô phỏng: 180/2.028 ca; > 50..600 m/s fail-closed IMPACT_OVERSPEED: 1.848/2.028 ca) + lưới 144 ca tốc độ × khối lượng × độ dày vật cản/đạo cụ mỏng + sượt rìa cơ thể', () => {
   const ppm = 140;
   const speedsPx: number[] = [140]; // 1 m/s
   for (let v = 500; v <= 600 * ppm; v += 500) speedsPx.push(v);
@@ -313,7 +315,7 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
   };
 
   let totalRuns = 0;
-  let validRuns = 0;
+  let simulatedRuns = 0;
   let rejectedOverspeed = 0;
 
   for (const charId of targets) {
@@ -335,13 +337,13 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
           const vx = speed * Math.cos(rad);
           const vy = speed * Math.sin(rad);
           const d = baseStage(32);
-          d.props.push({ id: 'bullet', asset: 'lantern', x: startX, y: startY, scale: pScale, rotation: 0, depth: 1, massKg: 2.0 });
+          d.props.push({ id: 'fast-proj', asset: 'lantern', x: startX, y: startY, scale: pScale, rotation: 0, depth: 1, massKg: 2.0 });
           d.characters.push({ id: charId, pack: 'xuong-giay', rig: 'biped-demo', character: charId, x: 0, scale: charScale, depth: 1, facing: 'left', on: 'floor' });
           d.interactions = [
             {
               type: 'impact',
               id: 'shot',
-              prop: 'bullet',
+              prop: 'fast-proj',
               target: charId,
               launchFrame: 2,
               velocity: [vx, vy],
@@ -362,7 +364,7 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
           }
 
           const film = validateFilm(d, packs, rigs, clips);
-          validRuns++;
+          simulatedRuns++;
           const bake = interactionBake(film, 'shot');
           const imp = bake.impact!;
 
@@ -376,7 +378,6 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
             if (!pp) continue;
             const curPivot: V2 = [pp.x, pp.y];
             const swept = convexHull([...projPolyAt(pScale, prevPivot, prevAng), ...projPolyAt(pScale, curPivot, pp.angle)]);
-            // So với tư thế trước phản ứng nếu chưa ghi nhận trúng, hoặc tư thế thực tại frame đó
             for (const bp of bodyParts(film, 0, fr)) {
               if (intersects(swept, bp.poly)) {
                 geomHit = true;
@@ -395,10 +396,6 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
             `T2 geometric tunneling on ${charId} s=${pScale} ang=${angDeg}° speed=${speed}px/s: independent geometry hit ${hitBone} but engine hit=false`,
           );
 
-          // Trên các phát bắn trúng trực tiếp trên không (chưa nảy sàn trước khi chạm người, speed ≥ 500 px/s):
-          //   1. J ≈ m · |Δv_contact|
-          //   2. Xung lực tăng đơn điệu theo tốc độ
-          //   3. Mức phản ứng (none → brace → recover → fall) không bao giờ giảm khi xung lực tăng
           if (imp.hit && speed >= 500) {
             const dvContact = imp.contactDeltaVMps;
             assert.ok(dvContact !== undefined && dvContact > 0, 'expected contactDeltaVMps > 0');
@@ -427,25 +424,119 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
     }
   }
 
+  // Báo cáo chính xác con số trung thực (không nói quá): 180 ca ≤ 50 m/s được mô phỏng, 1.848 ca > 50 m/s bị từ chối IMPACT_OVERSPEED.
   assert.equal(totalRuns, 2028);
-  assert.ok(validRuns >= 180 && rejectedOverspeed >= 1800, `valid=${validRuns}, rejected=${rejectedOverspeed}`);
+  assert.equal(simulatedRuns, 180);
+  assert.equal(rejectedOverspeed, 1848);
 
-  // Bắn sượt rìa đầu & cẳng chân (ngoài lõi thân 0.28*width cũ!) ở tốc độ cao hợp lệ → bắt buộc trúng 100%
+  // Lưới chống xuyên 144 ca (Pha 2.3): 2 nhân vật (Tam, Lan) × 3 tốc độ (10, 28, 48 m/s) × 3 khối lượng (0.5, 2.0, 8.0 kg)
+  // × 2 cỡ vật phóng (0.22, 0.65) × 4 loại vật chắn (vách mỏng 8 px, chân bàn 26 px, thành o-crate 20 px có lỗ, chậu động 4 kg),
+  // hậu kiểm toàn bộ bằng Oracle 2.1 `auditFilmOverlaps`!
+  const fx = makeAnchorFixture();
+  const fxSample = loadArtPack(`${fx.assetsRoot}/sample-m0`);
+  const fxPacks = new Map([
+    ['sample-m0', fxSample],
+    ['xuong-giay', xuongPack],
+  ]);
+  const fxClips = new Map([
+    ['sample-m0', new Map()],
+    ['xuong-giay', xuongMotion.clips],
+  ]);
+  const fxRigs = new Map([['xuong-giay', xuongMotion.rig!]]);
+
+  let gridSimulated = 0;
+  for (const charId of targets) {
+    const charScale = charId === 'tam' ? 1.3 : 1.08;
+    for (const speedMps of [10, 28, 48] as const) {
+      for (const massKg of [0.5, 2.0, 8.0] as const) {
+        for (const pScale of [0.22, 0.65] as const) {
+          for (const blockerKind of ['thin-obs-8px', 'thin-table-leg', 'thin-ocrate-wall', 'dyn-plant'] as const) {
+            gridSimulated++;
+            const d = baseStage(40);
+            d.packs = [
+              { id: 'sample-m0', version: '0.1.0', manifestSha256: fx.manifestSha256 },
+              { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+            ];
+            if (blockerKind === 'thin-obs-8px') {
+              d.stage.obstacles = [{ id: 'wall8', x0: -4, x1: 4, y0: 0, y1: 260, plane: 'main' }];
+            }
+            d.props.push({
+              id: 'fast-proj',
+              asset: 'lantern',
+              x: -240,
+              y: blockerKind === 'thin-table-leg' ? 95 : 155,
+              scale: pScale,
+              rotation: 0,
+              depth: 1,
+              massKg,
+              outlineCollider: true,
+            });
+            if (blockerKind === 'thin-table-leg') {
+              d.props.push({ id: 'blocker', asset: 'table', x: 0, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', outlineCollider: true });
+            } else if (blockerKind === 'thin-ocrate-wall') {
+              d.props.push({ id: 'blocker', asset: 'o-crate', x: 0, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', outlineCollider: true });
+            } else if (blockerKind === 'dyn-plant') {
+              d.props.push({ id: 'blocker', asset: 'plant', x: 0, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', massKg: 4.0, outlineCollider: true });
+            }
+            d.characters.push({ id: charId, pack: 'xuong-giay', rig: 'biped-demo', character: charId, x: 420, scale: charScale, depth: 1, facing: 'left', on: 'floor' });
+            d.interactions = [
+              {
+                type: 'impact',
+                id: 'grid-shot',
+                prop: 'fast-proj',
+                target: charId,
+                launchFrame: 2,
+                velocity: [speedMps * ppm, 20],
+                onto: 'floor',
+                body: { massKg, friction: 0.4, restitution: 0.35 },
+              },
+            ];
+
+            const f = validateFilm(d, fxPacks, fxRigs, fxClips);
+            const ib = interactionBake(f, 'grid-shot');
+            if (blockerKind !== 'dyn-plant') {
+              assert.equal(
+                ib.impact!.hit,
+                false,
+                `tunneling through ${blockerKind} at v=${speedMps} m/s m=${massKg} kg scale=${pScale} on ${charId}`,
+              );
+              assert.ok(ib.propPoses.some((q) => q !== undefined && q.vx < -10), `must rebound off static ${blockerKind}`);
+            } else {
+              const rec = physicsBakeRecord(f)!;
+              const pc = rec.interactions![0]!.propContacts;
+              assert.ok(pc && pc.some((c) => c.prop === 'blocker' && c.dynamic && c.impulseNs > 0));
+              const sec = ib.secondaryPropPoses?.get('blocker');
+              assert.ok(sec && sec.some((q) => q !== undefined && q.x > 0.5));
+            }
+            const rep = auditFilmOverlaps(f);
+            assert.equal(
+              rep.passed,
+              true,
+              `overlap oracle failed on ${blockerKind} v=${speedMps} m=${massKg} s=${pScale}: ${JSON.stringify(rep.violations.slice(0, 2))}`,
+            );
+          }
+        }
+      }
+    }
+  }
+  assert.equal(gridSimulated, 144);
+
+  // Phóng sượt rìa đầu & cẳng chân ở tốc độ cao hợp lệ (≤ 50 m/s) → bắt buộc trúng 100%
   for (const [charId, charScale, aimY] of [
-    ['tam', 1.3, 330], // vùng đầu Tam
-    ['tam', 1.3, 55],  // vùng cẳng chân Tam
-    ['lan', 1.08, 285], // vùng đầu Lan
-    ['lan', 1.08, 48],  // vùng cẳng chân Lan
+    ['tam', 1.3, 330],
+    ['tam', 1.3, 55],
+    ['lan', 1.08, 285],
+    ['lan', 1.08, 48],
   ] as const) {
     for (const speed of [2100, 4200, 6800]) {
       const d = baseStage(28);
-      d.props.push({ id: 'bullet', asset: 'lantern', x: -150, y: aimY, scale: 0.22, rotation: 0, depth: 1, massKg: 2.0 });
+      d.props.push({ id: 'fast-proj', asset: 'lantern', x: -150, y: aimY, scale: 0.22, rotation: 0, depth: 1, massKg: 2.0 });
       d.characters.push({ id: charId, pack: 'xuong-giay', rig: 'biped-demo', character: charId, x: 0, scale: charScale, depth: 1, facing: 'left', on: 'floor' });
       d.interactions = [
         {
           type: 'impact',
           id: 'limb-shot',
-          prop: 'bullet',
+          prop: 'fast-proj',
           target: charId,
           launchFrame: 2,
           velocity: [speed, 0],

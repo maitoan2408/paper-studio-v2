@@ -1284,7 +1284,7 @@ export function auditFilmOverlaps(
 
         // Trường hợp 3: Tương tác va chạm khai báo `activeImpact` mà `cm.id` chính là `target`.
         if (activeImpact && activeImpact.target === cm.id) {
-          if (fr >= N - 4) {
+          if (!pm.movingWorld && fr >= N - 4) {
             for (const bm of cm.bones) {
               const penPx = meshPenetrationScreen(pm.mesh, bm.mesh) / pm.zoomL;
               bumpMax('POST_REST_IMPACT', penPx);

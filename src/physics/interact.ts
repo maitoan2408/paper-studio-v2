@@ -3094,14 +3094,193 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         }
         charOverrides[fr] = { mode: 'brace', boneOffsets };
       }
-      for (const stp of postImpactBystanderSteps) {
-        bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
-      }
     } else if (reaction === 'recover') {
       const overrideEnd = spec.handover ? controlEnd : N;
       for (let fr = impactFrame; fr < overrideEnd; fr++) charOverrides[fr] = recoverOverrides![fr];
+    }
+
+    if (reaction === 'brace' || reaction === 'recover') {
       for (const stp of postImpactBystanderSteps) {
-        bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
+        if (stp.fr === impactFrame || !fallProjInit || impactFrame + 1 >= propSimEnd) {
+          bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
+        }
+      }
+      if (fallProjInit && impactFrame + 1 < propSimEnd) {
+        finalPropContacts = finalPropContacts.filter((ev) => ev.frame <= impactFrame);
+        const wStand = new RAPIER.World({ x: 0, y: -g });
+        wStand.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
+        wStand.integrationParameters.dt = dt;
+        addStaticEnvironment(wStand, film, envSurfaces, projPlane, ppm);
+
+        const cacheEntry = cache.get(film)!;
+        const prevCharOverrides = cacheEntry.charByFrame.get(ci);
+        const mergedCharOverrides = prevCharOverrides ? [...prevCharOverrides] : new Array<CharFrameOverride | undefined>(N);
+        for (let fr = 0; fr < N; fr++) if (charOverrides[fr]) mergedCharOverrides[fr] = charOverrides[fr];
+        cacheEntry.charByFrame.set(ci, mergedCharOverrides);
+
+        const poseOfTargetAt = (fr: number) => {
+          const st = characterState(film, ci, Math.min(N - 1, fr));
+          const fk = forwardKinematics(rig, pack, c.character, {
+            angle: (b) => st.angles.get(b)!,
+            variant: (b) => st.variants.get(b) ?? 'default',
+          });
+          const sgn = st.fx >= 0 ? 1 : -1;
+          const paper = Math.abs(st.fx);
+          return { st, fk, sgn, paper };
+        };
+
+        const p0 = poseOfTargetAt(impactFrame);
+        const kinBones = new Map<string, ReturnType<typeof wStand.createRigidBody>>();
+        const bonePolysAtImpact: V2[][] = [];
+        for (const pt of p0.fk) {
+          const rawHull = boneOutlineHull(pt.asset);
+          if (rawHull.length < 3) continue;
+          const px = p0.st.root[0] + p0.st.fx * pt.pos[0] * c.scale;
+          const py = p0.st.root[1] + pt.pos[1] * c.scale;
+          const wAngRad = p0.sgn * pt.angle * DEG;
+          const localScaled = rawHull.map((q) => {
+            const l = artToLocal(q, pt.asset.pivot);
+            return [p0.sgn * p0.paper * l[0] * c.scale, l[1] * c.scale] as V2;
+          });
+          if (polygonArea(localScaled) < 1) continue;
+          bonePolysAtImpact.push(
+            localScaled.map((q) => {
+              const r = rotate(q, p0.sgn * pt.angle);
+              return [px + r[0], py + r[1]] as V2;
+            }),
+          );
+          const krb = wStand.createRigidBody(
+            RAPIER.RigidBodyDesc.kinematicPositionBased()
+              .setTranslation(px / ppm, py / ppm)
+              .setRotation(wAngRad),
+          );
+          const hd = RAPIER.ColliderDesc.convexHull(new Float32Array(localScaled.flatMap((q) => [q[0] / ppm, q[1] / ppm])));
+          if (hd) {
+            wStand.createCollider(
+              hd.setFriction(0.5).setRestitution(spec.body.restitution).setCollisionGroups(PROXY_GROUP_STAGE1),
+              krb,
+            );
+            kinBones.set(pt.bone, krb);
+          }
+        }
+
+        // Nếu cuối impactFrame vật phóng đã chớm lấn vào bàn chân/ống chân do proxyBody hẹp hơn mũi giày, đẩy nhẹ vật ra mép ngoài theo -impactDir.
+        let startTxM = fallProjInit.tx;
+        let startVxM = fallProjInit.vxM;
+        const initDeg = fallProjInit.rotRad * RAD;
+        for (let guard = 0; guard < 12; guard++) {
+          const curPoly = projPolyWorld(startTxM, fallProjInit.ty, initDeg);
+          const hitBp = bonePolysAtImpact.find((bp) => intersects(curPoly, bp));
+          if (!hitBp) break;
+          startTxM -= (impactDir * 4) / ppm;
+          startVxM = impactDir > 0 ? Math.min(-0.15, startVxM) : Math.max(0.15, startVxM);
+        }
+
+        const standProjRb = wStand.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(startTxM, fallProjInit.ty)
+            .setRotation(fallProjInit.rotRad)
+            .setLinvel(startVxM, fallProjInit.vyM)
+            .setAngvel(fallProjInit.angVelRad)
+            .setCcdEnabled(true)
+            .setCanSleep(false),
+        );
+        const standProjCol = wStand.createCollider(makeProjColliderDesc(), standProjRb);
+        const standOthers = spawnOtherPropsInWorld(
+          wStand,
+          N,
+          impactFrame + 1,
+          otherPropSpecsAtImpact,
+          ppm,
+          true,
+          OTHER_STATIC_GROUP_STAGE1,
+          OTHER_DYN_GROUP_STAGE1,
+        );
+        const standContacts: PropContactEvent[] = [];
+        try {
+          let prevTargetPose = p0;
+          for (let fr = impactFrame + 1; fr < propSimEnd; fr++) {
+            const nextTargetPose = poseOfTargetAt(fr);
+            for (let sub = 0; sub < SUBSTEPS; sub++) {
+              const u = (sub + 1) / SUBSTEPS;
+              for (const pt of nextTargetPose.fk) {
+                const krb = kinBones.get(pt.bone);
+                if (!krb) continue;
+                const prevPt = prevTargetPose.fk.find((q) => q.bone === pt.bone) ?? pt;
+                const x0 = prevTargetPose.st.root[0] + prevTargetPose.st.fx * prevPt.pos[0] * c.scale;
+                const y0 = prevTargetPose.st.root[1] + prevPt.pos[1] * c.scale;
+                const a0 = prevTargetPose.sgn * prevPt.angle;
+                const x1 = nextTargetPose.st.root[0] + nextTargetPose.st.fx * pt.pos[0] * c.scale;
+                const y1 = nextTargetPose.st.root[1] + pt.pos[1] * c.scale;
+                const a1 = nextTargetPose.sgn * pt.angle;
+                krb.setNextKinematicTranslation({ x: (x0 + (x1 - x0) * u) / ppm, y: (y0 + (y1 - y0) * u) / ppm });
+                krb.setNextKinematicRotation((a0 + wrapDeg(a1 - a0) * u) * DEG);
+              }
+              const preSTr = standProjRb.translation();
+              const preSAng = standProjRb.rotation() * RAD;
+              wStand.step();
+              stepOtherPropContacts(wStand, [standProjCol], standOthers, fr, sub + 1, true, ppm, standContacts);
+              if (bystanderGuard.hasBystanders) {
+                const postSTr = standProjRb.translation();
+                const postSAng = standProjRb.rotation() * RAD;
+                bystanderGuard.checkStep(
+                  fr,
+                  sub + 1,
+                  sub / SUBSTEPS,
+                  (sub + 1) / SUBSTEPS,
+                  pivotOfBody(preSTr.x, preSTr.y, preSAng),
+                  preSAng,
+                  pivotOfBody(postSTr.x, postSTr.y, postSAng),
+                  postSAng,
+                );
+              }
+            }
+            prevTargetPose = nextTargetPose;
+            recordOtherPropEndOfFrame(film, wStand, standOthers, fr, ppm, true, OTHER_DYN_GROUP_STAGE1);
+            const supS = isColliderSupported(wStand, standProjCol);
+            const trS = standProjRb.translation();
+            const angS = standProjRb.rotation() * RAD;
+            const offS = rotate([pcx, pcy], angS);
+            const lvS = standProjRb.linvel();
+            propPoses[fr] = {
+              frame: fr,
+              x: trS.x * ppm - offS[0],
+              y: trS.y * ppm - offS[1],
+              angle: angS,
+              vx: lvS.x * ppm,
+              vy: lvS.y * ppm,
+              supported: supS,
+            };
+          }
+          finalPropContacts.push(...standContacts);
+          for (const inst of standOthers) {
+            if (inst.touched && inst.spec.dynamic) {
+              const preArr = finalSecondaryPropPoses.get(inst.spec.id);
+              const merged: (PropFramePose | undefined)[] = new Array(N);
+              if (preArr) {
+                for (let fr = 0; fr <= impactFrame; fr++) if (preArr[fr]) merged[fr] = preArr[fr];
+              } else {
+                for (let fr = spec.launchFrame; fr <= impactFrame; fr++) {
+                  merged[fr] = {
+                    frame: fr,
+                    x: inst.spec.initPivot[0],
+                    y: inst.spec.initPivot[1],
+                    angle: inst.spec.initAngle,
+                    vx: inst.spec.initVxPx,
+                    vy: inst.spec.initVyPx,
+                    supported: true,
+                  };
+                }
+              }
+              for (let fr = impactFrame + 1; fr < N; fr++) if (inst.poses[fr]) merged[fr] = inst.poses[fr];
+              finalSecondaryPropPoses.set(inst.spec.id, merged);
+            }
+          }
+        } finally {
+          if (prevCharOverrides) cacheEntry.charByFrame.set(ci, prevCharOverrides);
+          else cacheEntry.charByFrame.delete(ci);
+          wStand.free();
+        }
       }
     } else if (reaction === 'fall') {
       // Với ngã ragdoll, chỉ kiểm các bước con sau va thuộc chính `impactFrame` (trước khi bàn giao sang simulateArticulatedFall ở impactFrame + 1),
