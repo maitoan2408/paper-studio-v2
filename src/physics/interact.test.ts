@@ -226,7 +226,7 @@ test('P1 outlineCollider in push/pull (Tam & Lan): flushes real SVG ink against 
 });
 
 test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides on Tam & Lan + separate-plane pass-by', () => {
-  const runImpact = (opts: { target: 'tam' | 'lan'; fromSide: 'left' | 'right'; massKg: number; speedPx: number; plane?: string }) => {
+  const runImpact = (opts: { target: 'tam' | 'lan'; fromSide: 'left' | 'right'; massKg: number; speedPx: number; plane?: string; allowMiss?: boolean }) => {
     const isTam = opts.target === 'tam';
     const cx = isTam ? -200 : 200;
     const dir = opts.fromSide === 'left' ? 1 : -1;
@@ -250,6 +250,7 @@ test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides
           ...(opts.plane ? { plane: opts.plane } : {}),
           onto: 'floor',
           body: { massKg: opts.massKg, friction: 0.65, restitution: 0.2 },
+          ...(opts.allowMiss !== undefined ? { allowMiss: opts.allowMiss } : {}),
         },
       ];
     })();
@@ -309,11 +310,17 @@ test('3-tier dynamic impact (brace / recover / articulated fall) from BOTH sides
     assert.ok(maxTurn <= 120, `${target} root bone tumbled ${maxTurn.toFixed(0)}° during fall`);
   }
 
-  // 4. Lướt qua ở mặt phẳng khác (plane: 'bg' vs 'main'): KHÔNG va chạm dù bay thẳng qua tọa độ màn ảnh nhân vật!
-  const passBy = runImpact({ target: 'tam', fromSide: 'left', massKg: 26.0, speedPx: 1200, plane: 'bg' });
+  // 4. Lướt qua ở mặt phẳng khác (plane: 'bg' vs 'main'): KHÔNG va chạm dù bay thẳng qua tọa độ màn ảnh nhân vật;
+  //    thiếu allowMiss phải báo IMPACT_TARGET_MISSED, có allowMiss: true thì hợp lệ và ghi nhận miss.
+  assert.throws(
+    () => runImpact({ target: 'tam', fromSide: 'left', massKg: 26.0, speedPx: 1200, plane: 'bg' }),
+    code('IMPACT_TARGET_MISSED'),
+  );
+  const passBy = runImpact({ target: 'tam', fromSide: 'left', massKg: 26.0, speedPx: 1200, plane: 'bg', allowMiss: true });
   assert.equal(passBy.info.samePlane, false);
   assert.equal(passBy.info.hit, false);
   assert.equal(passBy.info.reaction, 'none');
+  assert.ok(passBy.info.miss);
   const t0 = characterState(passBy.f, 0, 0);
   const t80 = characterState(passBy.f, 0, 80);
   assert.equal(t80.root[0], t0.root[0]);

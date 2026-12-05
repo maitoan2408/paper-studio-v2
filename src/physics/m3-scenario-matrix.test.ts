@@ -211,7 +211,7 @@ test('Ma trận Nhóm 2 — Ném hoặc phóng vật (impact): ≥2 nhân vật 
   for (const who of ['lan', 'tam'] as const) {
     const cs = CHAR_SPEC[who];
     for (const dir of [1, -1] as const) {
-      // Ca ĐÚNG 2a: Phóng vật va vào thùng rỗng `o-crate` tĩnh cùng mặt phẳng (bật lại thật, ghi nhận propContacts, 0 chồng hình)
+      // Ca ĐÚNG 2a: Phóng vật va vào thùng rỗng `o-crate` tĩnh cùng mặt phẳng (không có allowMiss → IMPACT_TARGET_MISSED; có allowMiss: true → bật lại thật, ghi propContacts & miss, 0 chồng hình)
       const sHollow = makeStage(`m2-hollow-${who}-${dir}`, 170);
       const targetX = dir * 420;
       const crateX = dir * 120;
@@ -221,31 +221,41 @@ test('Ma trận Nhóm 2 — Ném hoặc phóng vật (impact): ≥2 nhân vật 
         { id: 'orb', asset: 'lantern', x: startX, y: 95, scale: 0.55, rotation: 0, depth: 1, massKg: 2.5, outlineCollider: true },
         { id: 'hollow-box', asset: 'o-crate', x: crateX, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor' },
       );
+      const rHollowDenied = compilePhysicsIntents(
+        structuredClone(sHollow),
+        [{ type: 'impact', id: 'imp-h', prop: 'orb', target: who, velocity: [dir * 760, 95], onto: 'floor', start: 6, body: { massKg: 2.5, friction: 0.55, restitution: 0.45 } }],
+        { packs, rigs, clips },
+      );
+      assert.equal(rHollowDenied.status, 'FAILED');
+      assert.equal(rHollowDenied.steps[0]!.code, 'IMPACT_TARGET_MISSED');
+
       const rHollow = compilePhysicsIntents(
         sHollow,
-        [{ type: 'impact', id: 'imp-h', prop: 'orb', target: who, velocity: [dir * 760, 95], onto: 'floor', start: 6, body: { massKg: 2.5, friction: 0.55, restitution: 0.45 } }],
+        [{ type: 'impact', id: 'imp-h', prop: 'orb', target: who, velocity: [dir * 760, 95], onto: 'floor', start: 6, allowMiss: true, body: { massKg: 2.5, friction: 0.55, restitution: 0.45 } }],
         { packs, rigs, clips },
       );
       assert.equal(rHollow.status, 'SUCCESS');
       const recH = physicsBakeRecord(rHollow.film!)!.interactions![0]!;
       assert.ok(recH.propContacts && recH.propContacts.some((c) => c.prop === 'hollow-box' && c.dynamic === false));
+      assert.equal(recH.miss?.blockedBy, 'hollow-box');
       assert.equal(auditFilmOverlaps(rHollow.film!).passed, true);
 
-      // Ca ĐÚNG 2b: Phóng vật va vào đạo cụ động `plant` (có massKg), húc văng cả hai và không xuyên người mục tiêu
+      // Ca ĐÚNG 2b: Phóng vật nặng va vào đạo cụ động `plant` (có massKg), húc văng `mid-pot` VÀ tiếp tục bay trúng thật mục tiêu `who` (không cần allowMiss, 0 chồng hình)
       const sDyn = makeStage(`m2-dyn-${who}-${dir}`, 180);
-      sDyn.characters.push({ id: who, pack: 'xuong-giay', rig: 'biped-demo', character: who, x: targetX, scale: cs.scale, depth: 1, facing: dir > 0 ? 'left' : 'right', on: 'floor' });
+      sDyn.characters.push({ id: who, pack: 'xuong-giay', rig: 'biped-demo', character: who, x: dir * 230, scale: cs.scale, depth: 1, facing: dir > 0 ? 'left' : 'right', on: 'floor' });
       sDyn.props.push(
-        { id: 'orb', asset: 'lantern', x: startX, y: 75, scale: 0.65, rotation: 0, depth: 1, massKg: 6.0, outlineCollider: true },
-        { id: 'mid-pot', asset: 'plant', x: dir * 60, y: 0, scale: 0.85, rotation: 0, depth: 1, on: 'floor', massKg: 2.5, outlineCollider: true },
+        { id: 'orb', asset: 'lantern', x: -dir * 220, y: 120, scale: 0.65, rotation: 0, depth: 1, massKg: 10.0, outlineCollider: true },
+        { id: 'mid-pot', asset: 'plant', x: dir * 20, y: 0, scale: 0.8, rotation: 0, depth: 1, on: 'floor', massKg: 2.0, outlineCollider: true },
       );
       const rDyn = compilePhysicsIntents(
         sDyn,
-        [{ type: 'impact', id: 'imp-d', prop: 'orb', target: who, velocity: [dir * 820, 80], onto: 'floor', start: 6, body: { massKg: 6.0, friction: 0.55, restitution: 0.35 } }],
+        [{ type: 'impact', id: 'imp-d', prop: 'orb', target: who, velocity: [dir * 1180, 120], onto: 'floor', start: 6, body: { massKg: 10.0, friction: 0.55, restitution: 0.35 } }],
         { packs, rigs, clips },
       );
-      assert.equal(rDyn.status, 'SUCCESS');
+      assert.equal(rDyn.status, 'SUCCESS', `imp-d ${who} dir=${dir}: ${rDyn.steps[0]?.reason}`);
       const recD = physicsBakeRecord(rDyn.film!)!.interactions![0]!;
       assert.ok(recD.propContacts && recD.propContacts.some((c) => c.prop === 'mid-pot' && c.dynamic === true));
+      assert.equal(recD.miss, undefined);
       assert.equal(auditFilmOverlaps(rDyn.film!).passed, true);
     }
 
@@ -551,7 +561,7 @@ test('Ma trận Nhóm 6 — Nhiều hiện tượng đồng thời & nối tiế
         { type: 'moveTo', character: helper, toX: 695 + csH.dropDx, speed: 120 },
         { type: 'drop', character: helper, prop: 'pot', onto: 'pit', hand: 'l', point: [695, 390], durationFrames: 84, body: { massKg: 2.5, friction: 0.8, restitution: 0.1 } },
         { type: 'moveTo', character: helper, toX: 1120, speed: 120 },
-        { type: 'impact', prop: 'bg-flyer', target: helper, velocity: [900, 60], plane: 'bg', onto: 'bg-road', start: 6, body: { massKg: 4.0, friction: 0.5, restitution: 0.2 } },
+        { type: 'impact', prop: 'bg-flyer', target: helper, velocity: [900, 60], plane: 'bg', onto: 'bg-road', start: 6, allowMiss: true, body: { massKg: 4.0, friction: 0.5, restitution: 0.2 } },
         { type: 'jumpTo', character: actor, toSurface: 'east', toX: -305, start: 8 },
         { type: 'moveTo', character: actor, toX: actor === 'tam' ? -225 : -175, speed: 100 },
         { type: 'push', character: actor, prop: 'crate', forceN: 150, durationFrames: 44, direction: 1, hand: 'l' },

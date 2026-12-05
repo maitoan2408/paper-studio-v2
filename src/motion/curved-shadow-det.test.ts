@@ -277,8 +277,8 @@ test('U3.4 sample.ts contactShadows: arch tilt, cliff-edge clamp, ragdoll torso 
     { id: 'lantern-air', asset: 'lantern', x: -150, y: 780, scale: 0.9, rotation: 0, depth: 1, massKg: 4.0 },
   ];
   dCliff.interactions = [
-    // Ném lantern-air bay ngang cao qua đầu Tam (y=780 > đỉnh đầu 712 trên mặt cliff y=120) từ (-150) vọt qua khe trống (-40..160) sang far-floor!
-    { type: 'impact', id: 'fly-over', prop: 'lantern-air', target: 'tam', onto: 'far-floor', launchFrame: 2, velocity: [420, 60], body: { density: 1.5, friction: 0.5, restitution: 0.1 } },
+    // Ném lantern-air bay ngang cao qua đầu Tam (y=780 > đỉnh đầu 712 trên mặt cliff y=120) từ (-150) vọt qua khe vực trống (-40..160) sang far-floor (allowMiss: true)!
+    { type: 'impact', id: 'fly-over', prop: 'lantern-air', target: 'tam', onto: 'far-floor', launchFrame: 2, velocity: [420, 60], allowMiss: true, body: { density: 1.5, friction: 0.5, restitution: 0.1 } },
   ];
   const fCliff = buildFilm(dCliff);
   const sfCliff0 = sampleFrame(fCliff, 4);

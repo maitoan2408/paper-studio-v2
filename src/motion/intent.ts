@@ -153,6 +153,8 @@ export type PhysicsIntent =
       plane?: string;
       onto: string;
       body: ImpactSpec['body'];
+      /** Chỉ cho phép ném trượt mục tiêu (hit=false) khi khai báo rõ allowMiss: true; mặc định fail-closed IMPACT_TARGET_MISSED. */
+      allowMiss?: boolean;
       start?: number;
       gapFrames?: number;
     };
@@ -787,6 +789,7 @@ export function compilePhysicsIntents(
           ...(intent.plane !== undefined ? { plane: intent.plane } : {}),
           onto: intent.onto,
           body: intent.body,
+          ...(intent.allowMiss !== undefined ? { allowMiss: intent.allowMiss } : {}),
         });
         expectedEnd = startFrame + 96;
         ensureDuration(nextDraft, expectedEnd + tailFrames, autoExtend);
@@ -984,6 +987,11 @@ export function compilePhysicsIntents(
         actualEnd = info.controlEnd;
       } else {
         actualEnd = startFrame + 24;
+        if (info.miss) {
+          metrics.allowMiss = true;
+          metrics.blockedBy = info.miss.blockedBy;
+          metrics.closestDistancePx = info.miss.closestDistancePx;
+        }
       }
     } else if (intent.type === 'drop' && dropId) {
       const b = dropBake(validated, dropId);

@@ -141,7 +141,7 @@ function buildMultiPhenomenonChain(
       durationFrames: 84,
       body: { massKg: orbMassKg, friction: 0.7, restitution: 0.15 },
     },
-    // 3. `sweep-orb` phóng ngang qua đáy hố `pit-floor`, va chạm vật lý thật với `drop-orb` & `floor-pot`
+    // 3. `sweep-orb` phóng ngang qua đáy hố `pit-floor`, va chạm vật lý thật với `drop-orb` & `floor-pot` (chủ đích quét đạo cụ ở đáy hố, helper đứng trên kệ cao y=140 ⇒ allowMiss: true)
     {
       id: 'sweep-orb-hits-props',
       type: 'impact',
@@ -149,6 +149,7 @@ function buildMultiPhenomenonChain(
       target: helper,
       velocity: [680, 95],
       onto: 'pit-floor',
+      allowMiss: true,
       body: { massKg: 8.0, friction: 0.6, restitution: 0.3 },
     },
   ];

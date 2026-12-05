@@ -94,6 +94,15 @@ export interface PhysicsBakeRecord {
       point: [number, number];
       impulseNs: number;
     }[];
+    /** Lý do và thông số trượt mục tiêu khi `impact` khai báo `allowMiss: true` và kết thúc với `hit=false`. */
+    miss?: {
+      reason: string;
+      blockedBy: string;
+      blockerKind: 'prop' | 'surface' | 'obstacle' | 'none';
+      blockedFrame: number;
+      blockedPoint: [number, number];
+      closestDistancePx: number;
+    };
     /** Trạng thái nhân vật do tương tác điều khiển (đẩy/kéo/bước bù: rootX; ngã: root + góc mọi xương) — audit bắt sửa pose ragdoll. */
     characterPoses: CharacterPoseRecord[];
   }[];
@@ -186,6 +195,18 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
                   point: [z0(c.point[0]), z0(c.point[1])] as [number, number],
                   impulseNs: z0(c.impulseNs),
                 })),
+            }
+          : {}),
+        ...(b.impact?.miss
+          ? {
+              miss: {
+                reason: b.impact.miss.reason,
+                blockedBy: b.impact.miss.blockedBy,
+                blockerKind: b.impact.miss.blockerKind,
+                blockedFrame: b.impact.miss.blockedFrame,
+                blockedPoint: [z0(b.impact.miss.blockedPoint[0]), z0(b.impact.miss.blockedPoint[1])] as [number, number],
+                closestDistancePx: z0(b.impact.miss.closestDistancePx),
+              },
             }
           : {}),
         characterPoses: b.charOverrides.flatMap((o, frame) => {

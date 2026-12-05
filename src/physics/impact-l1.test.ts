@@ -239,6 +239,25 @@ test('L1 (b) — Vật ném gặp đạo cụ khác cùng mặt phẳng (động
       on: 'floor',
     });
 
+    const resNoAllow = compilePhysicsIntents(
+      structuredClone(s),
+      [
+        {
+          id: 'throw-into-dyn',
+          type: 'impact',
+          prop: 'proj',
+          target,
+          velocity: [dir * 820, 90],
+          onto: 'floor',
+          body: { massKg: 14.0, friction: 0.5, restitution: 0.35 },
+          start: 4,
+        },
+      ],
+      { assetsRoot: fx.assetsRoot },
+    );
+    assert.equal(resNoAllow.status, 'FAILED');
+    assert.equal(resNoAllow.steps[0]?.code, 'IMPACT_TARGET_MISSED');
+
     const res = compilePhysicsIntents(
       s,
       [
@@ -250,6 +269,7 @@ test('L1 (b) — Vật ném gặp đạo cụ khác cùng mặt phẳng (động
           velocity: [dir * 820, 90],
           onto: 'floor',
           body: { massKg: 14.0, friction: 0.5, restitution: 0.35 },
+          allowMiss: true,
           start: 4,
         },
       ],
@@ -323,6 +343,26 @@ test('L1 (b) — Vật ném gặp đạo cụ khác cùng mặt phẳng (động
       on: 'floor',
     });
 
+    const resDenied = compilePhysicsIntents(
+      structuredClone(s),
+      [
+        {
+          id: 'throw-into-static',
+          type: 'impact',
+          prop: 'proj',
+          target,
+          velocity: [dir * 780, 60],
+          onto: 'floor',
+          body: { massKg: 5.0, friction: 0.4, restitution: 0.65 },
+          start: 4,
+        },
+      ],
+      { assetsRoot: fx.assetsRoot },
+    );
+    assert.equal(resDenied.status, 'FAILED');
+    assert.equal(resDenied.steps[0]?.code, 'IMPACT_TARGET_MISSED');
+    assert.ok(resDenied.steps[0]?.reason?.includes('static-blocker'));
+
     const res = compilePhysicsIntents(
       s,
       [
@@ -334,6 +374,7 @@ test('L1 (b) — Vật ném gặp đạo cụ khác cùng mặt phẳng (động
           velocity: [dir * 780, 60],
           onto: 'floor',
           body: { massKg: 5.0, friction: 0.4, restitution: 0.65 },
+          allowMiss: true,
           start: 4,
         },
       ],
@@ -427,7 +468,7 @@ test('L1 (c) — Đối chứng: người/đạo cụ khác mặt phẳng, ngoà
   }
 
   // 3. Vật nhỏ bay qua GÓC TRONG SUỐT `[2, 2]` của khung chữ nhật art đầu nhân vật (nằm TRONG hộp chữ nhật art `head` nhưng NGOÀI silhouette SVG tô kín!)
-  //    ⇒ KHÔNG báo lỗi giả; dịch vào tâm mũ/tóc thuộc silhouette SVG tô kín ⇒ FAIL CLOSED IMPACT_PATH_HITS_CHARACTER!
+  //    ⇒ KHÔNG báo lỗi giả và trúng thật mục tiêu phía sau; dịch vào tâm mũ/tóc thuộc silhouette SVG tô kín ⇒ FAIL CLOSED IMPACT_PATH_HITS_CHARACTER!
   {
     const refData = makeBaseStage(12);
     refData.characters.push({ id: bystander, pack: 'xuong-giay', rig: 'biped-demo', character: bystander, x: 0, scale: 1.08, depth: 1, facing: 'left', on: 'floor' });
@@ -449,18 +490,19 @@ test('L1 (c) — Đối chứng: người/đạo cụ khác mặt phẳng, ngoà
       s.props.push({ id: 'needle', asset: 'lantern', x: startX, y: startY, scale: 0.03, rotation: 0, depth: 1, massKg: 1.0, outlineCollider: true });
       s.characters.push(
         { id: bystander, pack: 'xuong-giay', rig: 'biped-demo', character: bystander, x: 0, scale: 1.08, depth: 1, facing: 'left', on: 'floor' },
-        { id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: 1200, scale: 1.3, depth: 1, facing: 'left', on: 'floor' },
+        { id: target, pack: 'xuong-giay', rig: 'biped-demo', character: target, x: 320, scale: 1.45, depth: 1, facing: 'left', on: 'floor' },
       );
       return compilePhysicsIntents(
         s,
         [
           {
+            id: 'needle-shot',
             type: 'impact',
             prop: 'needle',
             target,
             velocity: [5600, 12],
             onto: 'floor',
-            body: { massKg: 1.0, friction: 0.3, restitution: 0.05 },
+            body: { massKg: 1.0, friction: 0.85, restitution: 0.02 },
             start: 2,
           },
         ],
@@ -474,6 +516,7 @@ test('L1 (c) — Đối chứng: người/đạo cụ khác mặt phẳng, ngoà
       'FAILED',
       `transparent art-bbox corner [${cornerWorldX.toFixed(1)}, ${cornerWorldY.toFixed(1)}] must not trigger false hit: ${rAirCorner.steps[0]?.reason}`,
     );
+    assert.equal(interactionBake(rAirCorner.film!, 'needle-shot').impact!.hit, true);
     const rInk = probeAt(-80, centerWorldY);
     assert.equal(rInk.status, 'FAILED');
     assert.equal(rInk.steps[0]?.code, 'IMPACT_PATH_HITS_CHARACTER');
@@ -510,6 +553,7 @@ test('L1 (c) — Đối chứng: người/đạo cụ khác mặt phẳng, ngoà
           velocity: [0, 0],
           onto: 'floor',
           body: { massKg: 1.5, friction: 0.4, restitution: 0.2 },
+          allowMiss: true,
           start: 2,
         },
       ],

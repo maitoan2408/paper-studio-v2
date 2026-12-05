@@ -258,6 +258,8 @@ const ImpactInteraction = z
         collider: Collider.optional(),
       })
       .strict(),
+    /** Chỉ khi khai báo true mới cho phép vật phóng trượt mục tiêu (hit=false); mặc định fail-closed với IMPACT_TARGET_MISSED. */
+    allowMiss: z.boolean().optional(),
     /** Vị trí/hướng và frame trả quyền điều khiển sau phản ứng trụ vững / bước bù (brace/recover) cho chuỗi locomotion kế tiếp. */
     handover: z.object({ frame: Frame, x: Finite, facing: z.enum(['left', 'right']) }).strict().optional(),
   })

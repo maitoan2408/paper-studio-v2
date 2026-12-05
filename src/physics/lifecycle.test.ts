@@ -178,6 +178,7 @@ test('U1 fail-closed: INTERACTION_PROP_MOVING, PHYSICS_PICKUP_NOT_AT_REST & INTE
         start: 4,
         velocity: [60, 40],
         onto: 'bench',
+        allowMiss: true,
         body: { friction: 0.4, restitution: 0.2, massKg: 2.0 },
       },
       {
@@ -211,6 +212,7 @@ test('U1 fail-closed: INTERACTION_PROP_MOVING, PHYSICS_PICKUP_NOT_AT_REST & INTE
         start: 20,
         velocity: [5, 0],
         onto: 'bench',
+        allowMiss: true,
         body: { friction: 0.1, restitution: 0.5, massKg: 2.0 },
       },
       {

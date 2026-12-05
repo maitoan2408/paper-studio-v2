@@ -365,10 +365,19 @@ test('T2 — Vật phóng nhanh (≤ 50 m/s mô phỏng: 180/2.028 ca; > 50..600
             continue;
           }
 
+          const dNoAllow = speed === 140 ? structuredClone(d) : null;
+          (d.interactions[0] as Extract<NonNullable<FilmData['interactions']>[number], { type: 'impact' }>).allowMiss = true;
           const film = validateFilm(d, packs, rigs, clips);
           simulatedRuns++;
           const bake = interactionBake(film, 'shot');
           const imp = bake.impact!;
+          if (dNoAllow && !imp.hit) {
+            assert.throws(
+              () => validateFilm(dNoAllow, packs, rigs, clips),
+              (err: unknown) => err instanceof StudioError && err.code === 'IMPACT_TARGET_MISSED',
+              `short 1 m/s throw that missed (${charId}, s=${pScale}, ang=${angDeg}) without allowMiss must fail with IMPACT_TARGET_MISSED`,
+            );
+          }
 
           // Phép đo hình học độc lập trên từng frame: bao lồi quét giữa f-1 và f cắt bất kỳ đốt nào của bodyParts
           let geomHit = false;
@@ -494,6 +503,13 @@ test('T2 — Vật phóng nhanh (≤ 50 m/s mô phỏng: 180/2.028 ca; > 50..600
               },
             ];
 
+            if (blockerKind !== 'dyn-plant' && speedMps === 10 && massKg === 2.0) {
+              assert.throws(
+                () => validateFilm(structuredClone(d), fxPacks, fxRigs, fxClips),
+                (err: unknown) => err instanceof StudioError && err.code === 'IMPACT_TARGET_MISSED',
+              );
+            }
+            (d.interactions[0] as Extract<NonNullable<FilmData['interactions']>[number], { type: 'impact' }>).allowMiss = true;
             const f = validateFilm(d, fxPacks, fxRigs, fxClips);
             const ib = interactionBake(f, 'grid-shot');
             if (blockerKind !== 'dyn-plant') {
@@ -863,7 +879,7 @@ test('T5 — Vật va vào nhân vật đang đứng: nhẹ/vừa/mạnh × 2 ph
     s.characters.push({ id: 'lan', pack: 'xuong-giay', rig: 'biped-demo', character: 'lan', x: 0, scale: 1.08, depth: 1, facing: 'left', on: 'floor' });
     const r = compilePhysicsIntents(
       s,
-      [{ type: 'impact', prop: 'bg-ball', target: 'lan', velocity: [950, 40], plane: 'bg', onto: 'floor', body: { massKg: 24, friction: 0.6, restitution: 0.2 } }],
+      [{ type: 'impact', prop: 'bg-ball', target: 'lan', velocity: [950, 40], plane: 'bg', onto: 'floor', allowMiss: true, body: { massKg: 24, friction: 0.6, restitution: 0.2 } }],
       { packs, rigs, clips },
     );
     const imp = interactionBake(r.film!, r.steps[0]!.id).impact!;

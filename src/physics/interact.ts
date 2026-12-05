@@ -166,6 +166,15 @@ export interface InteractionBake {
     /** Vị trí gốc X và hướng nhìn của nhân vật tại thời điểm trả quyền điều khiển. */
     finalRootX: number;
     facing: 'left' | 'right';
+    /** Thông tin trượt mục tiêu khi `hit === false` và dữ liệu khai báo `allowMiss: true`. */
+    miss?: {
+      reason: string;
+      blockedBy: string;
+      blockerKind: 'prop' | 'surface' | 'obstacle' | 'none';
+      blockedFrame: number;
+      blockedPoint: V2;
+      closestDistancePx: number;
+    };
   };
 }
 
@@ -187,6 +196,11 @@ function boneOutlineHull(asset: Asset): V2[] {
   return hull;
 }
 
+interface EnvColliderMeta {
+  kind: 'surface' | 'obstacle';
+  id: string;
+}
+
 /** Thêm mặt đỡ tĩnh (phẳng hoặc cong) và tường vật cản cùng mặt phẳng vào Rapier World. */
 function addStaticEnvironment(
   world: InstanceType<typeof RAPIER.World>,
@@ -195,8 +209,9 @@ function addStaticEnvironment(
   plane: string,
   ppm: number,
   groups?: number,
-): { wallHandles: Set<number> } {
+): { wallHandles: Set<number>; envByHandle: Map<number, EnvColliderMeta> } {
   const wallHandles = new Set<number>();
+  const envByHandle = new Map<number, EnvColliderMeta>();
   const added = new Set<string>();
   const sortedSurfaces = [...surfaces].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const s of sortedSurfaces) {
@@ -215,7 +230,8 @@ function addStaticEnvironment(
         .setRestitution(0)
         .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
       if (groups !== undefined) desc.setCollisionGroups(groups);
-      world.createCollider(desc);
+      const col = world.createCollider(desc);
+      envByHandle.set(col.handle, { kind: 'surface', id: s.id });
     } else {
       const pts = T.points;
       const thickness = SLAB_PX / ppm;
@@ -236,7 +252,8 @@ function addStaticEnvironment(
           .setRestitution(0)
           .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
         if (groups !== undefined) desc.setCollisionGroups(groups);
-        world.createCollider(desc);
+        const col = world.createCollider(desc);
+        envByHandle.set(col.handle, { kind: 'surface', id: s.id });
       }
     }
   }
@@ -254,8 +271,9 @@ function addStaticEnvironment(
     if (groups !== undefined) desc.setCollisionGroups(groups);
     const col = world.createCollider(desc);
     wallHandles.add(col.handle);
+    envByHandle.set(col.handle, { kind: 'obstacle', id: o.id });
   }
-  return { wallHandles };
+  return { wallHandles, envByHandle };
 }
 
 /** Tính hình chữ nhật bao (thế giới, quanh pivot) của đạo cụ ở góc 0 hoặc góc hiện tại. */
@@ -2799,7 +2817,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     if ((s.plane ?? 'main') === projPlane) envSurfaceMap.set(s.id, s);
   }
   const envSurfaces = [...envSurfaceMap.values()];
-  addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
+  const { envByHandle } = addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
 
   const projLocalVerts: V2[] = hullScaled ?? [
     [-boxHw, -boxHh],
@@ -2883,6 +2901,13 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     OTHER_DYN_GROUP_STAGE1,
   );
   const stage1PropContacts: PropContactEvent[] = [];
+  let firstEnvContact: {
+    kind: 'surface' | 'obstacle';
+    id: string;
+    frame: number;
+    substep: number;
+    point: V2;
+  } | null = null;
 
   interface SubSweepSample {
     fr: number;
@@ -2963,6 +2988,49 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
             ppm,
             stage1PropContacts,
           );
+
+          if (firstEnvContact === null && impactFrame < 0 && envByHandle.size > 0) {
+            const pTr = projBody.translation();
+            const pRot = projBody.rotation();
+            const cosR = Math.cos(pRot);
+            const sinR = Math.sin(pRot);
+            const stepEnvHits: { kind: 'surface' | 'obstacle'; id: string; wx: number; wy: number }[] = [];
+            world.contactPairsWith(projCol, (dstCol) => {
+              const meta = envByHandle.get(dstCol.handle);
+              if (!meta) return;
+              let imp = 0;
+              let wxSum = 0;
+              let wySum = 0;
+              world.contactPair(projCol, dstCol, (m, flipped) => {
+                for (let k = 0; k < m.numContacts(); k++) {
+                  const jn = m.contactImpulse(k);
+                  if (jn <= 1e-4) continue;
+                  const lp = flipped ? m.localContactPoint2(k) : m.localContactPoint1(k);
+                  const wx = lp ? (pTr.x + lp.x * cosR - lp.y * sinR) * ppm : pTr.x * ppm;
+                  const wy = lp ? (pTr.y + lp.x * sinR + lp.y * cosR) * ppm : pTr.y * ppm;
+                  imp += jn;
+                  wxSum += wx * jn;
+                  wySum += wy * jn;
+                }
+              });
+              if (imp > 1e-4) {
+                stepEnvHits.push({ kind: meta.kind, id: meta.id, wx: wxSum / imp, wy: wySum / imp });
+              }
+            });
+            if (stepEnvHits.length > 0) {
+              stepEnvHits.sort((a, b) =>
+                a.kind !== b.kind ? (a.kind === 'obstacle' ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+              );
+              const h0 = stepEnvHits[0]!;
+              firstEnvContact = {
+                kind: h0.kind,
+                id: h0.id,
+                frame: fr,
+                substep: sub + 1,
+                point: [h0.wx, h0.wy],
+              };
+            }
+          }
 
           if (samePlane && proxyBody && proxyCol && impactFrame < 0) {
             let hitImpulse = 0;
@@ -3333,6 +3401,149 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let controlEnd = spec.launchFrame;
   let finalRootX = preChar.root[0];
   const facing: 'left' | 'right' = sign > 0 ? 'right' : 'left';
+  let missInfo: NonNullable<InteractionBake['impact']>['miss'];
+
+  if (impactFrame < 0) {
+    const ptSegDistSq = (q: V2, a: V2, b: V2): number => {
+      const abx = b[0] - a[0];
+      const aby = b[1] - a[1];
+      const lenSq = abx * abx + aby * aby;
+      if (lenSq <= 1e-12) {
+        const dx = q[0] - a[0];
+        const dy = q[1] - a[1];
+        return dx * dx + dy * dy;
+      }
+      const t = clamp(((q[0] - a[0]) * abx + (q[1] - a[1]) * aby) / lenSq, 0, 1);
+      const px = a[0] + abx * t - q[0];
+      const py = a[1] + aby * t - q[1];
+      return px * px + py * py;
+    };
+    const polyDistPx = (polyA: V2[], polyB: V2[]): number => {
+      if (polyA.length === 0 || polyB.length === 0) return Infinity;
+      if (intersects(polyA, polyB)) return 0;
+      let bestSq = Infinity;
+      for (let i = 0; i < polyA.length; i++) {
+        const a0 = polyA[i]!;
+        const a1 = polyA[(i + 1) % polyA.length]!;
+        for (let j = 0; j < polyB.length; j++) {
+          const d = ptSegDistSq(polyB[j]!, a0, a1);
+          if (d < bestSq) bestSq = d;
+        }
+      }
+      for (let j = 0; j < polyB.length; j++) {
+        const b0 = polyB[j]!;
+        const b1 = polyB[(j + 1) % polyB.length]!;
+        for (let i = 0; i < polyA.length; i++) {
+          const d = ptSegDistSq(polyA[i]!, b0, b1);
+          if (d < bestSq) bestSq = d;
+        }
+      }
+      return Math.sqrt(bestSq);
+    };
+
+    const boneCache = new Map<number, V2[][]>();
+    const bonesAt = (fr: number): V2[][] => {
+      const clampedFr = clamp(fr, 0, N - 1);
+      const hit = boneCache.get(clampedFr);
+      if (hit) return hit;
+      const polys = charBonePolysAt(clampedFr);
+      boneCache.set(clampedFr, polys);
+      return polys;
+    };
+
+    let closestDistRaw = Infinity;
+    let closestFrame = spec.launchFrame;
+    let closestPoint: V2 = [initPivot[0] + off0[0], initPivot[1] + off0[1]];
+    const probeClosest = (fr: number, txM: number, tyM: number, angDeg: number) => {
+      const pPoly = projPolyWorld(txM, tyM, angDeg);
+      const bPolys = bonesAt(fr);
+      let dMin = Infinity;
+      for (const bp of bPolys) {
+        const d = polyDistPx(pPoly, bp);
+        if (d < dMin) dMin = d;
+      }
+      if (dMin < closestDistRaw) {
+        closestDistRaw = dMin;
+        closestFrame = fr;
+        closestPoint = [txM * ppm, tyM * ppm];
+      }
+    };
+
+    if (sweepLog.length > 0) {
+      const s0 = sweepLog[0]!;
+      probeClosest(s0.fr, s0.preTx, s0.preTy, s0.preAngDeg);
+      for (const smp of sweepLog) {
+        probeClosest(smp.fr, smp.postTx, smp.postTy, smp.postAngDeg);
+      }
+    } else {
+      probeClosest(spec.launchFrame, (initPivot[0] + off0[0]) / ppm, (initPivot[1] + off0[1]) / ppm, initAngle);
+      for (let fr = spec.launchFrame; fr < propSimEnd; fr++) {
+        const pp = propPoses[fr];
+        if (!pp) continue;
+        const off = rotate([pcx, pcy], pp.angle);
+        probeClosest(fr, (pp.x + off[0]) / ppm, (pp.y + off[1]) / ppm, pp.angle);
+      }
+    }
+    if (!Number.isFinite(closestDistRaw)) closestDistRaw = 0;
+
+    const sortedPropContacts = [...finalPropContacts].sort(
+      (a, b) => a.frame - b.frame || a.substep - b.substep || (a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0),
+    );
+    const firstProp = sortedPropContacts[0] ?? null;
+
+    let blockedBy = 'none';
+    let blockerKind: 'prop' | 'surface' | 'obstacle' | 'none' = 'none';
+    let blockedFrame = closestFrame;
+    let blockedPtRaw: V2 = closestPoint;
+
+    if (firstProp && firstEnvContact) {
+      const pKey = firstProp.frame * 1000 + firstProp.substep;
+      const eKey = firstEnvContact.frame * 1000 + firstEnvContact.substep;
+      if (pKey <= eKey) {
+        blockedBy = firstProp.prop;
+        blockerKind = 'prop';
+        blockedFrame = firstProp.frame;
+        blockedPtRaw = firstProp.point;
+      } else {
+        blockedBy = firstEnvContact.id;
+        blockerKind = firstEnvContact.kind;
+        blockedFrame = firstEnvContact.frame;
+        blockedPtRaw = firstEnvContact.point;
+      }
+    } else if (firstProp) {
+      blockedBy = firstProp.prop;
+      blockerKind = 'prop';
+      blockedFrame = firstProp.frame;
+      blockedPtRaw = firstProp.point;
+    } else if (firstEnvContact) {
+      blockedBy = firstEnvContact.id;
+      blockerKind = firstEnvContact.kind;
+      blockedFrame = firstEnvContact.frame;
+      blockedPtRaw = firstEnvContact.point;
+    }
+
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const blockedPoint: V2 = [r2(blockedPtRaw[0]), r2(blockedPtRaw[1])];
+    const closestDistancePx = r2(closestDistRaw);
+    const planeNote = !samePlane ? ` (projectile plane "${projPlane}" !== target plane "${charPlane}")` : '';
+    const blockerStr =
+      blockerKind === 'none'
+        ? `blockedBy="none" at frame ${blockedFrame} point [${blockedPoint[0].toFixed(1)}, ${blockedPoint[1].toFixed(1)}]`
+        : `blockedBy="${blockedBy}" (${blockerKind}) at frame ${blockedFrame} point [${blockedPoint[0].toFixed(1)}, ${blockedPoint[1].toFixed(1)}]`;
+    const missReason = `intent "${spec.id}" missed target "${spec.target}" (hit=false): ${blockerStr}, closestDistance=${closestDistancePx.toFixed(1)} px${planeNote}`;
+
+    if (spec.allowMiss !== true) {
+      fail('IMPACT_TARGET_MISSED', `film.interactions(${spec.id})`, missReason);
+    }
+    missInfo = {
+      reason: missReason,
+      blockedBy,
+      blockerKind,
+      blockedFrame,
+      blockedPoint,
+      closestDistancePx,
+    };
+  }
 
   if (impactFrame >= 0) {
     const legs = legsOf(rig, pack, c.character);
@@ -3751,6 +3962,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       controlEnd,
       finalRootX,
       facing,
+      ...(missInfo ? { miss: missInfo } : {}),
     },
   };
 }
