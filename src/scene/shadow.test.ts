@@ -37,7 +37,10 @@ test('m3-chase: ragdoll contact shadow near ledge edge stays on ledge (y=45), no
   const ci = film.data.characters.findIndex((c) => c.id === 'tam');
   const c = film.data.characters[ci]!;
   const ledge = film.data.stage.surfaces.find((s) => s.id === 'ledge')!;
-  for (const fr of [435, 460, 478, 485, 501]) {
+  const N = film.data.output.durationFrames;
+  const checkFrames = new Set<number>([N - 1]);
+  for (let fr = 380; fr < N; fr += 10) checkFrames.add(fr);
+  for (const fr of checkFrames) {
     const shadow = sampleFrame(film, fr).shapes?.find((s) => s.id === 'shadow:tam');
     assert.ok(shadow, `expected shadow:tam at f${fr}`);
     const meanSy = shadow.points.reduce((a, p) => a + p[1], 0) / shadow.points.length;

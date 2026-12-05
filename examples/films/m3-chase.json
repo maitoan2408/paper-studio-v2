@@ -5,7 +5,7 @@
     "width": 1920,
     "height": 1080,
     "fps": 24,
-    "durationFrames": 502
+    "durationFrames": 480
   },
   "packs": [
     {
@@ -189,8 +189,8 @@
     {
       "id": "lantern-fall",
       "asset": "lantern",
-      "x": 560,
-      "y": 620,
+      "x": 390,
+      "y": 650,
       "scale": 0.92,
       "rotation": 0,
       "depth": 1,
@@ -308,7 +308,7 @@
         "ease": "inOutSine"
       },
       {
-        "frame": 501,
+        "frame": 479,
         "x": 2059,
         "y": 235,
         "zoom": 0.95
@@ -389,10 +389,10 @@
       "target": "tam",
       "launchFrame": 340,
       "velocity": [
-        -260,
-        -120
+        160,
+        -300
       ],
-      "angularVel": 60,
+      "angularVel": -45,
       "plane": "main",
       "onto": "ledge",
       "body": {

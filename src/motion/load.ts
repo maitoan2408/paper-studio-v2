@@ -14,6 +14,8 @@ import { fail } from '../core/errors.ts';
 import { convexHull, polygonArea } from '../core/hull.ts';
 import { svgFilledElements, svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
+import { triangulateFilledElements, type Tri2 } from '../core/triangulate.ts';
+import type { Asset } from '../schema/art-pack.ts';
 import type { Film } from '../schema/film.ts';
 import { propAngle, propPivot, propTimeline, segmentAt } from './props.ts';
 
@@ -113,6 +115,68 @@ export function propBodyRingArt(film: Film, propId: string): { ring: V2[]; index
 /** Bao lồi của thân chịu lực (dải cao hình học của thân, KHÔNG phải vùng vật liệu đặc). */
 export function propBodyOutlineArt(film: Film, propId: string): V2[] {
   return propBodyShapeArt(film, propId).hull;
+}
+
+const solidElementsCache = new Map<string, V2[][][]>();
+const solidTrisCache = new Map<string, Tri2[]>();
+const assetTrisCache = new Map<string, Tri2[]>();
+
+/**
+ * Các phần tử `<path>` tô kín tạo nên khối đặc va chạm vật lý của đạo cụ (tọa độ art, y-xuống):
+ *  - Nếu `prop.bodyPaths ?? asset.bodyPaths` khai báo: lấy đúng các phần tử chỉ định (bảo toàn lỗ thủng subpath).
+ *  - Mặc định: lấy toàn bộ các phần tử `<path>` tô kín của SVG (vd. cả mặt bàn, yếm bàn và các chân bàn; loại bỏ `fill="none"`).
+ */
+export function propSolidElementsArt(film: Film, propId: string): V2[][][] {
+  const p = film.data.props.find((x) => x.id === propId)!;
+  const a = film.assets.get(p.asset)!;
+  const wanted = p.bodyPaths ?? a.bodyPaths;
+  const key = `${a.sha256}:${wanted ? wanted.join(',') : 'all-filled'}`;
+  const hit = solidElementsCache.get(key);
+  if (hit) return hit;
+
+  const pack = film.packs.get(a.packId)!;
+  const all = svgFilledElements(join(pack.dir, a.file));
+  if (all.length === 0) fail('PROP_OUTLINE_EMPTY', `asset ${a.id}`, 'no filled closed <path> element');
+
+  let elements: V2[][][];
+  if (wanted) {
+    for (const idx of wanted) {
+      if (idx < 0 || idx >= all.length) {
+        fail('PROP_BODY_PATH_RANGE', `prop ${p.id}`, `bodyPaths index ${idx} out of range for ${all.length} filled <path> element(s) in ${a.file}`);
+      }
+    }
+    elements = wanted.map((idx) => all[idx]!);
+  } else {
+    elements = all;
+  }
+  solidElementsCache.set(key, elements);
+  return elements;
+}
+
+/** Lưới tam giác (tọa độ art, y-xuống, bảo toàn chỗ lõm & lỗ thủng) của khối đặc đạo cụ. */
+export function propSolidTrianglesArt(film: Film, propId: string): Tri2[] {
+  const p = film.data.props.find((x) => x.id === propId)!;
+  const a = film.assets.get(p.asset)!;
+  const wanted = p.bodyPaths ?? a.bodyPaths;
+  const key = `${a.sha256}:${wanted ? wanted.join(',') : 'all-filled'}`;
+  const hit = solidTrisCache.get(key);
+  if (hit) return hit;
+  const tris = triangulateFilledElements(propSolidElementsArt(film, propId));
+  if (tris.length === 0) fail('PHYSICS_COLLIDER', `prop ${p.id}`, `asset "${a.id}" solid body triangulation is empty`);
+  solidTrisCache.set(key, tris);
+  return tris;
+}
+
+/** Lưới tam giác silhouette SVG tô kín thật của một asset nhân vật/đạo cụ (tọa độ art, y-xuống, dùng chung nguồn với SceneFrame). */
+export function assetSolidTrianglesArt(asset: Asset): Tri2[] {
+  const key = `${asset.sha256}:${asset.bodyPaths ? asset.bodyPaths.join(',') : 'all-filled'}`;
+  const hit = assetTrisCache.get(key);
+  if (hit) return hit;
+  const all = svgFilledElements(asset.absPath);
+  const elements = asset.bodyPaths ? asset.bodyPaths.map((idx) => all[idx]!) : all;
+  const tris = triangulateFilledElements(elements);
+  assetTrisCache.set(key, tris);
+  return tris;
 }
 
 /** Kiểm giới hạn tải trọng của mọi lần cầm/trao/bê trong phim (fail closed LOAD_OVERWEIGHT). */

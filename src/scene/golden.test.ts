@@ -83,7 +83,12 @@ const GOLDEN: Record<string, string> = {
   // U3–U4: thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754, nghiêng tiếp tuyến bóng cầu cong, bóng ragdoll toàn thân & đạo cụ
   // (chọn mặt đỡ theo độ cao trung bình khớp xương để mũ/tay chìa qua mép bậc không kéo bóng xuống đáy hố),
   // vận tốc động năng sqrt(2K/M) chuẩn thứ nguyên px/s ⇒ Tam đạt nghỉ vật lý tại f478 (phim 502 frame).
-  'm3-chase': '014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03',
+  // L1 (khép lỗ hổng impact xuyên nhân vật phụ & đạo cụ cùng mặt phẳng): quỹ đạo cũ [560, 620], v=[-260, -120] nảy văng qua Lan (f354–369)
+  // và chân bàn crate-1 (f369–378) ⇒ bị chặn bởi IMPACT_PATH_HITS_CHARACTER. Cập nhật dữ liệu lantern-fall sang [390, 650],
+  // v=[160, -300], angularVel=-45: đèn va trúng Tam (IMPACT_FALL f346, nghỉ f413 trên ledge) rồi nảy qua mép bậc đáp yên dưới hố pit-floor
+  // (x=-20,1, y=-80,8 tại f384), 0 px chồng lấn với Lan và crate-1; phim về đúng 480 frame.
+  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → mới 7280e7ca9bfd7f820c09e98d22a2e0634d39fd41ed975025ac0c04dcbd3cc272.
+  'm3-chase': '7280e7ca9bfd7f820c09e98d22a2e0634d39fd41ed975025ac0c04dcbd3cc272',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

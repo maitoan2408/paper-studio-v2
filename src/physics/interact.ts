@@ -13,6 +13,7 @@ import { fail, StudioError } from '../core/errors.ts';
 import { convexHull, distToFilledShape, polygonArea } from '../core/hull.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
+import { ensureCcwTri, triangleArea, triangulateFilledElements, type Tri2 } from '../core/triangulate.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 import { forwardKinematics, type PoseInput } from '../rig/pose.ts';
 import { solveChain } from '../motion/ik.ts';
@@ -20,7 +21,7 @@ import { INTERACTION_SETTLE_FRAMES, pushControlEnd } from '../motion/handover.ts
 import type { Asset } from '../schema/art-pack.ts';
 import type { Film, InteractionSpec, PushPullSpec, ImpactSpec } from '../schema/film.ts';
 import { characterState, contactWorld, legsOf } from '../motion/character.ts';
-import { propBodyShapeArt, propOutlineArt } from '../motion/load.ts';
+import { assetSolidTrianglesArt, propBodyShapeArt, propOutlineArt, propSolidTrianglesArt } from '../motion/load.ts';
 import { propAngle, propTimeline, segmentAt, segRest } from '../motion/props.ts';
 import { RAPIER } from './rapier.ts';
 import { dropPose, REST_SPEED_PX, SLAB_PX, SUBSTEPS, SUPPORT_MIN_NY } from './drop.ts';
@@ -62,6 +63,15 @@ export interface PropFramePose {
   supported?: boolean;
 }
 
+export interface PropContactEvent {
+  prop: string;
+  dynamic: boolean;
+  frame: number;
+  substep: number;
+  point: V2;
+  impulseNs: number;
+}
+
 export interface PushStepOverride {
   /** Độ dịch thế giới của từng chân so với tư thế nghỉ (k = 0 chân dẫn, k = 1 chân sau). */
   worldX: [number, number];
@@ -96,6 +106,8 @@ export interface InteractionBake {
   propPoses: (PropFramePose | undefined)[];
   /** Quỹ đạo của các đạo cụ khác cùng mặt phẳng bị va đẩy dây chuyền trong tương tác này (chỉ ghi khi thực sự dịch chuyển). */
   secondaryPropPoses?: Map<string, (PropFramePose | undefined)[]>;
+  /** Các sự kiện tiếp xúc vật lý với đạo cụ khác cùng mặt phẳng (điểm va, frame, substep, xung lượng). */
+  propContacts?: PropContactEvent[];
   /** Ghi đè trạng thái nhân vật theo frame phim [0..N-1]. */
   charOverrides: (CharFrameOverride | undefined)[];
   /** Thông số chẩn đoán/kiểm thử (push/pull). */
@@ -1198,6 +1210,648 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   };
 }
 
+interface ImpactOtherPropSpec {
+  id: string;
+  dynamic: boolean;
+  massKg?: number;
+  activePushEnd: number;
+  initPivot: V2;
+  initAngle: number;
+  initVxPx: number;
+  initVyPx: number;
+  initAngVelDeg: number;
+  surface: StageSurface;
+  simEnd: number;
+  trisPx: Tri2[];
+  totalAreaPx2: number;
+  touched?: boolean;
+  firstTouchFrame?: number;
+}
+
+interface OtherPropInstance {
+  spec: ImpactOtherPropSpec;
+  rb: ReturnType<InstanceType<typeof RAPIER.World>['createRigidBody']>;
+  cols: ReturnType<InstanceType<typeof RAPIER.World>['createCollider']>[];
+  kinematicNow: boolean;
+  touched: boolean;
+  firstTouchFrame: number;
+  poses: (PropFramePose | undefined)[];
+  activeEpisode: PropContactEvent | null;
+}
+
+interface BystanderSweepGuard {
+  hasBystanders: boolean;
+  checkStep: (
+    fr: number,
+    sub1Based: number,
+    t0: number,
+    t1: number,
+    prePivot: V2,
+    preAngDeg: number,
+    postPivot: V2,
+    postAngDeg: number,
+  ) => void;
+}
+
+function pointInTri(pt: V2, tri: Tri2): boolean {
+  const [a, b, c] = tri;
+  const c1 = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+  const c2 = (c[0] - b[0]) * (pt[1] - b[1]) - (c[1] - b[1]) * (pt[0] - b[0]);
+  const c3 = (a[0] - c[0]) * (pt[1] - c[1]) - (a[1] - c[1]) * (pt[0] - c[0]);
+  return (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6) || (c1 <= 1e-6 && c2 <= 1e-6 && c3 <= 1e-6);
+}
+
+function segIntersectPoint(a0: V2, a1: V2, b0: V2, b1: V2): V2 | null {
+  const rX = a1[0] - a0[0];
+  const rY = a1[1] - a0[1];
+  const sX = b1[0] - b0[0];
+  const sY = b1[1] - b0[1];
+  const denom = rX * sY - rY * sX;
+  if (Math.abs(denom) <= 1e-9) return null;
+  const qpx = b0[0] - a0[0];
+  const qpy = b0[1] - a0[1];
+  const t = (qpx * sY - qpy * sX) / denom;
+  const u = (qpx * rY - qpy * rX) / denom;
+  if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) {
+    return [a0[0] + t * rX, a0[1] + t * rY];
+  }
+  return null;
+}
+
+function firstOverlapPoint(polyA: readonly V2[], triB: Tri2): V2 {
+  const pts: V2[] = [];
+  for (const p of polyA) if (pointInTri(p, triB)) pts.push(p);
+  for (let i = 0; i < polyA.length; i++) {
+    const a0 = polyA[i]!;
+    const a1 = polyA[(i + 1) % polyA.length]!;
+    for (let j = 0; j < 3; j++) {
+      const hit = segIntersectPoint(a0, a1, triB[j]!, triB[(j + 1) % 3]!);
+      if (hit) pts.push(hit);
+    }
+  }
+  if (pts.length > 0) {
+    const sx = pts.reduce((acc, q) => acc + q[0], 0) / pts.length;
+    const sy = pts.reduce((acc, q) => acc + q[1], 0) / pts.length;
+    return [sx, sy];
+  }
+  return [(triB[0][0] + triB[1][0] + triB[2][0]) / 3, (triB[0][1] + triB[1][1] + triB[2][1]) / 3];
+}
+
+function collectImpactOtherProps(
+  film: Film,
+  spec: ImpactSpec,
+  projPlane: string,
+  ontoSurf: StageSurface,
+): ImpactOtherPropSpec[] {
+  const out: ImpactOtherPropSpec[] = [];
+  const propsSorted = [...film.data.props].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const q of propsSorted) {
+    if (q.id === spec.prop) continue;
+    const segQ = segmentAt(film, q.id, spec.launchFrame);
+    if (segQ.holders.length > 0) continue;
+    const unlaunched =
+      !q.on &&
+      !segQ.drop &&
+      !segQ.placed &&
+      (film.data.interactions ?? []).some(
+        (it) => it.type === 'impact' && it.prop === q.id && spec.launchFrame < it.launchFrame,
+      );
+    if (unlaunched) continue;
+
+    const priorImp = (film.data.interactions ?? []).find(
+      (it): it is ImpactSpec => it.type === 'impact' && it.prop === q.id && it.launchFrame <= spec.launchFrame,
+    );
+    const qInit = propInitialStateAt(film, q.id, spec.launchFrame, `film.interactions(${spec.id})`, false, ontoSurf);
+    const qPlane = priorImp
+      ? (priorImp.plane ?? film.data.stage.surfaces.find((s) => s.id === priorImp.onto)?.plane ?? 'main')
+      : (qInit.surface.plane ?? 'main');
+    if (qPlane !== projPlane) continue;
+
+    const activePush = (film.data.interactions ?? []).find(
+      (it): it is PushPullSpec =>
+        (it.type === 'push' || it.type === 'pull') &&
+        it.prop === q.id &&
+        it.start <= spec.launchFrame &&
+        spec.launchFrame < it.start + it.durationFrames,
+    );
+    const preIpQ = spec.launchFrame > 0 ? cache.get(film)?.propByFrame.get(q.id)?.[spec.launchFrame - 1] : undefined;
+    const curIpQ = cache.get(film)?.propByFrame.get(q.id)?.[spec.launchFrame];
+    const initPivot: V2 = curIpQ ? [curIpQ.x, curIpQ.y] : preIpQ ? [preIpQ.x, preIpQ.y] : qInit.pivot;
+    const initAngle = curIpQ ? curIpQ.angle : preIpQ ? preIpQ.angle : qInit.angle;
+    const initVxPx = preIpQ?.vx ?? 0;
+    const initVyPx = preIpQ?.vy ?? 0;
+
+    const qAsset = film.assets.get(q.asset)!;
+    const trisPx: Tri2[] = propSolidTrianglesArt(film, q.id).map(([a, b, c]) => {
+      const pa = artToLocal(a, qAsset.pivot);
+      const pb = artToLocal(b, qAsset.pivot);
+      const pc = artToLocal(c, qAsset.pivot);
+      return ensureCcwTri(
+        [pa[0] * q.scale, pa[1] * q.scale],
+        [pb[0] * q.scale, pb[1] * q.scale],
+        [pc[0] * q.scale, pc[1] * q.scale],
+      );
+    });
+    const totalAreaPx2 = trisPx.reduce((acc, t) => acc + triangleArea(t[0], t[1], t[2]), 0);
+    if (totalAreaPx2 < 1) {
+      fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `other prop "${q.id}" solid collider has degenerate area`);
+    }
+
+    out.push({
+      id: q.id,
+      dynamic: q.massKg !== undefined,
+      ...(q.massKg !== undefined ? { massKg: q.massKg } : {}),
+      activePushEnd: activePush ? activePush.start + activePush.durationFrames : -1,
+      initPivot,
+      initAngle,
+      initVxPx,
+      initVyPx,
+      initAngVelDeg: 0,
+      surface: qInit.surface,
+      simEnd: nextGripFrameOf(film, q.id, spec.launchFrame),
+      trisPx,
+      totalAreaPx2,
+    });
+  }
+  return out;
+}
+
+function attachPropTriangles(
+  world: InstanceType<typeof RAPIER.World>,
+  rb: ReturnType<InstanceType<typeof RAPIER.World>['createRigidBody']>,
+  spec: ImpactOtherPropSpec,
+  ppm: number,
+  groups?: number,
+): ReturnType<InstanceType<typeof RAPIER.World>['createCollider']>[] {
+  const cols: ReturnType<InstanceType<typeof RAPIER.World>['createCollider']>[] = [];
+  for (const [a, b, c] of spec.trisPx) {
+    const areaFrac = triangleArea(a, b, c) / spec.totalAreaPx2;
+    const desc = RAPIER.ColliderDesc.triangle(
+      { x: a[0] / ppm, y: a[1] / ppm },
+      { x: b[0] / ppm, y: b[1] / ppm },
+      { x: c[0] / ppm, y: c[1] / ppm },
+    )
+      .setFriction(spec.dynamic ? 0.55 : 0.5)
+      .setRestitution(0.2);
+    if (spec.dynamic && spec.massKg !== undefined) {
+      desc.setMass(Math.max(1e-4, spec.massKg * areaFrac));
+    }
+    if (groups !== undefined) desc.setCollisionGroups(groups);
+    cols.push(world.createCollider(desc, rb));
+  }
+  return cols;
+}
+
+function spawnOtherPropsInWorld(
+  world: InstanceType<typeof RAPIER.World>,
+  N: number,
+  startFrame: number,
+  specs: ImpactOtherPropSpec[],
+  ppm: number,
+  ccdEnabled: boolean,
+  staticGroups?: number,
+  dynGroups?: number,
+): OtherPropInstance[] {
+  return specs
+    .filter((s) => startFrame < s.simEnd)
+    .map((s) => {
+      const kinematicNow = s.dynamic && startFrame < s.activePushEnd;
+      const rbDesc = !s.dynamic
+        ? RAPIER.RigidBodyDesc.fixed()
+        : kinematicNow
+          ? RAPIER.RigidBodyDesc.kinematicPositionBased()
+          : RAPIER.RigidBodyDesc.dynamic()
+              .setLinvel(s.initVxPx / ppm, s.initVyPx / ppm)
+              .setAngvel(s.initAngVelDeg * DEG)
+              .setCcdEnabled(ccdEnabled)
+              .setCanSleep(false);
+      rbDesc.setTranslation(s.initPivot[0] / ppm, s.initPivot[1] / ppm).setRotation(s.initAngle * DEG);
+      const rb = world.createRigidBody(rbDesc);
+      const cols = attachPropTriangles(world, rb, s, ppm, s.dynamic ? dynGroups : staticGroups);
+      return {
+        spec: s,
+        rb,
+        cols,
+        kinematicNow,
+        touched: Boolean(s.touched),
+        firstTouchFrame: s.firstTouchFrame ?? N,
+        poses: new Array(N),
+        activeEpisode: null,
+      };
+    });
+}
+
+function stepOtherPropContacts(
+  world: InstanceType<typeof RAPIER.World>,
+  sourceCols: readonly ReturnType<InstanceType<typeof RAPIER.World>['createCollider']>[],
+  instances: OtherPropInstance[],
+  fr: number,
+  sub1Based: number,
+  isLastMicroStep: boolean,
+  ppm: number,
+  outContacts: PropContactEvent[],
+): void {
+  if (instances.length === 0 || sourceCols.length === 0) return;
+  const activeSources = [...sourceCols];
+  for (const inst of instances) {
+    if (inst.touched && inst.spec.dynamic) activeSources.push(...inst.cols);
+  }
+  const sourceHandles = new Set(activeSources.map((c) => c.handle));
+
+  for (const inst of instances) {
+    if (fr >= inst.spec.simEnd) continue;
+    const ownHandles = new Set(inst.cols.map((c) => c.handle));
+    let impSum = 0;
+    let wxWeighted = 0;
+    let wyWeighted = 0;
+    const qTr = inst.rb.translation();
+    const qRot = inst.rb.rotation();
+    const cosR = Math.cos(qRot);
+    const sinR = Math.sin(qRot);
+
+    for (const srcCol of activeSources) {
+      if (ownHandles.has(srcCol.handle)) continue;
+      for (const dstCol of inst.cols) {
+        if (sourceHandles.has(dstCol.handle) && !sourceCols.some((c) => c.handle === srcCol.handle)) {
+          if (inst.spec.id <= '') continue;
+        }
+        world.contactPair(srcCol, dstCol, (m, flipped) => {
+          for (let k = 0; k < m.numContacts(); k++) {
+            const jn = m.contactImpulse(k);
+            if (jn <= 0) continue;
+            const lp = flipped ? m.localContactPoint1(k) : m.localContactPoint2(k);
+            if (!lp) continue;
+            const wx = (qTr.x + lp.x * cosR - lp.y * sinR) * ppm;
+            const wy = (qTr.y + lp.x * sinR + lp.y * cosR) * ppm;
+            impSum += jn;
+            wxWeighted += wx * jn;
+            wyWeighted += wy * jn;
+          }
+        });
+      }
+    }
+
+    if (impSum > 1e-4) {
+      if (!inst.touched) {
+        inst.touched = true;
+        inst.firstTouchFrame = Math.min(inst.firstTouchFrame, fr);
+      }
+      const pt: V2 = [wxWeighted / impSum, wyWeighted / impSum];
+      const ep = inst.activeEpisode;
+      if (!ep) {
+        const created: PropContactEvent = {
+          prop: inst.spec.id,
+          dynamic: inst.spec.dynamic,
+          frame: fr,
+          substep: sub1Based,
+          point: pt,
+          impulseNs: impSum,
+        };
+        outContacts.push(created);
+        inst.activeEpisode = created;
+      } else {
+        const subElapsed = fr * SUBSTEPS + (sub1Based - 1) - (ep.frame * SUBSTEPS + (ep.substep - 1));
+        if (subElapsed <= SUBSTEPS) {
+          ep.impulseNs += impSum;
+        }
+      }
+    } else if (isLastMicroStep) {
+      inst.activeEpisode = null;
+    }
+  }
+}
+
+function recordOtherPropEndOfFrame(
+  film: Film,
+  world: InstanceType<typeof RAPIER.World>,
+  instances: OtherPropInstance[],
+  fr: number,
+  ppm: number,
+  ccdEnabled: boolean,
+  dynGroups?: number,
+): void {
+  for (const inst of instances) {
+    if (fr >= inst.spec.simEnd) {
+      if (inst.cols.length > 0) {
+        world.removeRigidBody(inst.rb);
+        inst.cols = [];
+      }
+      continue;
+    }
+    if (inst.kinematicNow) {
+      if (fr + 1 >= inst.spec.activePushEnd) {
+        const curPose = cache.get(film)?.propByFrame.get(inst.spec.id)?.[fr];
+        const tr = inst.rb.translation();
+        const rot = inst.rb.rotation();
+        world.removeRigidBody(inst.rb);
+        const dynRb = world.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(curPose ? curPose.x / ppm : tr.x, curPose ? curPose.y / ppm : tr.y)
+            .setRotation(curPose ? curPose.angle * DEG : rot)
+            .setLinvel((curPose?.vx ?? 0) / ppm, (curPose?.vy ?? 0) / ppm)
+            .setCcdEnabled(ccdEnabled)
+            .setCanSleep(false),
+        );
+        inst.rb = dynRb;
+        inst.cols = attachPropTriangles(world, dynRb, inst.spec, ppm, dynGroups);
+        inst.kinematicNow = false;
+      } else {
+        const nextPose = cache.get(film)?.propByFrame.get(inst.spec.id)?.[fr + 1];
+        if (nextPose) {
+          inst.rb.setNextKinematicTranslation({ x: nextPose.x / ppm, y: nextPose.y / ppm });
+          inst.rb.setNextKinematicRotation(nextPose.angle * DEG);
+        }
+      }
+    }
+    if (inst.spec.dynamic) {
+      const tr = inst.rb.translation();
+      const ang = inst.rb.rotation() * RAD;
+      const lv = inst.rb.linvel();
+      const sup = inst.cols.some((col) => isColliderSupported(world, col));
+      inst.poses[fr] = {
+        frame: fr,
+        x: tr.x * ppm,
+        y: tr.y * ppm,
+        angle: ang,
+        vx: lv.x * ppm,
+        vy: lv.y * ppm,
+        supported: sup,
+      };
+    }
+  }
+}
+
+function createBystanderSweepGuard(
+  film: Film,
+  spec: ImpactSpec,
+  ci: number,
+  projPlane: string,
+  p: Film['data']['props'][number],
+): BystanderSweepGuard {
+  const bystanderIndices: number[] = [];
+  for (let oj = 0; oj < film.data.characters.length; oj++) {
+    if (oj !== ci) bystanderIndices.push(oj);
+  }
+  if (bystanderIndices.length === 0) {
+    return { hasBystanders: false, checkStep: () => {} };
+  }
+
+  const propAsset = film.assets.get(p.asset)!;
+  const projTrisLocal: Tri2[] = (() => {
+    if (spec.body.collider?.type === 'box') {
+      const corners: V2[] = (
+        [
+          [0, 0],
+          [propAsset.width, 0],
+          [propAsset.width, propAsset.height],
+          [0, propAsset.height],
+        ] as V2[]
+      ).map((q) => {
+        const l = artToLocal(q, propAsset.pivot);
+        return [l[0] * p.scale, l[1] * p.scale] as V2;
+      });
+      return [
+        ensureCcwTri(corners[0]!, corners[1]!, corners[2]!),
+        ensureCcwTri(corners[0]!, corners[2]!, corners[3]!),
+      ];
+    }
+    if (spec.body.collider?.type === 'hull') {
+      return triangulateFilledElements([[convexHull(spec.body.collider.points)]]).map(([a, b, c]) => {
+        const pa = artToLocal(a, propAsset.pivot);
+        const pb = artToLocal(b, propAsset.pivot);
+        const pc = artToLocal(c, propAsset.pivot);
+        return ensureCcwTri(
+          [pa[0] * p.scale, pa[1] * p.scale],
+          [pb[0] * p.scale, pb[1] * p.scale],
+          [pc[0] * p.scale, pc[1] * p.scale],
+        );
+      });
+    }
+    return propSolidTrianglesArt(film, p.id).map(([a, b, c]) => {
+      const pa = artToLocal(a, propAsset.pivot);
+      const pb = artToLocal(b, propAsset.pivot);
+      const pc = artToLocal(c, propAsset.pivot);
+      return ensureCcwTri(
+        [pa[0] * p.scale, pa[1] * p.scale],
+        [pb[0] * p.scale, pb[1] * p.scale],
+        [pc[0] * p.scale, pc[1] * p.scale],
+      );
+    });
+  })();
+
+  const projMaxRadiusPx = Math.max(
+    4,
+    ...projTrisLocal.flatMap((t) => t.map((v) => Math.hypot(v[0], v[1]))),
+  );
+
+  const projTrisAt = (piv: V2, angDeg: number): Tri2[] =>
+    projTrisLocal.map(([a, b, c]) => {
+      const ra = rotate(a, angDeg);
+      const rb = rotate(b, angDeg);
+      const rc = rotate(c, angDeg);
+      return [
+        [piv[0] + ra[0], piv[1] + ra[1]],
+        [piv[0] + rb[0], piv[1] + rb[1]],
+        [piv[0] + rc[0], piv[1] + rc[1]],
+      ];
+    });
+
+  interface BoneSil {
+    bone: string;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    tris: Tri2[];
+  }
+  interface CharSil {
+    oj: number;
+    charId: string;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    bones: BoneSil[];
+  }
+
+  const silCache = new Map<string, CharSil | null>();
+  const getSil = (oj: number, fr: number): CharSil | null => {
+    const clampedFr = clamp(fr, 0, film.data.output.durationFrames - 1);
+    const key = `${oj}:${clampedFr}`;
+    if (silCache.has(key)) return silCache.get(key)!;
+    const oc = film.data.characters[oj]!;
+    const st = characterState(film, oj, clampedFr);
+    const surfId = st.walk.surfaceId ?? oc.on;
+    const oPlane = film.data.stage.surfaces.find((s) => s.id === surfId)?.plane ?? 'main';
+    if (oPlane !== projPlane) {
+      silCache.set(key, null);
+      return null;
+    }
+    const oRig = film.rigs.get(oc.pack)!;
+    const oPack = film.packs.get(oc.pack)!;
+    const fk = forwardKinematics(oRig, oPack, oc.character, {
+      angle: (bn) => st.angles.get(bn)!,
+      variant: (bn) => st.variants.get(bn) ?? 'default',
+    });
+    const sgn = st.fx >= 0 ? 1 : -1;
+    const paper = Math.abs(st.fx);
+    const sc = oc.scale;
+    let cMinX = Infinity;
+    let cMaxX = -Infinity;
+    let cMinY = Infinity;
+    let cMaxY = -Infinity;
+    const bones: BoneSil[] = [];
+    for (const pt of fk) {
+      const artTris = assetSolidTrianglesArt(pt.asset);
+      if (artTris.length === 0) continue;
+      const px = st.root[0] + st.fx * pt.pos[0] * sc;
+      const py = st.root[1] + pt.pos[1] * sc;
+      const sq = st.squash.get(pt.bone) ?? 1;
+      const wAng = sgn * pt.angle;
+      let bMinX = Infinity;
+      let bMaxX = -Infinity;
+      let bMinY = Infinity;
+      let bMaxY = -Infinity;
+      const wTris: Tri2[] = [];
+      for (const [ta, tb, tc] of artTris) {
+        const toW = (q: V2): V2 => {
+          const l = artToLocal(q, pt.asset.pivot);
+          const r = rotate([sgn * sq * sc * l[0], sc * l[1]], wAng);
+          const wx = px + paper * r[0];
+          const wy = py + r[1];
+          if (wx < bMinX) bMinX = wx;
+          if (wx > bMaxX) bMaxX = wx;
+          if (wy < bMinY) bMinY = wy;
+          if (wy > bMaxY) bMaxY = wy;
+          return [wx, wy];
+        };
+        const wa = toW(ta);
+        const wb = toW(tb);
+        const wc = toW(tc);
+        if (triangleArea(wa, wb, wc) >= 0.05) {
+          wTris.push(ensureCcwTri(wa, wb, wc));
+        }
+      }
+      if (wTris.length === 0) continue;
+      if (bMinX < cMinX) cMinX = bMinX;
+      if (bMaxX > cMaxX) cMaxX = bMaxX;
+      if (bMinY < cMinY) cMinY = bMinY;
+      if (bMaxY > cMaxY) cMaxY = bMaxY;
+      bones.push({ bone: pt.bone, minX: bMinX, maxX: bMaxX, minY: bMinY, maxY: bMaxY, tris: wTris });
+    }
+    const out: CharSil | null = bones.length > 0 ? { oj, charId: oc.id, minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY, bones } : null;
+    silCache.set(key, out);
+    return out;
+  };
+
+  const interpBoneTris = (b0: BoneSil | undefined, b1: BoneSil, u: number): BoneSil => {
+    if (!b0 || u >= 1 - 1e-6) return b1;
+    if (u <= 1e-6) return b0;
+    if (b0.tris.length !== b1.tris.length) return u < 0.5 ? b0 : b1;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const tris: Tri2[] = b1.tris.map((t1, idx) => {
+      const t0 = b0.tris[idx]!;
+      const lv = (p0: V2, p1: V2): V2 => {
+        const wx = p0[0] + (p1[0] - p0[0]) * u;
+        const wy = p0[1] + (p1[1] - p0[1]) * u;
+        if (wx < minX) minX = wx;
+        if (wx > maxX) maxX = wx;
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+        return [wx, wy];
+      };
+      return ensureCcwTri(lv(t0[0], t1[0]), lv(t0[1], t1[1]), lv(t0[2], t1[2]));
+    });
+    return { bone: b1.bone, minX, maxX, minY, maxY, tris };
+  };
+
+  return {
+    hasBystanders: true,
+    checkStep(fr, sub1Based, t0, t1, prePivot, preAngDeg, postPivot, postAngDeg) {
+      const sMinX = Math.min(prePivot[0], postPivot[0]) - projMaxRadiusPx;
+      const sMaxX = Math.max(prePivot[0], postPivot[0]) + projMaxRadiusPx;
+      const sMinY = Math.min(prePivot[1], postPivot[1]) - projMaxRadiusPx;
+      const sMaxY = Math.max(prePivot[1], postPivot[1]) + projMaxRadiusPx;
+
+      for (const oj of bystanderIndices) {
+        const sil1 = getSil(oj, fr);
+        if (!sil1) continue;
+        const sil0 = fr > 0 ? getSil(oj, fr - 1) : sil1;
+        const cMinX = sil0 ? Math.min(sil0.minX, sil1.minX) : sil1.minX;
+        const cMaxX = sil0 ? Math.max(sil0.maxX, sil1.maxX) : sil1.maxX;
+        const cMinY = sil0 ? Math.min(sil0.minY, sil1.minY) : sil1.minY;
+        const cMaxY = sil0 ? Math.max(sil0.maxY, sil1.maxY) : sil1.maxY;
+        if (sMaxX < cMinX || sMinX > cMaxX || sMaxY < cMinY || sMinY > cMaxY) continue;
+
+        const dAng = wrapDeg(postAngDeg - preAngDeg);
+        const stepDisp = Math.hypot(postPivot[0] - prePivot[0], postPivot[1] - prePivot[1]) + Math.abs(dAng) * DEG * projMaxRadiusPx;
+        const nSlice = Math.max(1, Math.ceil(stepDisp / 6));
+        const bone0Map = sil0 ? new Map(sil0.bones.map((b) => [b.bone, b])) : new Map<string, BoneSil>();
+
+        for (let s = 0; s < nSlice; s++) {
+          const uA = s / nSlice;
+          const uB = (s + 1) / nSlice;
+          const uMid = (uA + uB) * 0.5;
+          const tFrame = t0 + (t1 - t0) * uMid;
+          const pivA: V2 = [prePivot[0] + (postPivot[0] - prePivot[0]) * uA, prePivot[1] + (postPivot[1] - prePivot[1]) * uA];
+          const pivB: V2 = [prePivot[0] + (postPivot[0] - prePivot[0]) * uB, prePivot[1] + (postPivot[1] - prePivot[1]) * uB];
+          const angA = preAngDeg + dAng * uA;
+          const angB = preAngDeg + dAng * uB;
+          const trisA = projTrisAt(pivA, angA);
+          const trisB = projTrisAt(pivB, angB);
+
+          for (const b1 of sil1.bones) {
+            const bInterp = interpBoneTris(bone0Map.get(b1.bone), b1, tFrame);
+            for (let ti = 0; ti < trisA.length; ti++) {
+              const swept = convexHull([...trisA[ti]!, ...trisB[ti]!]);
+              if (swept.length < 3) continue;
+              let pLoX = Infinity, pHiX = -Infinity, pLoY = Infinity, pHiY = -Infinity;
+              for (const v of swept) {
+                if (v[0] < pLoX) pLoX = v[0];
+                if (v[0] > pHiX) pHiX = v[0];
+                if (v[1] < pLoY) pLoY = v[1];
+                if (v[1] > pHiY) pHiY = v[1];
+              }
+              if (pHiX < bInterp.minX || pLoX > bInterp.maxX || pHiY < bInterp.minY || pLoY > bInterp.maxY) continue;
+
+              for (const bTri of bInterp.tris) {
+                if (!intersects(swept, bTri)) continue;
+
+                // Tìm nhị phân thời điểm va chạm đầu tiên trong đoạn [uA, uB].
+                let lo = uA;
+                let hi = uB;
+                for (let it = 0; it < 8; it++) {
+                  const mid = (lo + hi) * 0.5;
+                  const pivM: V2 = [prePivot[0] + (postPivot[0] - prePivot[0]) * mid, prePivot[1] + (postPivot[1] - prePivot[1]) * mid];
+                  const angM = preAngDeg + dAng * mid;
+                  const triM = projTrisAt(pivM, angM)[ti]!;
+                  const sweptM = convexHull([...trisA[ti]!, ...triM]);
+                  if (sweptM.length >= 3 && intersects(sweptM, bTri)) hi = mid;
+                  else lo = mid;
+                }
+                const pivHit: V2 = [prePivot[0] + (postPivot[0] - prePivot[0]) * hi, prePivot[1] + (postPivot[1] - prePivot[1]) * hi];
+                const angHit = preAngDeg + dAng * hi;
+                const triHit = projTrisAt(pivHit, angHit)[ti]!;
+                const polyHit = intersects(triHit, bTri) ? triHit : convexHull([...trisA[ti]!, ...triHit]);
+                const contactPt = firstOverlapPoint(polyHit, bTri);
+
+                fail(
+                  'IMPACT_PATH_HITS_CHARACTER',
+                  `film.interactions(${spec.id}) frame ${fr}`,
+                  `projectile "${p.id}" hits non-target character "${sil1.charId}" (${bInterp.bone}) at frame ${fr} substep ${sub1Based}/${SUBSTEPS} first contact [${contactPt[0].toFixed(1)}, ${contactPt[1].toFixed(1)}]`,
+                );
+              }
+            }
+          }
+        }
+      }
+    },
+  };
+}
+
 interface FallProjectileInput {
   tx: number;
   ty: number;
@@ -1226,9 +1880,13 @@ function simulateArticulatedFall(
   impactHeightRatio: number,
   impulseNs: number,
   projectile?: FallProjectileInput,
+  otherPropSpecs: ImpactOtherPropSpec[] = [],
+  bystanderGuard?: BystanderSweepGuard,
 ): {
   frames: Map<number, { root: V2; angles: Map<string, number> }>;
   propPoses: Map<number, PropFramePose>;
+  secondaryPropPoses: Map<string, (PropFramePose | undefined)[]>;
+  propContacts: PropContactEvent[];
   minFloorClearancePx: number;
   maxPoseCorrectionPx: number;
   maxPoseErrorPx: number;
@@ -1265,10 +1923,11 @@ function simulateArticulatedFall(
   const dt = 1 / (fps * SUBSTEPS);
   world.integrationParameters.dt = dt;
 
-  // Nhóm va chạm: sàn/tường = 0x0001; đốt xương nhân vật = 0x0002 (va với sàn + đạo cụ 0x0004, không tự kẹt lẫn nhau); đạo cụ va = 0x0004.
+  // Nhóm va chạm: sàn/tường/đạo cụ tĩnh = 0x0001; đốt xương = 0x0002; vật phóng = 0x0004; đạo cụ động khác cùng mặt phẳng = 0x0008.
   const ENV_GROUP = (0x0001 << 16) | 0xffff;
-  const LIMB_GROUP = (0x0002 << 16) | (0x0001 | 0x0004);
-  const PROP_GROUP = (0x0004 << 16) | (0x0001 | 0x0002);
+  const LIMB_GROUP = (0x0002 << 16) | (0x0001 | 0x0004 | 0x0008);
+  const PROP_GROUP = (0x0004 << 16) | (0x0001 | 0x0002 | 0x0008);
+  const OTHER_DYN_GROUP = (0x0008 << 16) | (0x0001 | 0x0002 | 0x0004 | 0x0008);
   const surfaces = film.data.stage.surfaces.filter((s) => (s.plane ?? 'main') === plane);
   addStaticEnvironment(world, film, surfaces, plane, ppm, ENV_GROUP);
 
@@ -1313,8 +1972,6 @@ function simulateArticulatedFall(
     const wy = preState.root[1] + pt.pos[1] * c.scale;
     const hFrac = clamp((wy - minY0) / Math.max(1, maxY0 - minY0), 0, 1);
     const wAngRad = (sign * pt.angle) * DEG;
-    // Collider = bao lồi đường nét SVG thật của đốt (không dùng khung chữ nhật art: lề trong suốt và bàn tay/đầu
-    // phóng đại sẽ kê thân lơ lửng khi nằm). Cùng cơ chế đường bao thật với đạo cụ (Đợt 4).
     const hull = boneOutlineHull(pt.asset).map((q) => {
       const l = artToLocal(q, pt.asset.pivot);
       return [sign * l[0] * c.scale, l[1] * c.scale] as V2;
@@ -1355,8 +2012,6 @@ function simulateArticulatedFall(
       const lim = fallLimits.get(b.id)!;
       const loDeg = sign >= 0 ? lim.min : -lim.max;
       const hiDeg = sign >= 0 ? lim.max : -lim.min;
-      // rapier2d 0.21: gán JointData.limitsEnabled/limits KHÔNG được áp vào khớp (limitsEnabled() = false) →
-      // phải đặt giới hạn trên chính RevoluteImpulseJoint, nếu không ragdoll xoay tự do và pose vẽ (đã kẹp) lệch pose vật lý.
       const joint = world.createImpulseJoint(jData, parentRb, rb, true) as InstanceType<typeof RAPIER.RevoluteImpulseJoint>;
       joint.setLimits(loDeg * DEG, hiDeg * DEG);
       if (!joint.limitsEnabled()) fail('PHYSICS_JOINT_LIMITS', `rig ${rig.data.id} bone ${b.id}`, 'revolute joint limits were not applied');
@@ -1367,8 +2022,7 @@ function simulateArticulatedFall(
   let projRb: ReturnType<typeof world.createRigidBody> | null = null;
   let projFallCol: ReturnType<typeof world.createCollider> | null = null;
   if (projectile && impactFrame + 1 < projectile.propSimEnd) {
-    // Bảo toàn động lượng ngang tại thời điểm bàn giao sang thế giới hợp nhất: động lượng đã cấp cho 15 đốt ragdoll
-    // (charMomentumX) và xung lực va ban đầu (impulseNs) không được cộng lặp lần hai qua vận tốc dư của vật sau chạm sượt proxy.
+    // Bảo toàn động lượng ngang tại thời điểm bàn giao sang thế giới hợp nhất.
     const conservedVxM = projectile.preContactVxM - (impactDir * Math.max(impulseNs, Math.abs(charMomentumX))) / Math.max(0.1, projectile.massKg);
     const alongIn = Math.min(projectile.vxM * impactDir, conservedVxM * impactDir, vx0M * impactDir);
     const initProjVxM = alongIn * impactDir;
@@ -1383,6 +2037,19 @@ function simulateArticulatedFall(
     );
     projFallCol = world.createCollider(projectile.makeColliderDesc(PROP_GROUP), projRb);
   }
+
+  // Đạo cụ khác cùng mặt phẳng được dựng SAU ragdoll + projRb để bảo toàn tuyệt đối thứ tự island của Rapier khi không chạm.
+  const otherInstances = spawnOtherPropsInWorld(
+    world,
+    N,
+    impactFrame + 1,
+    otherPropSpecs,
+    ppm,
+    true,
+    ENV_GROUP,
+    OTHER_DYN_GROUP,
+  );
+  const propContacts: PropContactEvent[] = [];
 
   const frames = new Map<number, { root: V2; angles: Map<string, number> }>();
   const propPoses = new Map<number, PropFramePose>();
@@ -1412,7 +2079,30 @@ function simulateArticulatedFall(
         projRb = null;
         projFallCol = null;
       }
-      for (let sub = 0; sub < SUBSTEPS; sub++) world.step();
+      for (let sub = 0; sub < SUBSTEPS; sub++) {
+        let prePivot: V2 | null = null;
+        let preAngDeg = 0;
+        if (projRb && projectile && bystanderGuard?.hasBystanders) {
+          const ptr0 = projRb.translation();
+          preAngDeg = projRb.rotation() * RAD;
+          const poff0 = rotate([projectile.pcx, projectile.pcy], preAngDeg);
+          prePivot = [ptr0.x * ppm - poff0[0], ptr0.y * ppm - poff0[1]];
+        }
+        world.step();
+        if (projRb && projFallCol && projectile) {
+          stepOtherPropContacts(world, [projFallCol], otherInstances, fr, sub + 1, true, ppm, propContacts);
+          if (prePivot && bystanderGuard?.hasBystanders) {
+            const ptr1 = projRb.translation();
+            const postAngDeg = projRb.rotation() * RAD;
+            const poff1 = rotate([projectile.pcx, projectile.pcy], postAngDeg);
+            const postPivot: V2 = [ptr1.x * ppm - poff1[0], ptr1.y * ppm - poff1[1]];
+            bystanderGuard.checkStep(fr, sub + 1, sub / SUBSTEPS, (sub + 1) / SUBSTEPS, prePivot, preAngDeg, postPivot, postAngDeg);
+          }
+        } else if (otherInstances.some((inst) => inst.touched)) {
+          stepOtherPropContacts(world, [], otherInstances, fr, sub + 1, true, ppm, propContacts);
+        }
+      }
+      recordOtherPropEndOfFrame(film, world, otherInstances, fr, ppm, true, OTHER_DYN_GROUP);
       if (projRb && projFallCol && projectile) {
         const ptr = projRb.translation();
         const pang = projRb.rotation() * RAD;
@@ -1459,7 +2149,6 @@ function simulateArticulatedFall(
         prevBoneState.set(b.id, { x: curX, y: curY, deg: wDeg });
         worldDeg.set(b.id, wDeg);
         if (b.parent === null) {
-          // Xương gốc là hướng cả cơ thể trong thế giới khi ngã tự do (−180..180°); chỉ các khớp con mới bị ràng buộc giải phẫu.
           localAngles.set(b.id, wrapDeg(sign * wDeg));
         } else {
           const pDeg = worldDeg.get(b.parent)!;
@@ -1471,7 +2160,6 @@ function simulateArticulatedFall(
       }
       const maxSpeed = massSum > 0 ? Math.sqrt(keWeightedSum / massSum) : 0;
 
-      // Kiểm chống xuyên sàn trên mọi đỉnh bao lồi của từng đốt (đúng hình collider) sau bước mô phỏng.
       const fk = forwardKinematics(rig, pack, c.character, {
         angle: (b) => localAngles.get(b)!,
         variant: (b) => preState.variants.get(b) ?? 'default',
@@ -1483,8 +2171,6 @@ function simulateArticulatedFall(
         const e = Math.hypot(rootWorld[0] + preState.fx * pt.pos[0] * c.scale - t.x * ppm, rootWorld[1] + pt.pos[1] * c.scale - t.y * ppm);
         if (e > maxPoseErrorPx) maxPoseErrorPx = e;
       }
-      // Đúng hình học collider môi trường: một đỉnh chỉ bị ràng buộc khi nằm trên một mặt đỡ THẬT của mặt phẳng (trong
-      // [x0, x1] của mặt đó) và không sâu hơn tấm SLAB_PX; đỉnh lơ lửng trên khe / ngoài mép không có sàn bên dưới.
       let frameClear = Infinity;
       for (const pt of fk) {
         const hullPts = boneHullLocal.get(pt.bone);
@@ -1503,7 +2189,6 @@ function simulateArticulatedFall(
           }
         }
       }
-      // Nếu khớp giới hạn kẹp làm một đầu chi tụt nhẹ < 0 px → nâng rootWorld.y đúng phần bù để đảm bảo tuyệt đối không xuyên sàn.
       if (frameClear < 0) {
         rootWorld[1] -= frameClear;
         maxPoseCorrectionPx = Math.max(maxPoseCorrectionPx, -frameClear);
@@ -1522,9 +2207,18 @@ function simulateArticulatedFall(
     world.free();
   }
 
+  const secondaryPropPoses = new Map<string, (PropFramePose | undefined)[]>();
+  for (const inst of otherInstances) {
+    if (inst.touched && inst.spec.dynamic) {
+      secondaryPropPoses.set(inst.spec.id, inst.poses);
+    }
+  }
+
   return {
     frames,
     propPoses,
+    secondaryPropPoses,
+    propContacts,
     minFloorClearancePx: Number.isFinite(minFloorClearancePx) ? minFloorClearancePx : 0,
     maxPoseCorrectionPx,
     maxPoseErrorPx,
@@ -1750,7 +2444,16 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   const dtStep = dt / microSteps;
   world.integrationParameters.dt = dtStep;
 
-  const envSurfaces = samePlane && charSurf.id !== ontoSurf.id ? [ontoSurf, charSurf] : [ontoSurf];
+  const otherPropSpecs = collectImpactOtherProps(film, spec, projPlane, ontoSurf);
+  const bystanderGuard = createBystanderSweepGuard(film, spec, ci, projPlane, p);
+
+  const envSurfaceMap = new Map<string, StageSurface>();
+  envSurfaceMap.set(ontoSurf.id, ontoSurf);
+  if (samePlane && charSurf.id !== ontoSurf.id) envSurfaceMap.set(charSurf.id, charSurf);
+  for (const op of otherPropSpecs) {
+    if (op.dynamic && !envSurfaceMap.has(op.surface.id)) envSurfaceMap.set(op.surface.id, op.surface);
+  }
+  const envSurfaces = [...envSurfaceMap.values()];
   addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);
 
   const projLocalVerts: V2[] = hullScaled ?? [
@@ -1797,6 +2500,10 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   );
   const projCol = world.createCollider(makeProjColliderDesc(), projBody);
 
+  const PROXY_GROUP_STAGE1 = (0x0002 << 16) | 0x0007;
+  const OTHER_STATIC_GROUP_STAGE1 = (0x0010 << 16) | 0xfffd;
+  const OTHER_DYN_GROUP_STAGE1 = (0x0008 << 16) | 0xfffd;
+
   const mChar = balance.bodyMassKg * c.scale;
   let proxyBody: ReturnType<typeof world.createRigidBody> | null = null;
   let proxyCol: ReturnType<typeof world.createCollider> | null = null;
@@ -1813,10 +2520,24 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       RAPIER.ColliderDesc.cuboid(bodyHw / ppm, bodyHh / ppm)
         .setMass(mChar)
         .setFriction(0.5)
-        .setRestitution(spec.body.restitution),
+        .setRestitution(spec.body.restitution)
+        .setCollisionGroups(PROXY_GROUP_STAGE1),
       proxyBody,
     );
   }
+
+  // Dựng các đạo cụ khác cùng mặt phẳng SAU projBody & proxyBody để giữ nguyên thứ tự island khi không xảy ra va chạm phụ.
+  const otherInstancesStage1 = spawnOtherPropsInWorld(
+    world,
+    N,
+    spec.launchFrame,
+    otherPropSpecs,
+    ppm,
+    microSteps === 1,
+    OTHER_STATIC_GROUP_STAGE1,
+    OTHER_DYN_GROUP_STAGE1,
+  );
+  const stage1PropContacts: PropContactEvent[] = [];
 
   interface SubSweepSample {
     fr: number;
@@ -1832,7 +2553,18 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     angVelRad: number;
     frameStartPoly: V2[];
   }
+  interface DeferredBystanderStep {
+    fr: number;
+    sub1Based: number;
+    t0: number;
+    t1: number;
+    prePivot: V2;
+    preAngDeg: number;
+    postPivot: V2;
+    postAngDeg: number;
+  }
   const sweepLog: SubSweepSample[] = [];
+  const postImpactBystanderSteps: DeferredBystanderStep[] = [];
 
   const propPoses: (PropFramePose | undefined)[] = new Array(N);
   let impactFrame = -1;
@@ -1846,6 +2578,12 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
   let preContactVxM = spec.velocity[0] / ppm;
   const projMassKg = projBody.mass();
   let fallProjInit: FallProjectileInput | undefined;
+  let otherPropSpecsAtImpact: ImpactOtherPropSpec[] = otherPropSpecs;
+
+  const pivotOfBody = (txM: number, tyM: number, angDeg: number): V2 => {
+    const off = rotate([pcx, pcy], angDeg);
+    return [txM * ppm - off[0], tyM * ppm - off[1]];
+  };
 
   try {
     for (let fr = spec.launchFrame; fr < propSimEnd; fr++) {
@@ -1860,11 +2598,25 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         const subStartVyM = projBody.linvel().y;
 
         for (let mStep = 0; mStep < microSteps; mStep++) {
+          const preMTr = projBody.translation();
+          const preMAngDeg = projBody.rotation() * RAD;
           const preSubVxM = projBody.linvel().x;
           const preSubVyM = projBody.linvel().y;
-          if (impactFrame < 0) preContactVxM = preSubVxM;
+          const wasBeforeImpact = impactFrame < 0;
+          if (wasBeforeImpact) preContactVxM = preSubVxM;
 
           world.step();
+
+          stepOtherPropContacts(
+            world,
+            [projCol],
+            otherInstancesStage1,
+            fr,
+            sub + 1,
+            mStep === microSteps - 1,
+            ppm,
+            stage1PropContacts,
+          );
 
           if (samePlane && proxyBody && proxyCol && impactFrame < 0) {
             let hitImpulse = 0;
@@ -1904,6 +2656,29 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
               proxyCol = null;
             }
           }
+
+          if (bystanderGuard.hasBystanders) {
+            const postMTr = projBody.translation();
+            const postMAngDeg = projBody.rotation() * RAD;
+            const t0 = (sub + mStep / microSteps) / SUBSTEPS;
+            const t1 = (sub + (mStep + 1) / microSteps) / SUBSTEPS;
+            const prePiv = pivotOfBody(preMTr.x, preMTr.y, preMAngDeg);
+            const postPiv = pivotOfBody(postMTr.x, postMTr.y, postMAngDeg);
+            if (wasBeforeImpact) {
+              bystanderGuard.checkStep(fr, sub + 1, t0, t1, prePiv, preMAngDeg, postPiv, postMAngDeg);
+            } else {
+              postImpactBystanderSteps.push({
+                fr,
+                sub1Based: sub + 1,
+                t0,
+                t1,
+                prePivot: prePiv,
+                preAngDeg: preMAngDeg,
+                postPivot: postPiv,
+                postAngDeg: postMAngDeg,
+              });
+            }
+          }
         }
 
         const postTr = projBody.translation();
@@ -1928,6 +2703,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
           supportedNow = isColliderSupported(world, projCol);
         }
       }
+      recordOtherPropEndOfFrame(film, world, otherInstancesStage1, fr, ppm, microSteps === 1, OTHER_DYN_GROUP_STAGE1);
       const tr = projBody.translation();
       const ang = projBody.rotation() * RAD;
       const off = rotate([pcx, pcy], ang);
@@ -1947,6 +2723,20 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
           propSimEnd,
           makeColliderDesc: makeProjColliderDesc,
         };
+        otherPropSpecsAtImpact = otherInstancesStage1.map((inst) => {
+          const otr = inst.rb.translation();
+          const ol = inst.rb.linvel();
+          return {
+            ...inst.spec,
+            initPivot: [otr.x * ppm, otr.y * ppm] as V2,
+            initAngle: inst.rb.rotation() * RAD,
+            initVxPx: ol.x * ppm,
+            initVyPx: ol.y * ppm,
+            initAngVelDeg: inst.rb.angvel() * RAD,
+            touched: inst.touched,
+            firstTouchFrame: inst.firstTouchFrame,
+          };
+        });
       }
       propPoses[fr] = {
         frame: fr,
@@ -1960,6 +2750,14 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     }
   } finally {
     world.free();
+  }
+
+  let finalPropContacts: PropContactEvent[] = stage1PropContacts;
+  const finalSecondaryPropPoses = new Map<string, (PropFramePose | undefined)[]>();
+  for (const inst of otherInstancesStage1) {
+    if (inst.touched && inst.spec.dynamic) {
+      finalSecondaryPropPoses.set(inst.spec.id, [...inst.poses]);
+    }
   }
 
   // Pha 2 (Quét 15 đốt bodyParts liên tục): nếu vật bay lọt ngoài lõi thân proxyCol (sượt đầu, cẳng chân, bàn tay hoặc góc bay nhanh),
@@ -2015,6 +2813,12 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       impactHeightRatio = clamp((hitY * ppm - cMinY) / Math.max(1, cMaxY - cMinY), 0, 1);
       transitionVxPx = charVx * ppm;
 
+      // Giữ các tiếp xúc đạo cụ xảy ra trước hoặc đúng thời điểm chạm xương mục tiêu.
+      finalPropContacts = stage1PropContacts.filter(
+        (ev) => ev.frame < impactFrame || (ev.frame === impactFrame && ev.substep <= impactSubstep),
+      );
+      postImpactBystanderSteps.length = 0;
+
       // Mô phỏng lại quỹ đạo vật phóng sau cú nảy khỏi đốt xương từ (smp.fr, smp.sub + 1) tới hết propSimEnd.
       const w2 = new RAPIER.World({ x: 0, y: -g });
       w2.integrationParameters.numSolverIterations = INTERACT_SOLVER_ITERS;
@@ -2034,10 +2838,52 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
           .setCanSleep(false),
       );
       const c2 = w2.createCollider(makeProjColliderDesc(), b2);
+      const otherSpecsAtBoneHit: ImpactOtherPropSpec[] = otherInstancesStage1.map((inst) => {
+        const poseBefore = smp.fr > spec.launchFrame ? inst.poses[smp.fr - 1] : undefined;
+        return {
+          ...inst.spec,
+          initPivot: poseBefore ? ([poseBefore.x, poseBefore.y] as V2) : inst.spec.initPivot,
+          initAngle: poseBefore ? poseBefore.angle : inst.spec.initAngle,
+          initVxPx: poseBefore ? poseBefore.vx : inst.spec.initVxPx,
+          initVyPx: poseBefore ? poseBefore.vy : inst.spec.initVyPx,
+          touched: inst.touched && inst.firstTouchFrame < smp.fr,
+          firstTouchFrame: inst.firstTouchFrame,
+        };
+      });
+      const otherInstancesW2 = spawnOtherPropsInWorld(
+        w2,
+        N,
+        smp.fr,
+        otherSpecsAtBoneHit,
+        ppm,
+        true,
+        OTHER_STATIC_GROUP_STAGE1,
+        OTHER_DYN_GROUP_STAGE1,
+      );
       try {
         for (let fr = smp.fr; fr < propSimEnd; fr++) {
           const startSub = fr === smp.fr ? smp.sub + 1 : 0;
-          for (let s2 = startSub; s2 < SUBSTEPS; s2++) w2.step();
+          for (let s2 = startSub; s2 < SUBSTEPS; s2++) {
+            const pre2Tr = b2.translation();
+            const pre2AngDeg = b2.rotation() * RAD;
+            w2.step();
+            stepOtherPropContacts(w2, [c2], otherInstancesW2, fr, s2 + 1, true, ppm, finalPropContacts);
+            if (bystanderGuard.hasBystanders) {
+              const post2Tr = b2.translation();
+              const post2AngDeg = b2.rotation() * RAD;
+              postImpactBystanderSteps.push({
+                fr,
+                sub1Based: s2 + 1,
+                t0: s2 / SUBSTEPS,
+                t1: (s2 + 1) / SUBSTEPS,
+                prePivot: pivotOfBody(pre2Tr.x, pre2Tr.y, pre2AngDeg),
+                preAngDeg: pre2AngDeg,
+                postPivot: pivotOfBody(post2Tr.x, post2Tr.y, post2AngDeg),
+                postAngDeg: post2AngDeg,
+              });
+            }
+          }
+          recordOtherPropEndOfFrame(film, w2, otherInstancesW2, fr, ppm, true, OTHER_DYN_GROUP_STAGE1);
           const sup2 = isColliderSupported(w2, c2);
           const tr2 = b2.translation();
           const ang2 = b2.rotation() * RAD;
@@ -2058,6 +2904,20 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
               propSimEnd,
               makeColliderDesc: makeProjColliderDesc,
             };
+            otherPropSpecsAtImpact = otherInstancesW2.map((inst) => {
+              const otr = inst.rb.translation();
+              const ol = inst.rb.linvel();
+              return {
+                ...inst.spec,
+                initPivot: [otr.x * ppm, otr.y * ppm] as V2,
+                initAngle: inst.rb.rotation() * RAD,
+                initVxPx: ol.x * ppm,
+                initVyPx: ol.y * ppm,
+                initAngVelDeg: inst.rb.angvel() * RAD,
+                touched: inst.touched,
+                firstTouchFrame: inst.firstTouchFrame,
+              };
+            });
           }
           propPoses[fr] = {
             frame: fr,
@@ -2068,6 +2928,13 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
             vy: lv2.y * ppm,
             supported: sup2,
           };
+        }
+        for (const inst of otherInstancesW2) {
+          if (inst.touched && inst.spec.dynamic) {
+            const merged = finalSecondaryPropPoses.get(inst.spec.id) ?? new Array(N);
+            for (let fr = smp.fr; fr < N; fr++) if (inst.poses[fr]) merged[fr] = inst.poses[fr];
+            finalSecondaryPropPoses.set(inst.spec.id, merged);
+          }
         }
       } finally {
         w2.free();
@@ -2124,8 +2991,6 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     const dirLocal = impactDir * sign; // +1 = đẩy về phía trước mặt nhân vật, −1 = đẩy ngược ra sau lưng
 
     if (reaction === 'recover') {
-      // Bước bù vật lý: thân bắt đầu trôi đúng bằng vận tốc sau va v0 = J / m (liên tục vận tốc tại frame va) rồi
-      // giảm tốc đều về 0 trên quãng D ⇒ T = 2D / v0 (không thời lượng cứng theo frame).
       const v0 = (impulseNs / mChar) * ppm;
       const D = Math.abs(recoveryDisplacementPx);
       const durF = Math.max(1, (2 * D / v0) * fps);
@@ -2138,7 +3003,6 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       }
       const lift = rig.data.gait?.liftRatio ?? 0.14;
       const steps = synthesizeSteps(charXs, impactFrame, [legs[0]!.restSole[0], legs[1]!.restSole[0]], sign, c.scale, legL, lift);
-      // Khép các chân còn lệch về đúng thế đứng nghỉ quanh recFinalRootX để trả quyền điều khiển liên tục tại controlEnd.
       const charSurfT = terrainOf(charSurf);
       const restX = [0, 1].map((k) => charSurfT.xAt(charSurfT.arc(recFinalRootX) + sign * c.scale * legs[k]!.restSole[0]));
       const w0 = Math.min(stopFrame, N);
@@ -2173,8 +3037,6 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         }
         ov[fr] = { mode: 'recover', rootX: charXs[fr]!, fx: sign, boneOffsets, feet: steps[fr] };
       }
-      // "Khả năng đặt chân để hồi phục" (PLAN Đợt 5): thử tư thế thật của chính rig; không kịp bước ⇒ ngã.
-      // Kiểm cả các pha lẻ giữa hai frame (δ ∈ {0.2, 0.4, 0.6, 0.8}) để loại bỏ hiện tượng lọt đỉnh tốc độ góc do lấy mẫu nguyên frame.
       const probeTo = spec.handover ? recControlEnd : Math.min(N, recControlEnd + fps);
       let fault = probeCharacterMotion(film, ci, ov, impactFrame - 1, probeTo);
       const subProbeEnd = Math.min(overrideEnd, stopFrame + 2);
@@ -2216,7 +3078,7 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
 
     if (reaction === 'brace') {
       const amp = clamp(impulseNs / balance.braceImpulseNs, 0.35, 1);
-      const tau = 0.22; // đỉnh giật mượt ở 0.22 s rồi tắt dần
+      const tau = 0.22;
       const fadeStart = impactFrame + Math.round(3 * tau * fps);
       controlEnd = Math.min(N, fadeStart + INTERACTION_SETTLE_FRAMES);
       finalRootX = preChar.root[0];
@@ -2232,10 +3094,24 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         }
         charOverrides[fr] = { mode: 'brace', boneOffsets };
       }
+      for (const stp of postImpactBystanderSteps) {
+        bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
+      }
     } else if (reaction === 'recover') {
       const overrideEnd = spec.handover ? controlEnd : N;
       for (let fr = impactFrame; fr < overrideEnd; fr++) charOverrides[fr] = recoverOverrides![fr];
+      for (const stp of postImpactBystanderSteps) {
+        bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
+      }
     } else if (reaction === 'fall') {
+      // Với ngã ragdoll, chỉ kiểm các bước con sau va thuộc chính `impactFrame` (trước khi bàn giao sang simulateArticulatedFall ở impactFrame + 1),
+      // còn từ `impactFrame + 1` trở đi `simulateArticulatedFall` trực tiếp quét bystander và va đạo cụ trên quỹ đạo thật của `projRb`.
+      for (const stp of postImpactBystanderSteps) {
+        if (stp.fr === impactFrame) {
+          bystanderGuard.checkStep(stp.fr, stp.sub1Based, stp.t0, stp.t1, stp.prePivot, stp.preAngDeg, stp.postPivot, stp.postAngDeg);
+        }
+      }
+      finalPropContacts = finalPropContacts.filter((ev) => ev.frame <= impactFrame);
       controlEnd = N;
       const preImpactState = characterState(film, ci, impactFrame, undefined, true);
       const fall = simulateArticulatedFall(
@@ -2250,6 +3126,8 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
         impactHeightRatio,
         impulseNs,
         fallProjInit,
+        otherPropSpecsAtImpact,
+        bystanderGuard,
       );
       minFloorClearancePx = fall.minFloorClearancePx;
       maxPoseCorrectionPx = fall.maxPoseCorrectionPx;
@@ -2261,6 +3139,36 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
       for (const [fr, pp] of fall.propPoses) {
         propPoses[fr] = pp;
       }
+      finalPropContacts.push(...fall.propContacts);
+      // Hợp nhất quỹ đạo các đạo cụ động bị chạm trước hoặc sau khi mục tiêu ngã.
+      const fallSecIds = new Set([...finalSecondaryPropPoses.keys(), ...fall.secondaryPropPoses.keys()]);
+      for (const secId of fallSecIds) {
+        const preArr = finalSecondaryPropPoses.get(secId);
+        const postArr = fall.secondaryPropPoses.get(secId);
+        const merged: (PropFramePose | undefined)[] = new Array(N);
+        if (preArr) {
+          for (let fr = 0; fr <= impactFrame; fr++) if (preArr[fr]) merged[fr] = preArr[fr];
+        } else if (postArr) {
+          const origSpec = otherPropSpecs.find((s) => s.id === secId);
+          if (origSpec) {
+            for (let fr = spec.launchFrame; fr <= impactFrame; fr++) {
+              merged[fr] = {
+                frame: fr,
+                x: origSpec.initPivot[0],
+                y: origSpec.initPivot[1],
+                angle: origSpec.initAngle,
+                vx: origSpec.initVxPx,
+                vy: origSpec.initVyPx,
+                supported: true,
+              };
+            }
+          }
+        }
+        if (postArr) {
+          for (let fr = impactFrame + 1; fr < N; fr++) if (postArr[fr]) merged[fr] = postArr[fr];
+        }
+        finalSecondaryPropPoses.set(secId, merged);
+      }
     }
   }
 
@@ -2270,6 +3178,8 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
     prop: p.id,
     character: c.id,
     propPoses,
+    ...(finalSecondaryPropPoses.size > 0 ? { secondaryPropPoses: finalSecondaryPropPoses } : {}),
+    ...(finalPropContacts.length > 0 ? { propContacts: finalPropContacts } : {}),
     charOverrides,
     impact: {
       samePlane,

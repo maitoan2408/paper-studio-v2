@@ -85,6 +85,15 @@ export interface PhysicsBakeRecord {
       prop: string;
       poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
     }[];
+    /** Các sự kiện tiếp xúc vật lý giữa đạo cụ phóng/tương tác và đạo cụ khác cùng mặt phẳng (lược bỏ khi rỗng). */
+    propContacts?: {
+      prop: string;
+      dynamic: boolean;
+      frame: number;
+      substep: number;
+      point: [number, number];
+      impulseNs: number;
+    }[];
     /** Trạng thái nhân vật do tương tác điều khiển (đẩy/kéo/bước bù: rootX; ngã: root + góc mọi xương) — audit bắt sửa pose ragdoll. */
     characterPoses: CharacterPoseRecord[];
   }[];
@@ -163,6 +172,20 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
                   .filter((q): q is NonNullable<typeof q> => q !== undefined)
                   .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
               })),
+            }
+          : {}),
+        ...(b.propContacts && b.propContacts.length > 0
+          ? {
+              propContacts: [...b.propContacts]
+                .sort((a, b2) => a.frame - b2.frame || a.substep - b2.substep || (a.prop < b2.prop ? -1 : a.prop > b2.prop ? 1 : 0))
+                .map((c) => ({
+                  prop: c.prop,
+                  dynamic: c.dynamic,
+                  frame: c.frame,
+                  substep: c.substep,
+                  point: [z0(c.point[0]), z0(c.point[1])] as [number, number],
+                  impulseNs: z0(c.impulseNs),
+                })),
             }
           : {}),
         characterPoses: b.charOverrides.flatMap((o, frame) => {

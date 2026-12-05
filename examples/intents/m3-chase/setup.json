@@ -189,8 +189,8 @@
     {
       "id": "lantern-fall",
       "asset": "lantern",
-      "x": 560,
-      "y": 620,
+      "x": 390,
+      "y": 650,
       "scale": 0.92,
       "rotation": 0,
       "depth": 1,

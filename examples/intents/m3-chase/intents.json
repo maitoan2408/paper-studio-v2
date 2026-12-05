@@ -58,10 +58,10 @@
     "prop": "lantern-fall",
     "target": "tam",
     "velocity": [
-      -260,
-      -120
+      160,
+      -300
     ],
-    "angularVel": 60,
+    "angularVel": -45,
     "plane": "main",
     "onto": "ledge",
     "body": {
