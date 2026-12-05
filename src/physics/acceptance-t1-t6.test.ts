@@ -24,12 +24,15 @@ import { loadArtPack } from '../schema/art-pack.ts';
 import { loadFilm, loadPackMotion, validateFilm, type Film, type FilmData } from '../schema/film.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
 import { compilePhysicsIntents, type PhysicsIntent } from '../motion/intent.ts';
-import { jumpPlans } from '../motion/jump.ts';
 import { propOutlineArt } from '../motion/load.ts';
-import { rigLegLength } from '../motion/walk.ts';
 import { dropBake, SUBSTEPS } from './drop.ts';
 import { bodyParts, intersects } from './hits.ts';
 import { interactionBake, MAX_IMPACT_SPEED_MPS } from './interact.ts';
+import { auditFilmOverlaps } from '../audit/overlap-oracle.ts';
+import {
+  measureCharacterJumpFromSceneFrames,
+  measurePropFreeFallFromSceneFrames,
+} from '../audit/ballistic-oracle.ts';
 
 const samplePack = loadArtPack('assets/sample-m0');
 const demoPack = loadArtPack('assets/demo-cast');
@@ -90,9 +93,11 @@ test('T1 — Vật rơi từ trên cao: Tam & Lan, chậu & đèn, bàn & sàn, 
   assert.ok(bTable.restFrame > bTable.landFrame && bTable.landFrame > bTable.releaseFrame);
 
   // Hoán đổi đạo cụ/mặt đỡ giữa Tam & Lan qua workflow intent: Tam thả đèn xuống bàn & Lan thả chậu xuống sàn
-  for (const [who, scale, propAsset, onto, surfY] of [
-    ['tam', 1.38, 'lantern', 'bench', 120],
-    ['lan', 1.08, 'plant', 'floor', 0],
+  // Phép đo độc lập trên SceneFrame: khe hở đáy khung đã xoay so với mặt đích ≤ 0.5 px (thay cho dung sai 90 px cũ!) + khớp g_fit!
+  const gBench = 9.81 * 140;
+  for (const [who, scale, propAsset, onto] of [
+    ['tam', 1.38, 'lantern', 'bench'],
+    ['lan', 1.08, 'plant', 'floor'],
   ] as const) {
     const s = baseStage(280);
     s.stage.surfaces.push(
@@ -112,7 +117,14 @@ test('T1 — Vật rơi từ trên cao: Tam & Lan, chậu & đèn, bàn & sàn, 
     );
     assert.equal(res.status, 'SUCCESS', `${who} drop ${propAsset} onto ${onto}: ${res.steps.at(-1)?.reason}`);
     const db = dropBake(res.film!, 'drop-2');
-    assert.ok(Math.abs(db.poses.at(-1)!.y - surfY) < 90, `${who} settled near ${onto}`);
+    const scAudit = measurePropFreeFallFromSceneFrames(res.film!, 'item', onto, db.releaseFrame);
+    assert.ok(
+      Math.abs(scAudit.settledBoxBottomGapPx) <= 0.5,
+      `${who} settled bottom gap ${scAudit.settledBoxBottomGapPx.toFixed(4)} px > 0.5 px on ${onto}`,
+    );
+    assert.ok(Math.abs(scAudit.fit.gFitPxPerSec2 - gBench) / gBench <= 0.005);
+    assert.ok(scAudit.postRestMaxJitterPx < 1e-9);
+    assert.equal(auditFilmOverlaps(res.film!).passed, true);
   }
 
   // 2. Rơi tự do từ 2 độ cao (trong đó có độ cao lớn ~820 px = 5.85 m):
@@ -165,6 +177,16 @@ test('T1 — Vật rơi từ trên cao: Tam & Lan, chậu & đèn, bàn & sàn, 
     // Độc lập khối lượng tuyệt đối & khớp công thức rơi tự do trong độ phân giải bước con (~1/192 s)
     assert.ok(Math.abs(tSim1 - tSim26) < 1e-4, `mass independence violated at h0=${h0.toFixed(1)}: 1kg=${tSim1}s vs 26kg=${tSim26}s`);
     assert.ok(Math.abs(tSim1 - tFormula) <= 2 / (24 * SUBSTEPS), `fall time ${tSim1.toFixed(4)}s vs formula ${tFormula.toFixed(4)}s (sqrt(2h/g)=${tFreefall.toFixed(4)}s)`);
+
+    const sc1 = measurePropFreeFallFromSceneFrames(r1.film, 'box-prop', 'floor', r1.bake.releaseFrame);
+    const sc26 = measurePropFreeFallFromSceneFrames(r26.film, 'box-prop', 'floor', r26.bake.releaseFrame);
+    assert.equal(sc1.visualTouchdownFrame, sc26.visualTouchdownFrame, 'SceneFrame visual touchdown must be mass-independent');
+    assert.ok(Math.abs(sc1.fit.gFitPxPerSec2 - gPx) / gPx <= 0.005, `SceneFrame gFit=${sc1.fit.gFitPxPerSec2} vs ${gPx}`);
+    assert.ok(sc1.fit.rSquaredY > 0.99999);
+    assert.ok(Math.abs(sc1.settledBoxBottomGapPx) <= 0.5);
+    assert.ok(Math.abs(sc26.settledBoxBottomGapPx) <= 0.5);
+    assert.equal(auditFilmOverlaps(r1.film).passed, true);
+    assert.equal(auditFilmOverlaps(r26.film).passed, true);
 
     // Kiểm tra độ lún ≤ 0.5 px trên TOÀN BỘ các frame & bước con (kể cả cú rơi cao ~820 px!) + độ cao nảy ≈ e²·h + 0 rung khi nghỉ
     const asset = r1.film.assets.get('plant')!;
@@ -438,7 +460,8 @@ test('T2 — Đạn và vật bay nhanh: 2.028 ca (1..600 m/s, mỗi 500 px/s ×
   }
 });
 
-test('T3 — Nhảy jumpTo: 2 khe × 2 cao độ × Tam & Lan, khớp ném xiên, chân rời đất pha bay, không xuyên sàn, từ chối khe rộng/vật chắn & allowEdgeFall', () => {
+test('T3 — Nhảy jumpTo: 2 khe × 2 cao độ × Tam & Lan, khớp parabol đạn đạo độc lập từ SceneFrame, chân rời đất pha bay, không xuyên sàn, từ chối khe rộng/vật chắn & allowEdgeFall', () => {
+  const gWorld = 9.81 * 140;
   for (const charId of ['tam', 'lan'] as const) {
     const scale = charId === 'tam' ? 1.3 : 1.08;
     for (const gap of [140, 260]) {
@@ -459,29 +482,32 @@ test('T3 — Nhảy jumpTo: 2 khe × 2 cao độ × Tam & Lan, khớp ném xiên
         );
         assert.equal(res.status, 'SUCCESS', `${charId} gap=${gap} elev=${elev}`);
         const f = res.film!;
-        const plan = jumpPlans(f, 0, rigLegLength(f, 0))[0]!;
-        const tSim = plan.airFrames / 24;
-        const yEndFormula = plan.takeoffHipY + plan.vy0 * tSim - 0.5 * plan.gPx * tSim * tSim;
-        const apexFormula = plan.takeoffHipY + (plan.vy0 * plan.vy0) / (2 * plan.gPx);
-        assert.ok(Math.abs(yEndFormula - plan.landHipY) < 1e-6);
 
-        let maxHipSim = -Infinity;
-        for (let fr = plan.airStart; fr <= plan.airEnd; fr++) {
-          const st = characterState(f, 0, fr);
-          maxHipSim = Math.max(maxHipSim, st.root[1]);
-          if (fr > plan.airStart && fr < plan.airEnd) {
-            const gnd = fr < (plan.airStart + plan.airEnd) / 2 ? 0 : elev;
-            assert.ok(contactWorld(f, 0, fr, 'sole.l', st)[1] - gnd > 0.5, 'left foot airborne');
-            assert.ok(contactWorld(f, 0, fr, 'sole.r', st)[1] - gnd > 0.5, 'right foot airborne');
-          }
-        }
-        assert.ok(Math.abs(apexFormula - maxHipSim) <= 2.0, `apex ${maxHipSim} vs ${apexFormula}`);
+        // Kiểm chứng ĐỘC LẬP trực tiếp trên SceneFrame (không tự chứng qua jumpPlans nội bộ!):
+        //  1) Gia tốc parabol khớp OLS g_fit = -2a phải bằng 9.81 * 140 = 1373.4 px/s² (sai số ≤ 0.3%)
+        //  2) Chuyển động ngang tuyến tính đều & chuyển động đứng parabol chuẩn (R² > 0.999999, sai số dư < 0.05 px)
+        //  3) Quan hệ thời gian bay T, vận tốc giậm vy0 và đỉnh bay h_apex thoả phương trình ném xiên vật lý chuẩn với gWorld
+        //  4) Cả hai đế giày trên sprite rời đất suốt pha bay (> 0.5 px) và không lún sàn khi đáp (≥ -0.5 px)
+        const jAudit = measureCharacterJumpFromSceneFrames(f, charId);
+        assert.ok(
+          Math.abs(jAudit.fit.gFitPxPerSec2 - gWorld) / gWorld <= 0.003,
+          `${charId} gap=${gap} elev=${elev}: gFit=${jAudit.fit.gFitPxPerSec2.toFixed(2)} vs world g=${gWorld}`,
+        );
+        assert.ok(jAudit.fit.rSquaredY > 0.999999);
+        assert.ok(jAudit.fit.maxResidualYPx < 0.05);
+        assert.ok(jAudit.fit.maxResidualXPx < 0.05);
 
-        for (let fr = plan.airEnd; fr <= plan.end; fr++) {
-          const st = characterState(f, 0, fr);
-          assert.ok(contactWorld(f, 0, fr, 'sole.l', st)[1] >= elev - 0.5);
-          assert.ok(contactWorld(f, 0, fr, 'sole.r', st)[1] >= elev - 0.5);
-        }
+        const T = jAudit.flightDurationSec;
+        const yStart = jAudit.fit.y0FitPx;
+        const yEnd = jAudit.fit.a * T * T + jAudit.fit.b * T + jAudit.fit.c;
+        const vy0Analytic = (yEnd - yStart + 0.5 * gWorld * T * T) / T;
+        const apexAnalytic = yStart + (vy0Analytic * vy0Analytic) / (2 * gWorld);
+        assert.ok(Math.abs(jAudit.fit.vy0FitPxPerSec - vy0Analytic) <= 0.5);
+        assert.ok(Math.abs(jAudit.fit.apexFitPx - apexAnalytic) <= 0.5);
+
+        assert.ok(jAudit.minAirborneSoleClearancePx > 0.5, 'both soles must clear ground during flight');
+        assert.ok(jAudit.minPostLandSoleClearancePx >= -0.5, 'soles must not penetrate landing surface');
+        assert.equal(auditFilmOverlaps(f).passed, true);
       }
     }
   }
