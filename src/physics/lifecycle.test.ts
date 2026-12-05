@@ -240,5 +240,40 @@ test('U1 fail-closed: INTERACTION_PROP_MOVING, PHYSICS_PICKUP_NOT_AT_REST & INTE
     assert.equal(res.status, 'FAILED');
     assert.equal(res.steps[0]!.code, 'INTERACTION_CROSS_PLANE', res.steps[0]!.reason);
   }
+
+  // 4. Test âm tính giữ dữ liệu cũ ở 3996afe (`launch-slow` khai `target: 'lan'` trong khi `tam` đứng ở x=-435 vươn tay vào đường rơi của `item-1` ở x=-260):
+  //    phải bị từ chối với IMPACT_PATH_HITS_CHARACTER kèm đúng id nhân vật ("tam"), bộ phận cơ thể và frame.
+  {
+    const setup = baseSetup('lantern', 2.0);
+    setup.props[0]!.x = -260;
+    setup.props[0]!.y = 320;
+    delete setup.props[0]!.on;
+    const res = compilePhysicsIntents(setup, [
+      {
+        id: 'launch-slow-legacy',
+        type: 'impact',
+        prop: 'item-1',
+        target: 'lan',
+        start: 20,
+        velocity: [5, 0],
+        onto: 'bench',
+        allowMiss: true,
+        body: { friction: 0.1, restitution: 0.5, massKg: 2.0 },
+      },
+      {
+        id: 'pick-midair',
+        type: 'pickUp',
+        character: 'tam',
+        prop: 'item-1',
+        start: 2,
+        hand: 'l',
+        durationFrames: 68,
+      },
+    ]);
+    assert.equal(res.status, 'FAILED');
+    assert.equal(res.steps[1]!.code, 'IMPACT_PATH_HITS_CHARACTER', res.steps[1]!.reason);
+    const reason = res.steps[1]!.reason ?? '';
+    assert.match(reason, /character "tam" \([a-z.-]+\) at frame \d+/, `expected character "tam", bone and frame in reason: ${reason}`);
+  }
 });
 
