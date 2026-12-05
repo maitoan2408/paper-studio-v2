@@ -1226,6 +1226,7 @@ interface ImpactOtherPropSpec {
   simEnd: number;
   trisPx: Tri2[];
   totalAreaPx2: number;
+  maxRadiusPx: number;
   touched?: boolean;
   firstTouchFrame?: number;
 }
@@ -1358,6 +1359,15 @@ function collectImpactOtherProps(
     if (totalAreaPx2 < 1) {
       fail('PHYSICS_COLLIDER', `film.interactions(${spec.id})`, `other prop "${q.id}" solid collider has degenerate area`);
     }
+    let maxRadiusPx = 4;
+    for (const [ta, tb, tc] of trisPx) {
+      maxRadiusPx = Math.max(
+        maxRadiusPx,
+        Math.hypot(ta[0], ta[1]),
+        Math.hypot(tb[0], tb[1]),
+        Math.hypot(tc[0], tc[1]),
+      );
+    }
 
     out.push({
       id: q.id,
@@ -1373,6 +1383,7 @@ function collectImpactOtherProps(
       simEnd: nextGripFrameOf(film, q.id, spec.launchFrame),
       trisPx,
       totalAreaPx2,
+      maxRadiusPx,
     });
   }
   return out;
@@ -1418,6 +1429,12 @@ function spawnOtherPropsInWorld(
     .filter((s) => startFrame < s.simEnd)
     .map((s) => {
       const kinematicNow = s.dynamic && startFrame < s.activePushEnd;
+      const startsAtRest =
+        s.dynamic &&
+        !kinematicNow &&
+        !s.touched &&
+        Math.hypot(s.initVxPx, s.initVyPx) < 1e-6 &&
+        Math.abs(s.initAngVelDeg) < 1e-6;
       const rbDesc = !s.dynamic
         ? RAPIER.RigidBodyDesc.fixed()
         : kinematicNow
@@ -1426,10 +1443,11 @@ function spawnOtherPropsInWorld(
               .setLinvel(s.initVxPx / ppm, s.initVyPx / ppm)
               .setAngvel(s.initAngVelDeg * DEG)
               .setCcdEnabled(ccdEnabled)
-              .setCanSleep(false);
+              .setCanSleep(!s.touched);
       rbDesc.setTranslation(s.initPivot[0] / ppm, s.initPivot[1] / ppm).setRotation(s.initAngle * DEG);
       const rb = world.createRigidBody(rbDesc);
       const cols = attachPropTriangles(world, rb, s, ppm, s.dynamic ? dynGroups : staticGroups);
+      if (startsAtRest) rb.sleep();
       return {
         spec: s,
         rb,
@@ -1454,51 +1472,63 @@ function stepOtherPropContacts(
   outContacts: PropContactEvent[],
 ): void {
   if (instances.length === 0 || sourceCols.length === 0) return;
+  const primaryHandles = new Set(sourceCols.map((c) => c.handle));
   const activeSources = [...sourceCols];
+  const colOwner = new Map<number, OtherPropInstance>();
   for (const inst of instances) {
+    if (fr >= inst.spec.simEnd) continue;
+    for (const c of inst.cols) colOwner.set(c.handle, inst);
     if (inst.touched && inst.spec.dynamic) activeSources.push(...inst.cols);
   }
+  if (colOwner.size === 0) return;
   const sourceHandles = new Set(activeSources.map((c) => c.handle));
+  const accByInst = new Map<OtherPropInstance, { imp: number; wx: number; wy: number }>();
+
+  for (const srcCol of activeSources) {
+    const srcOwner = colOwner.get(srcCol.handle);
+    world.contactPairsWith(srcCol, (dstCol) => {
+      const inst = colOwner.get(dstCol.handle);
+      if (!inst || inst === srcOwner) return;
+      // Giữa 2 đạo cụ thứ cấp đều đã touched: chỉ tính một chiều mỗi cặp để không nhân đôi xung lực trên cùng inst.
+      if (sourceHandles.has(dstCol.handle) && !primaryHandles.has(srcCol.handle) && srcOwner && srcOwner.spec.id > inst.spec.id) {
+        return;
+      }
+      const qTr = inst.rb.translation();
+      const qRot = inst.rb.rotation();
+      const cosR = Math.cos(qRot);
+      const sinR = Math.sin(qRot);
+      world.contactPair(srcCol, dstCol, (m, flipped) => {
+        for (let k = 0; k < m.numContacts(); k++) {
+          const jn = m.contactImpulse(k);
+          if (jn <= 0) continue;
+          const lp = flipped ? m.localContactPoint1(k) : m.localContactPoint2(k);
+          if (!lp) continue;
+          const wx = (qTr.x + lp.x * cosR - lp.y * sinR) * ppm;
+          const wy = (qTr.y + lp.x * sinR + lp.y * cosR) * ppm;
+          let acc = accByInst.get(inst);
+          if (!acc) {
+            acc = { imp: 0, wx: 0, wy: 0 };
+            accByInst.set(inst, acc);
+          }
+          acc.imp += jn;
+          acc.wx += wx * jn;
+          acc.wy += wy * jn;
+        }
+      });
+    });
+  }
 
   for (const inst of instances) {
     if (fr >= inst.spec.simEnd) continue;
-    const ownHandles = new Set(inst.cols.map((c) => c.handle));
-    let impSum = 0;
-    let wxWeighted = 0;
-    let wyWeighted = 0;
-    const qTr = inst.rb.translation();
-    const qRot = inst.rb.rotation();
-    const cosR = Math.cos(qRot);
-    const sinR = Math.sin(qRot);
-
-    for (const srcCol of activeSources) {
-      if (ownHandles.has(srcCol.handle)) continue;
-      for (const dstCol of inst.cols) {
-        if (sourceHandles.has(dstCol.handle) && !sourceCols.some((c) => c.handle === srcCol.handle)) {
-          if (inst.spec.id <= '') continue;
-        }
-        world.contactPair(srcCol, dstCol, (m, flipped) => {
-          for (let k = 0; k < m.numContacts(); k++) {
-            const jn = m.contactImpulse(k);
-            if (jn <= 0) continue;
-            const lp = flipped ? m.localContactPoint1(k) : m.localContactPoint2(k);
-            if (!lp) continue;
-            const wx = (qTr.x + lp.x * cosR - lp.y * sinR) * ppm;
-            const wy = (qTr.y + lp.x * sinR + lp.y * cosR) * ppm;
-            impSum += jn;
-            wxWeighted += wx * jn;
-            wyWeighted += wy * jn;
-          }
-        });
-      }
-    }
-
-    if (impSum > 1e-4) {
+    const acc = accByInst.get(inst);
+    const impSum = acc?.imp ?? 0;
+    if (impSum > 1e-4 && acc) {
       if (!inst.touched) {
         inst.touched = true;
         inst.firstTouchFrame = Math.min(inst.firstTouchFrame, fr);
+        if (inst.spec.dynamic) inst.rb.wakeUp();
       }
-      const pt: V2 = [wxWeighted / impSum, wyWeighted / impSum];
+      const pt: V2 = [acc.wx / impSum, acc.wy / impSum];
       const ep = inst.activeEpisode;
       if (!ep) {
         const created: PropContactEvent = {
@@ -1545,17 +1575,21 @@ function recordOtherPropEndOfFrame(
         const curPose = cache.get(film)?.propByFrame.get(inst.spec.id)?.[fr];
         const tr = inst.rb.translation();
         const rot = inst.rb.rotation();
+        const vx0 = curPose?.vx ?? 0;
+        const vy0 = curPose?.vy ?? 0;
+        const sleepNow = !inst.touched && Math.hypot(vx0, vy0) < 1e-6;
         world.removeRigidBody(inst.rb);
         const dynRb = world.createRigidBody(
           RAPIER.RigidBodyDesc.dynamic()
             .setTranslation(curPose ? curPose.x / ppm : tr.x, curPose ? curPose.y / ppm : tr.y)
             .setRotation(curPose ? curPose.angle * DEG : rot)
-            .setLinvel((curPose?.vx ?? 0) / ppm, (curPose?.vy ?? 0) / ppm)
+            .setLinvel(vx0 / ppm, vy0 / ppm)
             .setCcdEnabled(ccdEnabled)
-            .setCanSleep(false),
+            .setCanSleep(!inst.touched),
         );
         inst.rb = dynRb;
         inst.cols = attachPropTriangles(world, dynRb, inst.spec, ppm, dynGroups);
+        if (sleepNow) dynRb.sleep();
         inst.kinematicNow = false;
       } else {
         const nextPose = cache.get(film)?.propByFrame.get(inst.spec.id)?.[fr + 1];
@@ -1566,10 +1600,23 @@ function recordOtherPropEndOfFrame(
       }
     }
     if (inst.spec.dynamic) {
+      if (!inst.touched && inst.rb.isSleeping()) {
+        const tr = inst.rb.translation();
+        inst.poses[fr] = {
+          frame: fr,
+          x: tr.x * ppm,
+          y: tr.y * ppm,
+          angle: inst.rb.rotation() * RAD,
+          vx: 0,
+          vy: 0,
+          supported: true,
+        };
+        continue;
+      }
       const tr = inst.rb.translation();
       const ang = inst.rb.rotation() * RAD;
       const lv = inst.rb.linvel();
-      const sup = inst.cols.some((col) => isColliderSupported(world, col));
+      const sup = inst.touched ? inst.cols.some((col) => isColliderSupported(world, col)) : true;
       inst.poses[fr] = {
         frame: fr,
         x: tr.x * ppm,
@@ -1664,7 +1711,7 @@ function createBystanderSweepGuard(
     maxX: number;
     minY: number;
     maxY: number;
-    tris: Tri2[];
+    getTris: () => Tri2[];
   }
   interface CharSil {
     oj: number;
@@ -1676,15 +1723,29 @@ function createBystanderSweepGuard(
     bones: BoneSil[];
   }
 
-  const silCache = new Map<string, CharSil | null>();
+  const silCache = new Map<number, CharSil | null>();
+  const maxFr = film.data.output.durationFrames - 1;
+  const stride = maxFr + 1;
+  const surfPlaneMap = new Map(film.data.stage.surfaces.map((s) => [s.id, s.plane ?? 'main']));
+  const stateCache = new Map<number, ReturnType<typeof characterState>>();
+  const getState = (oj: number, clampedFr: number) => {
+    const k = oj * stride + clampedFr;
+    let s = stateCache.get(k);
+    if (!s) {
+      s = characterState(film, oj, clampedFr);
+      stateCache.set(k, s);
+    }
+    return s;
+  };
+
   const getSil = (oj: number, fr: number): CharSil | null => {
-    const clampedFr = clamp(fr, 0, film.data.output.durationFrames - 1);
-    const key = `${oj}:${clampedFr}`;
+    const clampedFr = clamp(fr, 0, maxFr);
+    const key = oj * stride + clampedFr;
     if (silCache.has(key)) return silCache.get(key)!;
     const oc = film.data.characters[oj]!;
-    const st = characterState(film, oj, clampedFr);
+    const st = getState(oj, clampedFr);
     const surfId = st.walk.surfaceId ?? oc.on;
-    const oPlane = film.data.stage.surfaces.find((s) => s.id === surfId)?.plane ?? 'main';
+    const oPlane = surfPlaneMap.get(surfId) ?? 'main';
     if (oPlane !== projPlane) {
       silCache.set(key, null);
       return null;
@@ -1704,58 +1765,82 @@ function createBystanderSweepGuard(
     let cMaxY = -Infinity;
     const bones: BoneSil[] = [];
     for (const pt of fk) {
-      const artTris = assetSolidTrianglesArt(pt.asset);
-      if (artTris.length === 0) continue;
       const px = st.root[0] + st.fx * pt.pos[0] * sc;
       const py = st.root[1] + pt.pos[1] * sc;
       const sq = st.squash.get(pt.bone) ?? 1;
       const wAng = sgn * pt.angle;
+      const toW = (q: V2): V2 => {
+        const l = artToLocal(q, pt.asset.pivot);
+        const r = rotate([sgn * sq * sc * l[0], sc * l[1]], wAng);
+        return [px + paper * r[0], py + r[1]];
+      };
+      // Bao hộp thế giới từ 4 góc khung asset (mọi nét vẽ tô kín của asset đều nằm trong [0, width] × [0, height]).
+      const corners: V2[] = [
+        [0, 0],
+        [pt.asset.width, 0],
+        [pt.asset.width, pt.asset.height],
+        [0, pt.asset.height],
+      ];
       let bMinX = Infinity;
       let bMaxX = -Infinity;
       let bMinY = Infinity;
       let bMaxY = -Infinity;
-      const wTris: Tri2[] = [];
-      for (const [ta, tb, tc] of artTris) {
-        const toW = (q: V2): V2 => {
-          const l = artToLocal(q, pt.asset.pivot);
-          const r = rotate([sgn * sq * sc * l[0], sc * l[1]], wAng);
-          const wx = px + paper * r[0];
-          const wy = py + r[1];
-          if (wx < bMinX) bMinX = wx;
-          if (wx > bMaxX) bMaxX = wx;
-          if (wy < bMinY) bMinY = wy;
-          if (wy > bMaxY) bMaxY = wy;
-          return [wx, wy];
-        };
-        const wa = toW(ta);
-        const wb = toW(tb);
-        const wc = toW(tc);
-        if (triangleArea(wa, wb, wc) >= 0.05) {
-          wTris.push(ensureCcwTri(wa, wb, wc));
-        }
+      for (const qc of corners) {
+        const wc = toW(qc);
+        if (wc[0] < bMinX) bMinX = wc[0];
+        if (wc[0] > bMaxX) bMaxX = wc[0];
+        if (wc[1] < bMinY) bMinY = wc[1];
+        if (wc[1] > bMaxY) bMaxY = wc[1];
       }
-      if (wTris.length === 0) continue;
       if (bMinX < cMinX) cMinX = bMinX;
       if (bMaxX > cMaxX) cMaxX = bMaxX;
       if (bMinY < cMinY) cMinY = bMinY;
       if (bMaxY > cMaxY) cMaxY = bMaxY;
-      bones.push({ bone: pt.bone, minX: bMinX, maxX: bMaxX, minY: bMinY, maxY: bMaxY, tris: wTris });
+      let cachedTris: Tri2[] | null = null;
+      bones.push({
+        bone: pt.bone,
+        minX: bMinX,
+        maxX: bMaxX,
+        minY: bMinY,
+        maxY: bMaxY,
+        getTris: () => {
+          if (cachedTris) return cachedTris;
+          const artTris = assetSolidTrianglesArt(pt.asset);
+          const wTris: Tri2[] = [];
+          for (const [ta, tb, tc] of artTris) {
+            const wa = toW(ta);
+            const wb = toW(tb);
+            const wc = toW(tc);
+            if (triangleArea(wa, wb, wc) >= 0.05) {
+              wTris.push(ensureCcwTri(wa, wb, wc));
+            }
+          }
+          cachedTris = wTris;
+          return wTris;
+        },
+      });
     }
     const out: CharSil | null = bones.length > 0 ? { oj, charId: oc.id, minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY, bones } : null;
     silCache.set(key, out);
     return out;
   };
 
-  const interpBoneTris = (b0: BoneSil | undefined, b1: BoneSil, u: number): BoneSil => {
-    if (!b0 || u >= 1 - 1e-6) return b1;
-    if (u <= 1e-6) return b0;
-    if (b0.tris.length !== b1.tris.length) return u < 0.5 ? b0 : b1;
+  const interpBoneTris = (b0: BoneSil | undefined, b1: BoneSil, u: number): { bone: string; minX: number; maxX: number; minY: number; maxY: number; tris: Tri2[] } => {
+    const t1List = b1.getTris();
+    if (!b0 || u >= 1 - 1e-6) return { bone: b1.bone, minX: b1.minX, maxX: b1.maxX, minY: b1.minY, maxY: b1.maxY, tris: t1List };
+    const t0List = b0.getTris();
+    if (u <= 1e-6) return { bone: b0.bone, minX: b0.minX, maxX: b0.maxX, minY: b0.minY, maxY: b0.maxY, tris: t0List };
+    if (t0List.length !== t1List.length) {
+      return u < 0.5
+        ? { bone: b0.bone, minX: b0.minX, maxX: b0.maxX, minY: b0.minY, maxY: b0.maxY, tris: t0List }
+        : { bone: b1.bone, minX: b1.minX, maxX: b1.maxX, minY: b1.minY, maxY: b1.maxY, tris: t1List };
+    }
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    const tris: Tri2[] = b1.tris.map((t1, idx) => {
-      const t0 = b0.tris[idx]!;
+    const tris: Tri2[] = t1List.map((t1, idx) => {
+      const t0 = t0List[idx]!;
       const lv = (p0: V2, p1: V2): V2 => {
         const wx = p0[0] + (p1[0] - p0[0]) * u;
         const wy = p0[1] + (p1[1] - p0[1]) * u;
@@ -1770,6 +1855,47 @@ function createBystanderSweepGuard(
     return { bone: b1.bone, minX, maxX, minY, maxY, tris };
   };
 
+  // Cận trên bán kính vươn tối đa từ `root` tính thuần theo chuỗi khớp `rig.order` + neo `anchors` + kích thước `asset`
+  // (bất đẳng thức tam giác chính xác, không hằng số ma thuật) để lọc nhanh O(1) trước khi chạy FK và tam giác hóa.
+  const bystanderReachBoundPx = new Map<number, number>();
+  for (const oj of bystanderIndices) {
+    const oc = film.data.characters[oj]!;
+    const oRig = film.rigs.get(oc.pack)!;
+    const oPack = film.packs.get(oc.pack)!;
+    const chDef = oRig.data.characters.find((x) => x.id === oc.character)!;
+    const assetsOfBone = (boneId: string): Asset[] => {
+      const sk = chDef.skin[boneId];
+      if (!sk) return [];
+      const ids = [sk.default, ...Object.values(sk.variants ?? {})];
+      return ids.map((id) => oPack.assets.get(id)).filter((a): a is Asset => a !== undefined);
+    };
+    const chainReach = new Map<string, number>();
+    let maxReachArt = 0;
+    for (const b of oRig.order) {
+      let pivotReach = 0;
+      if (b.parent !== null && b.attach !== null) {
+        let maxStep = 0;
+        for (const pa of assetsOfBone(b.parent)) {
+          const anc = pa.anchors[b.attach];
+          if (anc) {
+            const loc = artToLocal(anc, pa.pivot);
+            maxStep = Math.max(maxStep, Math.hypot(loc[0], loc[1]));
+          }
+        }
+        pivotReach = (chainReach.get(b.parent) ?? 0) + maxStep;
+      }
+      chainReach.set(b.id, pivotReach);
+      let maxSelfCorner = 0;
+      for (const ba of assetsOfBone(b.id)) {
+        const dx = 1.5 * Math.max(ba.pivot[0], ba.width - ba.pivot[0]);
+        const dy = 1.5 * Math.max(ba.pivot[1], ba.height - ba.pivot[1]);
+        maxSelfCorner = Math.max(maxSelfCorner, Math.hypot(dx, dy));
+      }
+      maxReachArt = Math.max(maxReachArt, pivotReach + maxSelfCorner);
+    }
+    bystanderReachBoundPx.set(oj, oc.scale * maxReachArt + 2);
+  }
+
   return {
     hasBystanders: true,
     checkStep(fr, sub1Based, t0, t1, prePivot, preAngDeg, postPivot, postAngDeg) {
@@ -1777,8 +1903,21 @@ function createBystanderSweepGuard(
       const sMaxX = Math.max(prePivot[0], postPivot[0]) + projMaxRadiusPx;
       const sMinY = Math.min(prePivot[1], postPivot[1]) - projMaxRadiusPx;
       const sMaxY = Math.max(prePivot[1], postPivot[1]) + projMaxRadiusPx;
+      const cFr1 = clamp(fr, 0, maxFr);
+      const cFr0 = clamp(fr - 1, 0, maxFr);
 
       for (const oj of bystanderIndices) {
+        const oc = film.data.characters[oj]!;
+        const st1 = getState(oj, cFr1);
+        if ((surfPlaneMap.get(st1.walk.surfaceId ?? oc.on) ?? 'main') !== projPlane) continue;
+        const st0 = fr > 0 ? getState(oj, cFr0) : st1;
+        const bound = bystanderReachBoundPx.get(oj)!;
+        const rMinX = Math.min(st0.root[0], st1.root[0]) - bound;
+        const rMaxX = Math.max(st0.root[0], st1.root[0]) + bound;
+        const rMinY = Math.min(st0.root[1], st1.root[1]) - bound;
+        const rMaxY = Math.max(st0.root[1], st1.root[1]) + bound;
+        if (sMaxX < rMinX || sMinX > rMaxX || sMaxY < rMinY || sMinY > rMaxY) continue;
+
         const sil1 = getSil(oj, fr);
         if (!sil1) continue;
         const sil0 = fr > 0 ? getSil(oj, fr - 1) : sil1;
@@ -1806,7 +1945,13 @@ function createBystanderSweepGuard(
           const trisB = projTrisAt(pivB, angB);
 
           for (const b1 of sil1.bones) {
-            const bInterp = interpBoneTris(bone0Map.get(b1.bone), b1, tFrame);
+            const b0 = bone0Map.get(b1.bone);
+            const bBoxMinX = b0 ? Math.min(b0.minX, b1.minX) : b1.minX;
+            const bBoxMaxX = b0 ? Math.max(b0.maxX, b1.maxX) : b1.maxX;
+            const bBoxMinY = b0 ? Math.min(b0.minY, b1.minY) : b1.minY;
+            const bBoxMaxY = b0 ? Math.max(b0.maxY, b1.maxY) : b1.maxY;
+            if (sMaxX < bBoxMinX || sMinX > bBoxMaxX || sMaxY < bBoxMinY || sMinY > bBoxMaxY) continue;
+            const bInterp = interpBoneTris(b0, b1, tFrame);
             for (let ti = 0; ti < trisA.length; ti++) {
               const swept = convexHull([...trisA[ti]!, ...trisB[ti]!]);
               if (swept.length < 3) continue;

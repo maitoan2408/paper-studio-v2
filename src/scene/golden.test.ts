@@ -87,8 +87,9 @@ const GOLDEN: Record<string, string> = {
   // và chân bàn crate-1 (f369–378) ⇒ bị chặn bởi IMPACT_PATH_HITS_CHARACTER. Cập nhật dữ liệu lantern-fall sang [390, 650],
   // v=[160, -300], angularVel=-45: đèn va trúng Tam (IMPACT_FALL f346, nghỉ f413 trên ledge) rồi nảy qua mép bậc đáp yên dưới hố pit-floor
   // (x=-20,1, y=-80,8 tại f384), 0 px chồng lấn với Lan và crate-1; phim về đúng 480 frame.
-  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → mới 7280e7ca9bfd7f820c09e98d22a2e0634d39fd41ed975025ac0c04dcbd3cc272.
-  'm3-chase': '7280e7ca9bfd7f820c09e98d22a2e0634d39fd41ed975025ac0c04dcbd3cc272',
+  // Đồng bộ toàn bộ mặt đỡ cùng plane vào Stage 1 + đảo ngủ ban đầu cho đạo cụ thứ cấp tĩnh lặng:
+  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → mới 766a06f1381473a16e1b2d85d5146f5525df42ab78365c0b52f9abfb0f113650.
+  'm3-chase': '766a06f1381473a16e1b2d85d5146f5525df42ab78365c0b52f9abfb0f113650',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
