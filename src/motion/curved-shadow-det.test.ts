@@ -274,10 +274,10 @@ test('U3.4 sample.ts contactShadows: arch tilt, cliff-edge clamp, ragdoll torso 
   dCliff.characters = [dCliff.characters[0]!];
   dCliff.props = [
     { id: 'pot-ground', asset: 'plant', x: -240, y: 120, scale: 0.9, rotation: 0, depth: 1, on: 'cliff', massKg: 2.0 },
-    { id: 'lantern-air', asset: 'lantern', x: -150, y: 650, scale: 0.9, rotation: 0, depth: 1, massKg: 4.0 },
+    { id: 'lantern-air', asset: 'lantern', x: -150, y: 780, scale: 0.9, rotation: 0, depth: 1, massKg: 4.0 },
   ];
   dCliff.interactions = [
-    // Ném lantern-air bay ngang cao qua đầu Tam (y=650 > đỉnh đầu 592) từ trên mặt cliff (-150) vọt qua khe trống (-40..160) sang far-floor!
+    // Ném lantern-air bay ngang cao qua đầu Tam (y=780 > đỉnh đầu 712 trên mặt cliff y=120) từ (-150) vọt qua khe trống (-40..160) sang far-floor!
     { type: 'impact', id: 'fly-over', prop: 'lantern-air', target: 'tam', onto: 'far-floor', launchFrame: 2, velocity: [420, 60], body: { density: 1.5, friction: 0.5, restitution: 0.1 } },
   ];
   const fCliff = buildFilm(dCliff);
