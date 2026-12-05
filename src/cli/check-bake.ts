@@ -58,52 +58,120 @@ for (const src of physicsDirs) {
   if (!m0.physics?.bake) { console.log(`FAIL ${src}: manifest has no physics.bake`); failures++; continue; }
   const film = loadFilm(m0.film.path, 'assets');
   console.log(`== ${src} (${m0.film.id}) bake sha256=${m0.physics.bake.sha256}`);
+  const charPack = film.data.characters[0]?.pack;
+  const hasDrops = film.data.physics.length > 0;
+  const hasInteractions = (film.data.interactions?.length ?? 0) > 0;
   const cases: [string, (c: ReturnType<typeof copy>) => void, RegExp][] = [
     ['bake file missing', (c) => rmSync(c.bake), /AUDIT FAIL AUDIT_BAKE_FILE: .*physics-bake\.json — bake file is missing/],
     ['bake file corrupt (truncated JSON)', (c) => writeFileSync(c.bake, readFileSync(c.bake, 'utf8').slice(0, 200)), /AUDIT FAIL AUDIT_BAKE_FILE: .*not valid JSON/],
-    ['pose edited, SHA not updated', (c) => { const b = readJson(c.bake); b.drops[0].poses[3].x += 0.25; writeJson(c.bake, b); }, /AUDIT FAIL AUDIT_BAKE_HASH: /],
+    ['pose edited, SHA not updated', (c) => {
+      const b = readJson(c.bake);
+      if (b.drops.length > 0) b.drops[0].poses[Math.min(3, b.drops[0].poses.length - 1)].x += 0.25;
+      else b.interactions[0].poses[Math.min(3, b.interactions[0].poses.length - 1)].x += 0.25;
+      writeJson(c.bake, b);
+    }, /AUDIT FAIL AUDIT_BAKE_HASH: /],
     ['manifest physics set to null', (c) => { const m = readJson(c.manifest); m.physics = null; writeJson(c.manifest, m); }, /AUDIT FAIL AUDIT_BAKE_MISSING: /],
     ['manifest downgraded to v1 without physics', (c) => { const m = readJson(c.manifest); delete m.physics; m.schemaVersion = 1; writeJson(c.manifest, m); }, /AUDIT FAIL AUDIT_BAKE_MISSING: .*manifest v1/],
-    ['stale bake (restitution changed) re-hashed into manifest', (c) => {
-      // Biến thể phải là phim HỢP LỆ (validator đầy đủ, gồm PHYSICS_HITS_CHARACTER): thử các restitution cố định theo thứ
-      // tự, lấy giá trị đầu tiên nạp được (m3-collide với 0.12–0.2 làm đèn nảy trúng Lan — xem báo cáo việc 5).
+    ['stale bake (physics param changed) re-hashed into manifest', (c) => {
       let stale: ReturnType<typeof physicsBakeRecord> = null;
-      for (const r of [0.2, 0.3, 0.05]) {
+      if (hasDrops) {
+        for (const r of [0.2, 0.3, 0.05]) {
+          const raw = readJson(m0.film.path);
+          if (raw.physics[0].body.restitution === r) continue;
+          raw.physics[0].body.restitution = r;
+          const p = join(c.dir, 'variant.json');
+          writeJson(p, raw);
+          try {
+            stale = physicsBakeRecord(loadFilm(p, 'assets'));
+            console.log(`   variant: physics[0].body.restitution = ${r}`);
+            break;
+          } catch (e) {
+            if (!(e instanceof StudioError && e.code === 'PHYSICS_HITS_CHARACTER')) throw e;
+            console.log(`   variant restitution ${r} rejected (expected: character hit): ${e.message.slice(0, 120)}`);
+          }
+        }
+      } else if (hasInteractions) {
         const raw = readJson(m0.film.path);
-        if (raw.physics[0].body.restitution === r) continue;
-        raw.physics[0].body.restitution = r;
+        const it0 = raw.interactions[0];
+        if (it0.type === 'impact') {
+          it0.body.restitution = it0.body.restitution === 0.2 ? 0.05 : 0.2;
+          console.log(`   variant: interactions[0].body.restitution = ${it0.body.restitution}`);
+        } else {
+          it0.forceN = Math.max(20, it0.forceN - 10);
+          console.log(`   variant: interactions[0].forceN = ${it0.forceN}`);
+        }
         const p = join(c.dir, 'variant.json');
         writeJson(p, raw);
-        try {
-          stale = physicsBakeRecord(loadFilm(p, 'assets'));
-          console.log(`   variant: physics[0].body.restitution = ${r}`);
-          break;
-        } catch (e) {
-          // Chỉ bỏ qua lý do ĐÃ DỰ KIẾN (vật nảy trúng nhân vật — m3-collide 0.12–0.2); lỗi khác báo ngay.
-          if (!(e instanceof StudioError && e.code === 'PHYSICS_HITS_CHARACTER')) throw e;
-          console.log(`   variant restitution ${r} rejected (expected: character hit): ${e.message.slice(0, 120)}`);
-        }
+        stale = physicsBakeRecord(loadFilm(p, 'assets'));
       }
-      if (!stale) throw new Error('no valid restitution variant');
+      if (!stale) throw new Error('no valid physics variant');
       writeJson(c.bake, stale);
       const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(stale); writeJson(c.manifest, m);
     }, /AUDIT FAIL AUDIT_BAKE_STALE: .*\$\.inputs\.filmSha256/],
     ['pose edited AND re-hashed (manifest SHA updated)', (c) => {
       const b = readJson(c.bake);
-      const d = b.drops.find((x: any) => x.restFrame > x.releaseFrame) ?? b.drops[0];
-      const q = d.poses[Math.min(10, d.poses.length - 1)];
-      console.log(`   edit: ${d.id} frame ${q.frame} x ${q.x} -> ${q.x + 0.25}`);
-      q.x += 0.25;
+      if (b.drops.length > 0) {
+        const d = b.drops.find((x: any) => x.restFrame > x.releaseFrame) ?? b.drops[0];
+        const q = d.poses[Math.min(10, d.poses.length - 1)];
+        console.log(`   edit: ${d.id} frame ${q.frame} x ${q.x} -> ${q.x + 0.25}`);
+        q.x += 0.25;
+      } else {
+        const it = b.interactions[0];
+        const q = it.poses[Math.min(10, it.poses.length - 1)];
+        console.log(`   edit: ${it.id} frame ${q.frame} x ${q.x} -> ${q.x + 0.25}`);
+        q.x += 0.25;
+      }
       writeJson(c.bake, b);
       const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(b); writeJson(c.manifest, m);
       console.log(`   new bake sha256=${m.physics.bake.sha256}`);
-    }, /AUDIT FAIL AUDIT_BAKE_MISMATCH: .*\$\.drops\[[\w-]+\]\.poses\[frame \d+\]\.x — re-simulation gives /],
+    }, /AUDIT FAIL AUDIT_BAKE_MISMATCH: .*\$\.(drops|interactions)\[[\w-]+\]\.poses\[frame \d+\]\.x — re-simulation gives /],
     ['bake is JSON null, SHA updated', (c) => { writeFileSync(c.bake, 'null\n'); const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(null); writeJson(c.manifest, m); }, /AUDIT FAIL AUDIT_BAKE_FORMAT: .*physics-bake\.json \$ — bake root must be a JSON object, got null/],
     ['bake is a JSON number, SHA updated', (c) => { writeFileSync(c.bake, '42\n'); const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(42); writeJson(c.manifest, m); }, /AUDIT FAIL AUDIT_BAKE_FORMAT: .*\$ — bake root must be a JSON object, got number/],
     ['bake is a JSON array, SHA updated', (c) => { const b = [readJson(c.bake)]; writeJson(c.bake, b); const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(b); writeJson(c.manifest, m); }, /AUDIT FAIL AUDIT_BAKE_FORMAT: .*\$ — bake root must be a JSON object, got an array/],
-    ['action drop.events[0].t 0.3 → 0.301 (same trajectory), old bake', (c) => motionEdit(c, 'demo-cast', 'actions/drop.json', (j) => (j.events[0].t = 0.301)), /AUDIT FAIL AUDIT_BAKE_STALE: .*\$\.inputs\.motion\[demo-cast\]\.clips\[drop\]\.sha256/],
-    ['rig pelvis.maxDegPerFrame 12 → 13, old bake', (c) => motionEdit(c, 'demo-cast', 'rig.json', (j) => (j.bones.find((b: any) => b.id === 'pelvis').maxDegPerFrame = 13)), /AUDIT FAIL AUDIT_BAKE_STALE: .*\$\.inputs\.motion\[demo-cast\]\.rig\.sha256/],
   ];
+  const origBake = readJson(join(src, BAKE_FILE));
+  if (charPack) {
+    cases.push([
+      `rig bone[0].maxDegPerFrame +1 (${charPack}), old bake`,
+      (c) => motionEdit(c, charPack, 'rig.json', (j) => (j.bones[0].maxDegPerFrame = (j.bones[0].maxDegPerFrame ?? 12) + 1)),
+      new RegExp(`AUDIT FAIL AUDIT_BAKE_STALE: .*\\$\\.inputs\\.motion\\[${charPack}\\]\\.rig\\.sha256`),
+    ]);
+    const packMotion = origBake.inputs?.motion?.find((m: any) => m.id === charPack);
+    const eventClip = packMotion?.clips?.find((cl: any) => (readJson(join('assets', charPack, 'actions', `${cl.id}.json`)).events?.length ?? 0) > 0);
+    if (eventClip) {
+      cases.push([
+        `action ${eventClip.id}.events[0].t +0.001 (${charPack}), old bake`,
+        (c) => motionEdit(c, charPack, `actions/${eventClip.id}.json`, (j) => (j.events[0].t = +(j.events[0].t + 0.001).toFixed(6))),
+        new RegExp(`AUDIT FAIL AUDIT_BAKE_STALE: .*\\$\\.inputs\\.motion\\[${charPack}\\]\\.clips\\[${eventClip.id}\\]\\.sha256`),
+      ]);
+    }
+  }
+  if (hasInteractions) {
+    cases.push([
+      'interaction characterPoses edited AND re-hashed',
+      (c) => {
+        const b = readJson(c.bake);
+        const it = b.interactions.find((x: any) => x.characterPoses?.some((cp: any) => Array.isArray(cp.root) || typeof cp.rootX === 'number'));
+        if (!it) throw new Error('no characterPoses with root/rootX in interaction bake');
+        const cp = it.characterPoses.find((p: any) => Array.isArray(p.root) || typeof p.rootX === 'number');
+        if (Array.isArray(cp.root)) cp.root[0] += 1.0;
+        else cp.rootX += 1.0;
+        writeJson(c.bake, b);
+        const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(b); writeJson(c.manifest, m);
+      },
+      /AUDIT FAIL AUDIT_BAKE_MISMATCH: .*\$\.interactions\[[\w-]+\]\.characterPoses/,
+    ]);
+    cases.push([
+      'interaction solver config edited AND re-hashed',
+      (c) => {
+        const b = readJson(c.bake);
+        b.config.interactSolverIterations = 99;
+        writeJson(c.bake, b);
+        const m = readJson(c.manifest); m.physics.bake.sha256 = bakeSha256(b); writeJson(c.manifest, m);
+      },
+      /AUDIT FAIL AUDIT_BAKE_CONFIG: .*\$\.config\.interactSolverIterations/,
+    ]);
+  }
   if (film.data.physics.length > 1) {
     cases.push(['prop–prop wake removed AND re-hashed', (c) => {
       const b = readJson(c.bake);

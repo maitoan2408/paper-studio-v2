@@ -47,6 +47,7 @@ export interface DrawnShape {
   id: string;
   before: number;
   fill: string;
+  opacity?: number;
   points: [number, number][];
 }
 

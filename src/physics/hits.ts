@@ -34,6 +34,7 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { Film } from '../schema/film.ts';
 import { characterState } from '../motion/character.ts';
 import { propTimeline } from '../motion/props.ts';
+import { propOutlineArt } from '../motion/load.ts';
 import { forwardKinematics } from '../rig/pose.ts';
 import { dropBake, SUBSTEPS, type DropPose } from './drop.ts';
 import { convexHull } from '../core/hull.ts';
@@ -69,7 +70,12 @@ export function propPolygon(film: Film, dropId: string, pivot: V2, angle: number
   const d = film.data.physics.find((x) => x.id === dropId)!;
   const prop = film.data.props.find((p) => p.id === d.prop)!;
   const a = film.assets.get(prop.asset)!;
-  const pts: V2[] = d.body.collider?.type === 'hull' ? convexHull(d.body.collider.points) : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
+  const pts: V2[] =
+    d.body.collider?.type === 'hull'
+      ? convexHull(d.body.collider.points)
+      : d.body.collider?.type === 'outline' || (d.body.collider === undefined && prop.outlineCollider)
+        ? propOutlineArt(film, d.prop)
+        : [[0, 0], [a.width, 0], [a.width, a.height], [0, a.height]];
   return pts.map((p) => {
     const l = artToLocal(p, a.pivot);
     const r = rotate([l[0] * prop.scale, l[1] * prop.scale], angle);
@@ -143,12 +149,18 @@ export function fallingHits(film: Film): readonly FallingHitReport[] {
 
 function scan(film: Film): FallingHitReport[] {
   const out: FallingHitReport[] = [];
+  const surfaces = new Map(film.data.stage.surfaces.map((s) => [s.id, s]));
+  const charPlaneAt = (ci: number, fr: number): string => {
+    const c = film.data.characters[ci]!;
+    const sid = characterState(film, ci, Math.max(0, fr)).walk.surfaceId ?? c.on;
+    return surfaces.get(sid)?.plane ?? 'main';
+  };
   for (const d of [...film.data.physics].sort((x, y) => (x.id < y.id ? -1 : 1))) {
     const b = dropBake(film, d.id);
     const seg = propTimeline(film).get(d.prop)!.find((s) => s.drop === d.id)!;
     const rci = seg.releasedBy!.ci;
     const releaser = film.data.characters[rci]!.id;
-    const prop = film.data.props.find((p) => p.id === d.prop)!;
+    const dropPlane = surfaces.get(d.onto)?.plane ?? 'main';
     const rep: FallingHitReport = { drop: d.id, prop: d.prop, releaser, releaseFrame: b.releaseFrame, graceEnd: null, hit: null, nearest: null, nearestByCharacter: {}, exemptAtRelease: [], releaserNewContacts: [] };
     const pose = (fr: number) => b.poses[fr - b.releaseFrame];
     /** Vật được đỡ sau bước con k của frame q (k = 1..số bước; frame khóa nằm yên không có bước con: supported của frame). */
@@ -167,8 +179,11 @@ function scan(film: Film): FallingHitReport[] {
       for (let k = 1; k <= steps; k++) held.push(heldAfter(q, k));
       const flying = (k: number) => !(held[k - 1] && held[k]); // đã được đỡ liên tục suốt bước con k ⇒ không xét
       if (![...Array(steps).keys()].some((i) => flying(i + 1))) continue;
-      const bodies0 = film.data.characters.flatMap((_, ci) => bodyParts(film, ci, f - 1));
-      const bodies1 = film.data.characters.flatMap((_, ci) => bodyParts(film, ci, f));
+      const activeChars = film.data.characters
+        .map((_, ci) => ci)
+        .filter((ci) => (ci === rci && grace) || charPlaneAt(ci, f) === dropPlane);
+      const bodies0 = activeChars.flatMap((ci) => bodyParts(film, ci, f - 1));
+      const bodies1 = activeChars.flatMap((ci) => bodyParts(film, ci, f));
       if (!exempt) {
         const A0 = propPolygon(film, d.id, [prev.x, prev.y], prev.angle);
         exempt = new Set(bodies0.filter((p) => p.ci === rci && intersects(A0, p.poly)).map((p) => p.bone));
@@ -201,6 +216,7 @@ function scan(film: Film): FallingHitReport[] {
               if (hit && !rep.releaserNewContacts.some((c) => c.bone === p.bone)) rep.releaserNewContacts.push({ frame: f, substep: sub, t, bone: p.bone });
               return;
             }
+            if (charPlaneAt(p.ci, f) !== dropPlane) return;
             if (hit) {
               if (!rep.hit) rep.hit = { frame: f, substep: sub, t, character: p.character, bone: p.bone };
             } else {

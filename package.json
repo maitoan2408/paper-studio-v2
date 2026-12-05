@@ -15,7 +15,8 @@
     "audit": "node src/cli/audit.ts",
     "check:renderer": "node src/cli/check-renderer.ts",
     "sheet": "node src/cli/sheet.ts",
-    "check:bake": "node src/cli/check-bake.ts"
+    "check:bake": "node src/cli/check-bake.ts",
+    "shard:films": "node src/cli/shard-films.ts"
   },
   "dependencies": {
     "@dimforge/rapier2d-deterministic-compat": "0.21.0",

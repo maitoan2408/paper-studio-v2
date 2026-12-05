@@ -128,20 +128,29 @@ export function stancePhases(film: Film, ci: number, from = 0, to = film.data.ou
   const frameAt = (fr: number) => { let f = frames.get(fr); if (!f) frames.set(fr, (f = sampleFrame(film, fr))); return f; };
   const out: StancePhase[] = [];
   legs.forEach((leg, k) => {
-    let cur: StancePhase | null = null, lastArc = 0, lastShift: number | null = null;
+    let cur: StancePhase | null = null, lastArc = 0, lastShift: number | null = null, lastSurfId: string | null = null;
     for (let fr = from; fr < to; fr++) {
       const w = walkState(film, ci, fr, leg.L, gait.liftRatio, gait.swingRatio);
-      if (Math.abs(w.fx) < 1) {
+      const surfId = w.surfaceId ?? c.on;
+      if (Math.abs(w.fx) < 1 || w.jump?.airborne) {
         if (cur) out.push(cur);
         cur = null;
         lastShift = null;
+        lastSurfId = null;
         continue;
       }
+      if (lastSurfId !== null && surfId !== lastSurfId) {
+        if (cur) out.push(cur);
+        cur = null;
+        lastShift = null;
+      }
+      const T = terrainOf(film.data.stage.surfaces.find((s) => s.id === surfId)!);
       const shift = w.step ? w.step.shift[k]! : null;
       const planted = w.dynamic
         ? !w.step || w.step.lift[k]! <= 1e-9
         : !w.step || lastShift === null || Math.abs(shift! - lastShift) < 1e-9;
       lastShift = shift;
+      lastSurfId = surfId;
       if (!planted) { if (cur) out.push(cur); cur = null; continue; }
       const ft = footFromFrame(film, frameAt(fr), ci, leg.contact);
       const pr = projectOnPolyline(T.points, ft.sole);
@@ -171,17 +180,18 @@ export function flightPhases(film: Film, ci: number, from = 0, to = film.data.ou
   const gait = rig.data.gait;
   if (!gait) return fail('ACTION_PRECONDITION', `footing(${c.id})`, `rig ${rig.data.id} has no gait`);
   const legs = legsOf(rig, film.packs.get(c.pack)!, c.character);
-  const T = terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
   const out: FlightPhase[] = [];
   let cur: FlightPhase | null = null;
   for (let fr = from; fr < to; fr++) {
     const w = walkState(film, ci, fr, legs[0]!.L, gait.liftRatio, gait.swingRatio);
-    const airborne = Boolean(w.step && w.step.lift[0]! > 1e-9 && w.step.lift[1]! > 1e-9);
+    const airborne = Boolean(w.jump?.airborne || (w.step && w.step.lift[0]! > 1e-9 && w.step.lift[1]! > 1e-9));
     if (!airborne) {
       if (cur) out.push(cur);
       cur = null;
       continue;
     }
+    const surfId = w.surfaceId ?? c.on;
+    const T = terrainOf(film.data.stage.surfaces.find((s) => s.id === surfId)!);
     const sf = sampleFrame(film, fr);
     const clearances = legs.map((leg) => pairwiseClearance(T.points, footFromFrame(film, sf, ci, leg.contact).outline).gap);
     const lo = Math.min(...clearances);
