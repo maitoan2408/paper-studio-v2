@@ -1,7 +1,7 @@
 /**
- * Pha 2.1 — Kiểm thử độc lập cho `src/audit/overlap-oracle.ts`:
- *  1. Xác minh mã nguồn `overlap-oracle.ts` KHÔNG import bất kỳ hàm nào từ `src/physics/*`, `src/motion/*`, `src/rig/*`,
- *     `src/core/hull.ts`, `src/core/outline.ts` hay `src/core/triangulate.ts`.
+ * Pha 2.1 — Kiểm thử cho `src/audit/overlap-oracle.ts`:
+ *  1. Xác minh phạm vi kiến trúc: oracle chỉ dùng `sampleFrame` (đầu ra cần chấm), không dùng collider, bake hay solver của engine
+ *     (`src/physics/*`, `src/motion/*`, `src/rig/*`, `src/core/hull.ts`, `src/core/outline.ts`, `src/core/triangulate.ts`).
  *  2. Kiểm chứng khả năng bắt lỗi thật (độ nhạy dương tính thật) trên:
  *     - Cảnh tái hiện L1 lịch sử (đèn bay xuyên thân Lan ~72 px + xuyên chân bàn `path0` ~26 px) ⇒ bắt đồng thời
  *       `BYSTANDER_CHAR_PROP` và `PROP_PROP`;
@@ -466,3 +466,494 @@ test('F3.1 — UNSUPPORTED_HANGING_SEGMENT: bắt đoạn cơ thể thò qua mé
     }
   }
 });
+
+test('F5.1 — Chính xác hóa mô tả phạm vi import của hai oracle SceneFrame (chỉ dùng sampleFrame, không dùng collider/bake/solver)', () => {
+  const auditFiles = [
+    'src/audit/overlap-oracle.ts',
+    'src/audit/overlap-oracle.test.ts',
+    'src/audit/ballistic-oracle.ts',
+    'src/audit/ballistic-oracle.test.ts',
+  ];
+  // Biểu thức được ghép động để chính dòng kiểm tra này không tự chứa cụm từ gây hiểu nhầm.
+  const misleadingZeroImportRe = new RegExp('0' + '\\s+' + 'import', 'i');
+  for (const p of auditFiles) {
+    const txt = readFileSync(p, 'utf8');
+    assert.equal(
+      misleadingZeroImportRe.test(txt),
+      false,
+      `${p} must accurately state it uses sampleFrame rather than claiming zero imports`,
+    );
+  }
+
+  for (const implPath of ['src/audit/overlap-oracle.ts', 'src/audit/ballistic-oracle.ts']) {
+    const src = readFileSync(implPath, 'utf8');
+    const imports = [...src.matchAll(/^\s*import\s+(?:type\s+)?.*?\s+from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]!);
+    const allowed = new Set(['node:fs', 'node:path', 'zod', '../scene/sample.ts', '../schema/film.ts']);
+    for (const spec of imports) {
+      assert.equal(
+        allowed.has(spec),
+        true,
+        `${implPath} imports unexpected module "${spec}"; oracle may only read SceneFrame (sampleFrame) + film data`,
+      );
+    }
+    assert.equal(imports.includes('../scene/sample.ts'), true, `${implPath} must read SceneFrame via sampleFrame`);
+  }
+});
+
+test('F5.3 — Mọi quy tắc miễn trừ (E1–E9) trong overlap-oracle đều KHÔNG che giấu xuyên hình thật', () => {
+  const fx = makeAnchorFixture();
+  const samplePack = loadArtPack(`${fx.assetsRoot}/sample-m0`);
+  const xuongPack = loadArtPack(`${fx.assetsRoot}/xuong-giay`);
+  const xuongMotion = loadPackMotion(xuongPack);
+  const packs = new Map([
+    ['sample-m0', samplePack],
+    ['xuong-giay', xuongPack],
+  ]);
+  const rigs = new Map([['xuong-giay', xuongMotion.rig!]]);
+  const clips = new Map([
+    ['sample-m0', new Map()],
+    ['xuong-giay', xuongMotion.clips],
+  ]);
+  const cfg = loadOverlapOracleConfig();
+
+  // E1: Cô lập khác mặt phẳng (`plane: 'deco'`, `bg` vs `main`) — miễn vật khác plane nhưng bắt ngay xuyên hình cùng plane trong chính frame đó.
+  {
+    const d: FilmData = {
+      schemaVersion: 1,
+      id: 'f5-e1-planes',
+      output: { width: 1920, height: 1080, fps: 24, durationFrames: 4 },
+      packs: [
+        { id: 'sample-m0', version: '0.1.0', manifestSha256: fx.manifestSha256 },
+        { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+      ],
+      world: { gravity: 9.81, pxPerMeter: 140 },
+      stage: {
+        layers: [],
+        surfaces: [
+          { id: 'floor', y: 0, x0: -1000, x1: 1000, friction: 0.8, plane: 'main' },
+          { id: 'bg-floor', y: 0, x0: -1000, x1: 1000, friction: 0.8, plane: 'bg' },
+        ],
+        obstacles: [
+          { id: 'deco-wall', x0: -40, x1: 40, y0: 0, y1: 240, plane: 'deco' },
+          { id: 'main-wall', x0: 260, x1: 320, y0: 0, y1: 240, plane: 'main' },
+        ],
+      },
+      props: [
+        { id: 'bg-orb', asset: 'lantern', x: 0, y: 120, scale: 0.6, rotation: 0, depth: 1, massKg: 4, outlineCollider: true },
+        { id: 'main-orb', asset: 'lantern', x: -320, y: 120, scale: 0.6, rotation: 0, depth: 1, massKg: 4, outlineCollider: true },
+      ],
+      characters: [
+        { id: 'lan', pack: 'xuong-giay', rig: 'biped-demo', character: 'lan', x: 0, scale: 1.08, depth: 1, facing: 'right', on: 'floor' },
+        { id: 'tam', pack: 'xuong-giay', rig: 'biped-demo', character: 'tam', x: 520, scale: 1.3, depth: 1, facing: 'left', on: 'floor' },
+      ],
+      camera: {
+        keys: [
+          { frame: 0, x: 0, y: 150, zoom: 1, ease: 'linear' },
+          { frame: 3, x: 0, y: 150, zoom: 1 },
+        ],
+      },
+      timeline: [],
+      walks: [],
+      physics: [],
+      interactions: [
+        {
+          type: 'impact',
+          id: 'bg-fly',
+          prop: 'bg-orb',
+          target: 'tam',
+          plane: 'bg',
+          launchFrame: 0,
+          velocity: [30, 0],
+          onto: 'bg-floor',
+          allowMiss: true,
+          body: { massKg: 4, friction: 0.5, restitution: 0.2 },
+        },
+        {
+          type: 'impact',
+          id: 'main-fly',
+          prop: 'main-orb',
+          target: 'tam',
+          plane: 'main',
+          launchFrame: 0,
+          velocity: [30, 0],
+          onto: 'floor',
+          allowMiss: true,
+          body: { massKg: 4, friction: 0.5, restitution: 0.2 },
+        },
+      ],
+    };
+    const film = validateFilm(d, packs, rigs, clips);
+    const repClean = auditFilmOverlaps(film, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      // bg-orb đi thẳng qua vị trí x=0 của Lan, Lan đứng đè lên deco-wall x=[-40,40] ⇒ cả hai phải được miễn theo E1
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'bg-orb' ? { ...sp, x: 960 + fr * 8, y: 540 - (120 - 150) } : sp,
+        ),
+      };
+    });
+    assert.equal(repClean.passed, true, `E1 clean cross-plane/deco case must pass: ${JSON.stringify(repClean.violations)}`);
+
+    const repReal = auditFilmOverlaps(film, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => {
+          if (sp.id === 'bg-orb') return { ...sp, x: 960 + fr * 8, y: 540 - (120 - 150) };
+          if (sp.id === 'main-orb') return { ...sp, x: 960 + (fr === 1 ? 0 : -320 + fr * 15), y: 540 - (120 - 150) };
+          if (fr === 2 && sp.id.startsWith('lan/')) return { ...sp, x: sp.x + 285 };
+          return sp;
+        }),
+      };
+    });
+    assert.equal(repReal.passed, false);
+    assert.ok(repReal.violations.some((v) => v.kind === 'BYSTANDER_CHAR_PROP' && v.a === 'main-orb'));
+    assert.ok(repReal.violations.some((v) => v.kind === 'CHAR_OBSTACLE' && v.b === 'obstacle:main-wall'));
+  }
+
+  // E2: Miễn đạo cụ đang được cầm trên tay (`holders.length > 0`) — KHÔNG che giấu nhân vật đang cầm đồ đi xuyên vật cản hoặc bị vật tự do thứ hai đâm xuyên.
+  {
+    const fPickup = loadFilm('examples/films/m3-pickup-lantern.json', 'assets');
+    // Ở f410 Lan đang cầm lantern-1 trên tay trái (`holders = ['lan']`). Rút gọn cửa sổ 4 frame quanh f410 và thêm 1 vật cản + 1 vật động tự do.
+    const d2 = structuredClone(fPickup.data);
+    d2.stage.obstacles = [{ id: 'test-pillar', x0: 900, x1: 960, y0: 0, y1: 320, plane: 'main' }];
+    d2.props.push({ id: 'free-probe', asset: 'lantern', x: -750, y: 140, scale: 1.0, rotation: 0, depth: 1, massKg: 3 });
+    d2.interactions = [
+      {
+        type: 'impact',
+        id: 'probe-shot',
+        prop: 'free-probe',
+        target: 'tam',
+        launchFrame: 409,
+        velocity: [30, 0],
+        onto: 'floor',
+        allowMiss: true,
+        body: { massKg: 3, friction: 0.5, restitution: 0.2 },
+      },
+    ];
+    const fWithHeld: Film = { ...fPickup, data: d2 };
+    const repHeldTampered = auditFilmOverlaps(fWithHeld, cfg, (f, fr) => {
+      const sf = sampleFrame(fPickup, fr);
+      const heldLampSp = sf.sprites.find((s) => s.id === 'lantern-1')!;
+      const probeSp = {
+        ...heldLampSp,
+        id: 'free-probe',
+        pivot: [45, 85] as [number, number],
+        x: fr === 410 ? sf.sprites.find((s) => s.id === 'lan/torso')!.x : 180 + (fr % 5) * 6,
+        y: fr === 410 ? sf.sprites.find((s) => s.id === 'lan/torso')!.y - 60 : 380,
+        scale: 1.0,
+        scaleX: 1.0,
+        rot: 0,
+      };
+      if (fr !== 411) return { ...sf, sprites: [...sf.sprites, probeSp] };
+      const lanTorsoX = sf.sprites.find((s) => s.id === 'lan/torso')!.x;
+      // Dịch các sprite của Lan đè vào vị trí màn hình của test-pillar ở f411 trong khi Lan vẫn đang cầm lantern-1!
+      const p0 = sf.camera;
+      const cam0 = f.data.camera.keys[0]!;
+      const zoomL = p0.zoom;
+      const pillarSx = 960 + (930 - (cam0.x + (p0.x - cam0.x))) * zoomL;
+      const dx = pillarSx - lanTorsoX;
+      return {
+        ...sf,
+        sprites: [
+          ...sf.sprites.map((sp) => (sp.id.startsWith('lan/') ? { ...sp, x: sp.x + dx } : sp)),
+          probeSp,
+        ],
+      };
+    });
+    assert.equal(repHeldTampered.passed, false);
+    assert.equal(
+      repHeldTampered.violations.some((v) => v.a === 'lantern-1' || v.b === 'lantern-1'),
+      false,
+      'held lantern-1 itself remains exempt under E2',
+    );
+    assert.ok(
+      repHeldTampered.violations.some((v) => v.kind === 'BYSTANDER_CHAR_PROP' && v.a === 'free-probe' && v.b.startsWith('lan/')),
+      'E2 must NOT mask a free dynamic prop hitting a character who is holding another prop',
+    );
+    assert.ok(
+      repHeldTampered.violations.some((v) => v.kind === 'CHAR_OBSTACLE' && v.a.startsWith('lan/') && v.b === 'obstacle:test-pillar'),
+      'E2 must NOT mask a prop-holding character penetrating a solid obstacle',
+    );
+  }
+
+  // E3: Đạo cụ trang trí tĩnh chưa bước vào mô phỏng vật lý (`!enteredPhysics`) — vẫn bắt `PROP_OBSTACLE` trên vật tĩnh, và bắt ngay `PROP_PROP`/`PROP_SURFACE` khi vật bước vào `interactions`/`physics`.
+  {
+    const makeStaticScene = (enterPhys: boolean, hitObstacle: boolean): Film => {
+      const d: FilmData = {
+        schemaVersion: 1,
+        id: 'f5-e3-static',
+        output: { width: 1920, height: 1080, fps: 24, durationFrames: 4 },
+        packs: [
+          { id: 'sample-m0', version: '0.1.0', manifestSha256: fx.manifestSha256 },
+          { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+        ],
+        world: { gravity: 9.81, pxPerMeter: 140 },
+        stage: {
+          layers: [],
+          surfaces: [{ id: 'floor', y: 0, x0: -800, x1: 800, friction: 0.8, plane: 'main' }],
+          obstacles: [{ id: 'post', x0: 180, x1: 240, y0: 0, y1: 200, plane: 'main' }],
+        },
+        props: [
+          {
+            id: 'prop-a',
+            asset: 'lantern',
+            x: hitObstacle ? 210 : 0,
+            y: hitObstacle ? 80 : -20,
+            scale: 0.7,
+            rotation: 0,
+            depth: 1,
+            ...(enterPhys ? { massKg: 3 } : {}),
+          },
+          { id: 'prop-b', asset: 'lantern', x: 0, y: 10, scale: 0.7, rotation: 0, depth: 1 },
+        ],
+        characters: [
+          { id: 'tam', pack: 'xuong-giay', rig: 'biped-demo', character: 'tam', x: 520, scale: 1.3, depth: 1, facing: 'left', on: 'floor' },
+        ],
+        camera: {
+          keys: [
+            { frame: 0, x: 0, y: 100, zoom: 1, ease: 'linear' },
+            { frame: 3, x: 0, y: 100, zoom: 1 },
+          ],
+        },
+        timeline: [],
+        walks: [],
+        physics: [],
+        ...(enterPhys
+          ? {
+              interactions: [
+                {
+                  type: 'impact' as const,
+                  id: 'enter-phys',
+                  prop: 'prop-a',
+                  target: 'tam',
+                  launchFrame: 0,
+                  velocity: [10, 0] as [number, number],
+                  onto: 'floor',
+                  allowMiss: true,
+                  body: { massKg: 3, friction: 0.5, restitution: 0.2 },
+                },
+              ],
+            }
+          : {}),
+      };
+      return validateFilm(d, packs, rigs, clips);
+    };
+    assert.equal(auditFilmOverlaps(makeStaticScene(false, false), cfg).passed, true, 'pure static stage props without physics pass');
+    const repStaticObs = auditFilmOverlaps(makeStaticScene(false, true), cfg);
+    assert.equal(repStaticObs.passed, false);
+    assert.ok(repStaticObs.violations.some((v) => v.kind === 'PROP_OBSTACLE' && v.a === 'prop-a'), 'E3 still catches PROP_OBSTACLE on static prop');
+
+    const fEntered = makeStaticScene(true, false);
+    const repEntered = auditFilmOverlaps(fEntered, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => (sp.id === 'prop-a' ? { ...sp, x: 960, y: 540 - (-20 - 100) } : sp)),
+      };
+    });
+    assert.equal(repEntered.passed, false);
+    assert.ok(repEntered.violations.some((v) => v.kind === 'PROP_PROP'), 'entering physics catches PROP_PROP');
+    assert.ok(repEntered.violations.some((v) => v.kind === 'PROP_SURFACE'), 'entering physics catches PROP_SURFACE');
+  }
+
+  // E4: Mặt đỡ trung gian không phải đích `drop.onto` trong `drop` thuần — bắt ngay khi lún vào chính mặt đích `onto`, hoặc khi vật có `interactions` lún vào bất kỳ mặt đỡ cùng plane nào.
+  {
+    const fTable = loadFilm('examples/films/m3-drop-table.json', 'assets');
+    const repTargetSink = auditFilmOverlaps(fTable, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 265) return sf;
+      // dìm lantern-1 sâu thêm 18 px màn hình xuống dưới mặt đích table-top!
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => (sp.id === 'lantern-1' ? { ...sp, y: sp.y + 18 } : sp)),
+      };
+    });
+    assert.equal(repTargetSink.passed, false);
+    assert.ok(
+      repTargetSink.violations.some((v) => v.kind === 'PROP_SURFACE' && v.a === 'lantern-1' && v.b === 'surface:table-top'),
+      'E4 must catch penetration into declared drop.onto surface',
+    );
+  }
+
+  // E5: Chồng hình tiền cảnh 2.5D sẵn có lúc vừa buông (`releaseOverlapPrev`) — chỉ cho giảm đơn điệu, tăng thêm độ lún sau frame buông bị bắt ngay `PROP_PROP`.
+  {
+    const fCollide = loadFilm('examples/films/m3-collide.json', 'assets');
+    // Ở f302 Lan đang cầm lantern-1 chồng hình tiền cảnh nhẹ với plant-1, f303 buông tay. Ở f304 nếu lantern-1 lao sâu thêm vào plant-1 thay vì tách ra ⇒ bắt PROP_PROP!
+    const repGrowOverlap = auditFilmOverlaps(fCollide, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 304) return sf;
+      const plantSp = sf.sprites.find((sp) => sp.id === 'plant-1')!;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'lantern-1' ? { ...sp, x: plantSp.x, y: plantSp.y - 25 } : sp,
+        ),
+      };
+    });
+    assert.equal(repGrowOverlap.passed, false);
+    assert.ok(
+      repGrowOverlap.violations.some((v) => v.kind === 'PROP_PROP' && v.frame === 304),
+      `E5 must reject increasing prop-prop overlap after release, got ${JSON.stringify(repGrowOverlap.violations.slice(0, 3))}`,
+    );
+  }
+
+  // E6: Vật rơi trước khi tách khỏi `releaser` (`RELEASER_PRE_SEPARATION`) — ở chính frame f164 đang miễn cảnh báo cho Tam, đụng người khác (Lan) vẫn bắt ngay `BYSTANDER_CHAR_PROP`.
+  {
+    const fDrop = loadFilm('examples/films/m3-drop.json', 'assets');
+    const repBystanderAtF164 = auditFilmOverlaps(fDrop, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 164) return sf;
+      const plantSp = sf.sprites.find((sp) => sp.id === 'plant-1')!;
+      const lanTorso = sf.sprites.find((sp) => sp.id === 'lan/torso')!;
+      const dx = plantSp.x - lanTorso.x;
+      const dy = plantSp.y - lanTorso.y;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => (sp.id.startsWith('lan/') ? { ...sp, x: sp.x + dx, y: sp.y + dy } : sp)),
+      };
+    });
+    assert.equal(repBystanderAtF164.passed, false);
+    assert.ok(
+      repBystanderAtF164.violations.some((v) => v.kind === 'BYSTANDER_CHAR_PROP' && v.frame === 164 && v.b.startsWith('lan/')),
+      'E6 must NOT exempt a non-releaser character on the pre-separation frame',
+    );
+  }
+
+  // E7: Tay đẩy khai báo (`activePush.hand`) — chỉ miễn đúng chuỗi cánh tay đang đẩy (`hand: 'l'`), còn thân mình (`tam/torso`) VÀ cánh tay bên kia (`tam/hand.r`) đè vào vật đẩy đều bị bắt `PUSH_BODY_PROP`.
+  {
+    const fPush = loadFilm('examples/films/m3-push-impact.json', 'assets');
+    assert.equal(auditFilmOverlaps(fPush, cfg).passed, true, 'clean one-hand push passes');
+
+    // Ở f30 Tam đang đẩy crate-1 bằng tay trái (`hand: 'l'`); dời bàn tay phải KHÔNG đẩy (`tam/hand.r`) và `tam/torso` đâm vào mặt bàn `crate-1` ⇒ E7 phải bắt ngay `PUSH_BODY_PROP` trên cả hai!
+    const repOtherHand = auditFilmOverlaps(fPush, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 30) return sf;
+      const crateSp = sf.sprites.find((sp) => sp.id === 'crate-1')!;
+      const tabletopY = crateSp.y - (crateSp.height - 12) * crateSp.scale;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => {
+          if (sp.id === 'tam/hand.r') return { ...sp, x: crateSp.x, y: tabletopY, rot: 0 };
+          if (sp.id === 'tam/torso') return { ...sp, x: crateSp.x, y: tabletopY + 40 };
+          return sp;
+        }),
+      };
+    });
+    assert.equal(repOtherHand.passed, false);
+    assert.ok(
+      repOtherHand.violations.some((v) => v.kind === 'PUSH_BODY_PROP' && v.b === 'tam/hand.r'),
+      `E7 must catch non-pushing arm penetration (tam/hand.r), got ${JSON.stringify(repOtherHand.violations.slice(0, 4))}`,
+    );
+    assert.ok(
+      repOtherHand.violations.some((v) => v.kind === 'PUSH_BODY_PROP' && v.b === 'tam/torso'),
+      `E7 must catch torso penetration (tam/torso), got ${JSON.stringify(repOtherHand.violations.slice(0, 4))}`,
+    );
+  }
+
+  // E8: Cửa sổ va chạm động `activeImpact.target` — miễn chồng hình thoáng qua với `target` lúc va/nảy nhưng bắt ngay người đứng cạnh (`BYSTANDER_CHAR_PROP`) và bắt ngay nếu đè lên `target` lúc đã nghỉ cuối phim (`POST_REST_IMPACT`).
+  {
+    const fImpact = loadFilm('examples/films/m3-push-impact.json', 'assets');
+    assert.equal(auditFilmOverlaps(fImpact, cfg).passed, true);
+    const lastFr = fImpact.data.output.durationFrames - 1;
+    const repPostRest = auditFilmOverlaps(fImpact, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr === 90) {
+        // Ở f90 lantern-hit đang bay nhắm Lan (target), dịch Tam vào phần đế chịu lực của đèn ⇒ bắt BYSTANDER_CHAR_PROP!
+        const lamp = sf.sprites.find((sp) => sp.id === 'lantern-hit')!;
+        const tamTorso = sf.sprites.find((sp) => sp.id === 'tam/torso')!;
+        const dx = lamp.x - tamTorso.x;
+        const dy = lamp.y + 40 - tamTorso.y;
+        return {
+          ...sf,
+          sprites: sf.sprites.map((sp) => (sp.id.startsWith('tam/') ? { ...sp, x: sp.x + dx, y: sp.y + dy } : sp)),
+        };
+      }
+      if (fr >= lastFr - 3) {
+        // Ở cuối phim lantern-hit đã nghỉ tĩnh (`!movingWorld`), đặt cố định đè lên thân Lan (target) ⇒ bắt POST_REST_IMPACT!
+        const lanTorso = sf.sprites.find((sp) => sp.id === 'lan/torso')!;
+        return {
+          ...sf,
+          sprites: sf.sprites.map((sp) =>
+            sp.id === 'lantern-hit' ? { ...sp, x: lanTorso.x, y: lanTorso.y, rot: 0 } : sp,
+          ),
+        };
+      }
+      return sf;
+    });
+    assert.equal(repPostRest.passed, false);
+    assert.ok(repPostRest.violations.some((v) => v.kind === 'BYSTANDER_CHAR_PROP' && v.b.startsWith('tam/')));
+    assert.ok(repPostRest.violations.some((v) => v.kind === 'POST_REST_IMPACT' && v.b.startsWith('lan/')));
+  }
+
+  // E9: Chọn lọc phần tử chịu lực `bodyPaths` & lỗ chẵn–lẻ — miễn khoảng rỗng giữa hai chân bàn / trong lỗ thủng `o-crate`, nhưng bắt ngay khi chạm thành đặc `bodyPaths`!
+  {
+    const d9: FilmData = {
+      schemaVersion: 1,
+      id: 'f5-e9-bodypaths',
+      output: { width: 1920, height: 1080, fps: 24, durationFrames: 3 },
+      packs: [
+        { id: 'sample-m0', version: '0.1.0', manifestSha256: fx.manifestSha256 },
+        { id: 'xuong-giay', version: '0.1.0', manifestSha256: xuongPack.manifestSha256 },
+      ],
+      world: { gravity: 9.81, pxPerMeter: 140 },
+      stage: {
+        layers: [],
+        surfaces: [{ id: 'floor', y: 0, x0: -1000, x1: 1000, friction: 0.8, plane: 'main' }],
+      },
+      props: [
+        { id: 'hollow', asset: 'o-crate', x: 0, y: 0, scale: 1.0, rotation: 0, depth: 1, on: 'floor', outlineCollider: true },
+        { id: 'probe', asset: 'lantern', x: 0, y: 80, scale: 0.18, rotation: 0, depth: 1, massKg: 2, outlineCollider: true },
+      ],
+      characters: [
+        { id: 'tam', pack: 'xuong-giay', rig: 'biped-demo', character: 'tam', x: 520, scale: 1.3, depth: 1, facing: 'left', on: 'floor' },
+      ],
+      camera: {
+        keys: [
+          { frame: 0, x: 0, y: 120, zoom: 1, ease: 'linear' },
+          { frame: 2, x: 0, y: 120, zoom: 1 },
+        ],
+      },
+      timeline: [],
+      walks: [],
+      physics: [],
+      interactions: [
+        {
+          type: 'impact',
+          id: 'probe-in-hole',
+          prop: 'probe',
+          target: 'tam',
+          launchFrame: 0,
+          velocity: [0, 0],
+          onto: 'floor',
+          allowMiss: true,
+          body: { massKg: 2, friction: 0.5, restitution: 0.2 },
+        },
+      ],
+    };
+    const fHole = validateFilm(d9, packs, rigs, clips);
+    assert.equal(auditFilmOverlaps(fHole, cfg).passed, true, 'probe inside o-crate cavity passes');
+    // Dời probe qua vùng nét trang trí hở fill="none" (ax ∈ [2..20] ⇒ wx ∈ [-78..-60], wy = 125) ⇒ cũng được miễn theo E9!
+    const repOpenStroke = auditFilmOverlaps(fHole, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => (sp.id === 'probe' ? { ...sp, x: 960 - 72, y: 540 - (125 - 120) } : sp)),
+      };
+    });
+    assert.equal(repOpenStroke.passed, true, 'probe touching fill="none" decorative wire passes');
+
+    // Dời probe sang đè trực tiếp lên thành đặc bên trái của o-crate (ax ∈ [20..40] ⇒ wx = -50, wy = 100) ⇒ bắt ngay PROP_PROP!
+    const repWall = auditFilmOverlaps(fHole, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) => (sp.id === 'probe' ? { ...sp, x: 960 - 50, y: 540 - (100 - 120) } : sp)),
+      };
+    });
+    assert.equal(repWall.passed, false);
+    assert.ok(repWall.violations.some((v) => v.kind === 'PROP_PROP' && v.a === 'hollow' && v.b === 'probe'));
+  }
+});
+

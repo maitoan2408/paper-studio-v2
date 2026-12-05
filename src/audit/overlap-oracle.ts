@@ -1,10 +1,11 @@
 /**
- * Pha 2.1 — Bộ kiểm chồng lấn & xuyên hình độc lập trên từng frame (`SceneFrame` + SVG gốc).
+ * Pha 2.1 — Bộ kiểm chồng lấn & xuyên hình độc lập trên đầu ra từng frame (`SceneFrame` + SVG gốc).
  *
- * Nguyên tắc độc lập tuyệt đối (không dùng lại hàm của engine để chấm engine):
- *  - KHÔNG import `src/physics/*`, `src/motion/*`, `src/rig/*`, `src/core/hull.ts`, `src/core/outline.ts` hay `src/core/triangulate.ts`.
- *  - Chỉ đọc đầu ra `SceneFrame` (`sampleFrame`), dữ liệu khai báo `film.data` + manifest/SVG/action JSON và ngưỡng trong `config/overlap-oracle.json`.
- *  - Tự cài đặt độc lập: trình đọc `<path>` SVG có lỗ chẵn–lẻ (`fill ≠ "none"`), thuật toán nối lỗ + cắt tai (ear-clipping),
+ * Phạm vi độc lập với bộ mô phỏng:
+ *  - Oracle chỉ dùng `sampleFrame` (đầu ra `SceneFrame` cần chấm) cùng dữ liệu khai báo `film.data` + manifest/SVG/action JSON
+ *    và ngưỡng trong `config/overlap-oracle.json`; KHÔNG dùng collider, bake hay solver của engine (`src/physics/*`, `src/motion/*`,
+ *    `src/rig/*`, `src/core/hull.ts`, `src/core/outline.ts`, `src/core/triangulate.ts`).
+ *  - Tự cài đặt riêng trình đọc `<path>` SVG có lỗ chẵn–lẻ (`fill ≠ "none"`), thuật toán nối lỗ + cắt tai (ear-clipping),
  *    phép chiếu điểm sprite lên màn hình, và phép đo độ lún SAT (`penetrationPx` quy về px thế giới).
  */
 import { readFileSync } from 'node:fs';

@@ -1,9 +1,10 @@
 /**
- * Pha 2.2 — Bộ kiểm quỹ đạo đạn đạo (khớp parabol bình phương tối thiểu) & thời điểm chạm sàn thị giác độc lập.
+ * Pha 2.2 — Bộ kiểm quỹ đạo đạn đạo (khớp parabol bình phương tối thiểu) & thời điểm chạm sàn thị giác trên đầu ra `SceneFrame`.
  *
- * Nguyên tắc độc lập tuyệt đối:
- *  - KHÔNG import `src/physics/*`, `src/motion/*`, `src/rig/*`, `src/core/hull.ts`, `src/core/outline.ts` hay `src/core/triangulate.ts`.
- *  - Chỉ đọc `SceneFrame` từ `sampleFrame(film, frame)` cùng dữ liệu khai báo `film.data` và manifest/rig JSON.
+ * Phạm vi độc lập với bộ mô phỏng:
+ *  - Oracle chỉ dùng `sampleFrame` (đầu ra `SceneFrame` cần chấm) cùng dữ liệu khai báo `film.data` và manifest/rig JSON;
+ *    KHÔNG dùng collider, bake hay solver của engine (`src/physics/*`, `src/motion/*`, `src/rig/*`, `src/core/hull.ts`,
+ *    `src/core/outline.ts`, `src/core/triangulate.ts`).
  *  - Tự khớp đa thức bậc 2 $y(t) = a t^2 + b t + c$ bằng hệ phương trình chuẩn OLS ⇒ suy ngược gia tốc trọng trường thực tế
  *    $g_{\text{fit}} = -2a$, vận tốc đầu $v_{y0} = b$, hệ số xác định $R^2$, sai số dư lớn nhất (px) và frame chạm mặt đỡ thị giác.
  */

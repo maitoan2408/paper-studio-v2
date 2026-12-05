@@ -1,6 +1,7 @@
 /**
- * Pha 2.2 — Kiểm thử độc lập cho `src/audit/ballistic-oracle.ts`:
- *  1. Xác minh độc lập kiến trúc (0 import từ `physics/`, `motion/`, `rig/`, `hull`, `outline`, `triangulate`).
+ * Pha 2.2 — Kiểm thử cho `src/audit/ballistic-oracle.ts`:
+ *  1. Xác minh phạm vi kiến trúc: oracle chỉ dùng `sampleFrame` (đầu ra cần chấm), không dùng collider, bake hay solver của engine
+ *     (`physics/`, `motion/`, `rig/`, `hull`, `outline`, `triangulate`).
  *  2. Kiểm chứng khớp parabol bình phương tối thiểu `fitBallisticParabola` trên đường cong giải tích và bắt đúng
  *     đột biến sai trọng lực ($g \neq 9.81$) hoặc nội suy tuyến tính không phải parabol.
  *  3. Đo trực tiếp từ `SceneFrame` cho vật rơi (`m3-drop`, `m3-drop-table`, rơi cao 1 kg vs 26 kg) và nhảy (`m3-jump-gap` + Lan/Tam):
