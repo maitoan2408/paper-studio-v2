@@ -207,7 +207,7 @@ test('U1 fail-closed: INTERACTION_PROP_MOVING, PHYSICS_PICKUP_NOT_AT_REST & INTE
         id: 'launch-slow',
         type: 'impact',
         prop: 'item-1',
-        target: 'lan',
+        target: 'tam',
         start: 20,
         velocity: [5, 0],
         onto: 'bench',

@@ -201,7 +201,7 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
           c.x = startX;
           c.facing = fromDir < 0 ? 'right' : 'left';
         } else {
-          c.x = 180;
+          c.x = 1350;
         }
       }
       d.props = [{ id: 'ball', asset: 'lantern', x: startX - fromDir * 300, y: 330, scale: 0.9, rotation: 0, depth: 1, massKg: mass }];
@@ -232,27 +232,27 @@ test('P3 (A1.5) post-impact handover (brace & recover on Lan & Tam): hands contr
     assert.deepStrictEqual(sampleFrame(fresh, fr), sampleFrame(lf, fr), `seek f${fr} ≠ sequential`);
   }
 
-  // 2. Tam bị va trung bình từ trái sang phải (+1, recover) → turnTo(left) → moveTo(450, phía thoáng bên trái), và va nhẹ (brace) → moveTo(680).
+  // 2. Tam bị va trung bình từ trái sang phải (+1, recover, bóng nảy lại phía trái x≈415) → turnTo(right) → moveTo(680, phía thoáng bên phải), và va nhẹ (brace) → moveTo(680).
   const tamRec = compile(makeImpactSetup('tam', 520, 1, 14), [
     { id: 'hit-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [900, -60], angularVel: -60, plane: 'main', onto: 'ledge', body: { massKg: 14, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-    { id: 'tam-turn', type: 'turnTo', character: 'tam', face: 'left' } as PhysicsIntent,
-    { id: 'tam-walk', type: 'moveTo', character: 'tam', toX: 450, durationFrames: 85 } as PhysicsIntent,
+    { id: 'tam-turn', type: 'turnTo', character: 'tam', face: 'right' } as PhysicsIntent,
+    { id: 'tam-walk', type: 'moveTo', character: 'tam', toX: 680, durationFrames: 85 } as PhysicsIntent,
   ]);
   const tf = tamRec.film!;
   const tb = interactionBake(tf, 'hit-tam').impact!;
   assert.equal(tb.reaction, 'recover');
   assert.ok(tb.recoveryDisplacementPx > 25);
   assertContinuousImpactHandover(tf, 'hit-tam', 'tam recover→turn→walk');
-  assert.ok(Math.abs(characterState(tf, ciOf(tf, 'tam'), tamRec.steps[2]!.endFrame).root[0] - 450) <= 0.5);
+  assert.ok(Math.abs(characterState(tf, ciOf(tf, 'tam'), tamRec.steps[2]!.endFrame).root[0] - 680) <= 0.5);
 
   const tamBrace = compile(makeImpactSetup('tam', 520, 1, 3), [
     { id: 'brace-tam', type: 'impact', prop: 'ball', target: 'tam', velocity: [750, -40], angularVel: -40, plane: 'main', onto: 'ledge', body: { massKg: 3, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
-    { id: 'tam-go', type: 'moveTo', character: 'tam', toX: 400, durationFrames: 80 } as PhysicsIntent,
+    { id: 'tam-go', type: 'moveTo', character: 'tam', toX: 680, durationFrames: 80 } as PhysicsIntent,
   ]);
   const bf = tamBrace.film!;
   assert.equal(interactionBake(bf, 'brace-tam').impact!.reaction, 'brace');
   assertContinuousImpactHandover(bf, 'brace-tam', 'tam brace→walk');
-  assert.ok(Math.abs(characterState(bf, ciOf(bf, 'tam'), tamBrace.steps[1]!.endFrame).root[0] - 400) <= 0.5);
+  assert.ok(Math.abs(characterState(bf, ciOf(bf, 'tam'), tamBrace.steps[1]!.endFrame).root[0] - 680) <= 0.5);
 });
 
 test('P3 (A1.5) validator & post-fall guard: tampered/missing impact handover fails closed, and moving after an articulated fall fails with INTERACTION_AFTER_FALL', () => {
@@ -281,8 +281,8 @@ test('P3 (A1.5) validator & post-fall guard: tampered/missing impact handover fa
   // Ngã đa đoạn (fall): nhân vật đang nằm sàn chưa có hành động đứng dậy ⇒ lệnh di chuyển kế tiếp bị từ chối rõ ràng với INTERACTION_AFTER_FALL.
   for (const [who, vx] of [['lan', -1400], ['tam', 1400]] as const) {
     const df = setup((d) => {
-      for (const c of d.characters) c.x = c.id === who ? 560 : 180;
-      d.props.push({ id: 'heavy', asset: 'lantern', x: who === 'lan' ? 900 : 220, y: 330, scale: 0.92, rotation: 0, depth: 1, massKg: 26 });
+      for (const c of d.characters) c.x = c.id === who ? 560 : 1350;
+      d.props = [{ id: 'heavy', asset: 'lantern', x: who === 'lan' ? 900 : 220, y: 330, scale: 0.92, rotation: 0, depth: 1, massKg: 26 }];
     });
     const res = compilePhysicsIntents(df, [
       { id: 'ko', type: 'impact', prop: 'heavy', target: who, velocity: [vx, -60], angularVel: 60, plane: 'main', onto: 'ledge', body: { massKg: 26, friction: 0.65, restitution: 0.2 }, start: 8 } as PhysicsIntent,
