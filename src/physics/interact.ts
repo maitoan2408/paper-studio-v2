@@ -198,7 +198,8 @@ function addStaticEnvironment(
 ): { wallHandles: Set<number> } {
   const wallHandles = new Set<number>();
   const added = new Set<string>();
-  for (const s of surfaces) {
+  const sortedSurfaces = [...surfaces].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const s of sortedSurfaces) {
     if (added.has(s.id)) continue;
     added.add(s.id);
     const T = terrainOf(s);
@@ -239,7 +240,8 @@ function addStaticEnvironment(
       }
     }
   }
-  for (const o of film.data.stage.obstacles ?? []) {
+  const sortedObstacles = [...(film.data.stage.obstacles ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const o of sortedObstacles) {
     if ((o.plane ?? 'main') !== plane) continue;
     const hw = ((o.x1 - o.x0) / 2) / ppm;
     const hh = ((o.y1 - o.y0) / 2) / ppm;
@@ -631,7 +633,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
     simEnd: number;
   }
   const otherPropSpecs: OtherPropEntry[] = [];
-  for (const q of film.data.props) {
+  for (const q of [...film.data.props].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     if (q.id === p.id) continue;
     if (Math.abs(q.depth - p.depth) > 0.15) continue;
     const segQ = segmentAt(film, q.id, spec.start);
@@ -2449,9 +2451,8 @@ function simulateImpact(film: Film, spec: ImpactSpec, ci: number): InteractionBa
 
   const envSurfaceMap = new Map<string, StageSurface>();
   envSurfaceMap.set(ontoSurf.id, ontoSurf);
-  if (samePlane && charSurf.id !== ontoSurf.id) envSurfaceMap.set(charSurf.id, charSurf);
-  for (const op of otherPropSpecs) {
-    if (op.dynamic && !envSurfaceMap.has(op.surface.id)) envSurfaceMap.set(op.surface.id, op.surface);
+  for (const s of film.data.stage.surfaces) {
+    if ((s.plane ?? 'main') === projPlane) envSurfaceMap.set(s.id, s);
   }
   const envSurfaces = [...envSurfaceMap.values()];
   addStaticEnvironment(world, film, envSurfaces, projPlane, ppm);

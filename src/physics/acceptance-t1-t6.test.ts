@@ -18,6 +18,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { StudioError } from '../core/errors.ts';
+import { canonicalSha256 } from '../core/hash.ts';
+import { sampleFrame } from '../scene/sample.ts';
 import { convexHull } from '../core/hull.ts';
 import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import { loadArtPack } from '../schema/art-pack.ts';
@@ -805,7 +807,7 @@ test('T5 — Vật va vào nhân vật đang đứng: nhẹ/vừa/mạnh × 2 ph
         const stAfter = characterState(f, 0, fImp + 1);
         assert.ok(Math.hypot(stAt.root[0] - stBefore.root[0], stAt.root[1] - stBefore.root[1]) < 1e-4, '0 px jump at impactFrame');
 
-        // Liên tục vận tốc ở recover & chống xuyên sàn ở fall
+        // Liên tục vận tốc ở recover & chống xuyên sàn ở fall + kiểm toàn bộ frame qua Oracle 2.1
         if (imp.reaction === 'recover') {
           const v0 = (imp.impulseNs / (rawRig.balance.bodyMassKg * scale)) * 140;
           const vStart = Math.abs(stAfter.root[0] - stAt.root[0]) * 24;
@@ -814,6 +816,12 @@ test('T5 — Vật va vào nhân vật đang đứng: nhẹ/vừa/mạnh × 2 ph
         if (imp.reaction === 'fall') {
           assert.ok(imp.minFloorClearancePx >= -2, `minFloorClearancePx=${imp.minFloorClearancePx} < -2`);
         }
+        const repT5 = auditFilmOverlaps(f);
+        assert.equal(
+          repT5.passed,
+          true,
+          `T5 overlap oracle failed on ${charId} dir=${dir} ${wantTier}: ${JSON.stringify(repT5.violations.slice(0, 3))}`,
+        );
       }
     }
   }
@@ -862,18 +870,18 @@ test('T5 — Vật va vào nhân vật đang đứng: nhẹ/vừa/mạnh × 2 ph
     assert.equal(imp.samePlane, false);
     assert.equal(imp.hit, false);
     assert.equal(imp.reaction, 'none');
+    assert.equal(auditFilmOverlaps(r.film!).passed, true);
   }
 });
 
-test('T6 — Ghép thành cảnh: chạy → nhảy → đẩy → bị va, đổi vai Tam/Lan, đổi cỡ vật, biến thể bất khả thi dừng đúng bước lỗi & giữ nguyên tiền tố', () => {
-  const runChain = (runner: 'tam' | 'lan', pusher: 'tam' | 'lan', crateScale: number, impossibleJump = false) => {
+test('T6 — Ghép thành cảnh: chạy → nhảy → đẩy → bị va, đổi vai Tam/Lan, đổi cỡ vật, kiểm từng frame bằng auditFilmOverlaps & giữ nguyên SHA tiền tố khi bước sau lỗi', () => {
+  const buildChainSetupAndIntents = (runner: 'tam' | 'lan', pusher: 'tam' | 'lan', crateScale: number, impossibleJump = false) => {
     const setup = JSON.parse(readFileSync('examples/intents/m3-chase/setup.json', 'utf8')) as FilmData;
     setup.props.find((p) => p.id === 'crate-1')!.scale = crateScale;
-    if (impossibleJump) setup.stage.surfaces.find((s) => s.id === 'ledge')!.x0 = 680;
     const intents: PhysicsIntent[] = [
       { id: 'run-bridge-1', type: 'moveTo', character: pusher, toX: -175, speed: pusher === 'lan' ? 150 : 124 },
       { id: 'run-bridge-2', type: 'moveTo', character: runner, toX: -175, speed: runner === 'lan' ? 150 : 124, start: 30 },
-      { id: 'jump-1', type: 'jumpTo', character: pusher, toSurface: 'ledge', toX: impossibleJump ? 760 : 185 },
+      { id: 'jump-1', type: 'jumpTo', character: pusher, toSurface: 'ledge', toX: impossibleJump ? 850 : 185 },
       { id: 'jump-2', type: 'jumpTo', character: runner, toSurface: 'ledge', toX: 195 },
       { id: 'run-ledge-1', type: 'moveTo', character: pusher, toX: 520, speed: 130 },
       { id: 'push-crate', type: 'push', character: pusher, prop: 'crate-1', forceN: 150, durationFrames: 56, direction: 1, hand: 'l' },
@@ -890,12 +898,16 @@ test('T6 — Ghép thành cảnh: chạy → nhảy → đẩy → bị va, đ�
         body: { massKg: 26, friction: 0.65, restitution: 0.2 },
       },
     ];
-    return compilePhysicsIntents(setup, intents, { packs, rigs, clips });
+    return { setup, intents };
   };
 
-  const c1 = runChain('tam', 'lan', 1.0, false);
-  const c2 = runChain('lan', 'tam', 0.85, false);
-  const cBad = runChain('tam', 'lan', 1.0, true);
+  const s1 = buildChainSetupAndIntents('tam', 'lan', 1.0, false);
+  const c1 = compilePhysicsIntents(structuredClone(s1.setup), s1.intents, { packs, rigs, clips });
+  const cPrefix = compilePhysicsIntents(structuredClone(s1.setup), s1.intents.slice(0, 2), { packs, rigs, clips });
+  const s2 = buildChainSetupAndIntents('lan', 'tam', 0.85, false);
+  const c2 = compilePhysicsIntents(s2.setup, s2.intents, { packs, rigs, clips });
+  const sBad = buildChainSetupAndIntents('tam', 'lan', 1.0, true);
+  const cBad = compilePhysicsIntents(sBad.setup, sBad.intents, { packs, rigs, clips });
 
   assert.equal(c1.status, 'INTERRUPTED');
   assert.equal(c1.steps.length, 8);
@@ -905,12 +917,28 @@ test('T6 — Ghép thành cảnh: chạy → nhảy → đẩy → bị va, đ�
   assert.equal(c2.steps.length, 8);
   assert.ok(c2.film && c2.filmData);
 
+  // Kiểm chồng lấn & xuyên hình trên TỪNG FRAME của cả hai biến thể hoán đổi vai Tam/Lan qua Oracle 2.1!
+  const rep1 = auditFilmOverlaps(c1.film);
+  assert.equal(rep1.passed, true, `T6 c1 overlap oracle failed: ${JSON.stringify(rep1.violations.slice(0, 5))}`);
+  const rep2 = auditFilmOverlaps(c2.film);
+  assert.equal(rep2.passed, true, `T6 c2 overlap oracle failed: ${JSON.stringify(rep2.violations.slice(0, 5))}`);
+
+  // Ca bất khả thi dừng đúng ở bước 2 (`jump-1`), và toàn bộ các SceneFrame của tiền tố hợp lệ giữ nguyên SHA 100%!
   assert.equal(cBad.status, 'FAILED');
   assert.equal(cBad.failedStepIndex, 2);
   assert.equal(cBad.steps[2]?.id, 'jump-1');
   assert.equal(cBad.steps[2]?.code, 'JUMP_UNREACHABLE');
   assert.equal(cBad.steps.length, 3);
-  assert.ok(cBad.film && cBad.filmData);
+  assert.ok(cBad.film && cBad.filmData && cPrefix.film);
   assert.equal(cBad.filmData.walks.length, 2);
   assert.equal(cBad.filmData.jumps?.length ?? 0, 0);
+
+  const prefixEnd = Math.min(cBad.steps[0]!.endFrame, cBad.steps[1]!.endFrame);
+  for (let fr = 0; fr < prefixEnd; fr += 4) {
+    assert.equal(
+      canonicalSha256(sampleFrame(cBad.film, fr)),
+      canonicalSha256(sampleFrame(cPrefix.film, fr)),
+      `prefix SceneFrame SHA diverged at frame ${fr}`,
+    );
+  }
 });

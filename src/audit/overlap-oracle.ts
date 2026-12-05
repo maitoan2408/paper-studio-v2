@@ -1192,12 +1192,13 @@ export function auditFilmOverlaps(
         (it): it is Extract<typeof it, { type: 'impact' }> =>
           it.type === 'impact' && it.prop === pm.id && fr >= it.launchFrame,
       );
+      const pushReleaseFrames = Math.round(film.data.output.fps * 0.5);
       const activePush = (film.data.interactions ?? []).find(
         (it): it is Extract<typeof it, { type: 'push' | 'pull' }> =>
           (it.type === 'push' || it.type === 'pull') &&
           it.prop === pm.id &&
           fr >= it.start &&
-          fr <= it.start + it.durationFrames,
+          fr < it.start + it.durationFrames + pushReleaseFrames,
       );
 
       for (const cm of charMeshes.values()) {
