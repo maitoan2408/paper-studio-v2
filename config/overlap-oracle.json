@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "maxPropObstaclePenetrationPx": 2.0,
+  "maxPropSurfacePenetrationPx": 2.5,
+  "maxCharObstaclePenetrationPx": 1.5,
+  "maxCharSurfacePenetrationPx": 3.5,
+  "maxPropPropPenetrationPx": 3.5,
+  "maxStaticPropPropPenetrationPx": 3.5,
+  "maxUndeclaredCharPropPenetrationPx": 1.0,
+  "maxPushBodyPropPenetrationPx": 2.0,
+  "maxPostRestImpactPenetrationPx": 2.5
+}
