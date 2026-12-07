@@ -295,3 +295,24 @@ test('m3-chase variant: a gap wider than the run-up allows stops at the exact ju
   assert.match(res.steps[res.failedStepIndex]!.reason!, /exceeds max jump reach/);
   assert.equal(res.steps.length, res.failedStepIndex + 1); // dừng ngay; CLI exit 1, không ghi film
 });
+
+// ─── Phim demo đợt tối ưu vật lý P1–P4 (examples/intents/physics-opt-demo/{setup,intents}.json → CLI compile-intents) ───
+test('physics-opt-demo: committed film matches compiler output byte-for-byte with scripted P1–P4 step outcomes', () => {
+  const setup = JSON.parse(readFileSync('examples/intents/physics-opt-demo/setup.json', 'utf8')) as FilmData;
+  const intents = JSON.parse(readFileSync('examples/intents/physics-opt-demo/intents.json', 'utf8')) as PhysicsIntent[];
+  const res = compilePhysicsIntents(setup, intents, { assetsRoot: 'assets' });
+  assert.equal(`${JSON.stringify(res.filmData, null, 2)}\n`, readFileSync('examples/films/physics-opt-demo.json', 'utf8'));
+  assert.equal(res.status, 'INTERRUPTED');
+  assert.equal(res.failedStepIndex, -1);
+  const by = new Map(res.steps.map((s) => [s.id, s]));
+  assert.equal(by.get('lan-medium-hit')!.status, 'SUCCESS');
+  assert.equal(by.get('lan-medium-hit')!.metrics?.reaction, 'recover');
+  assert.equal(by.get('lan-turn-after-recover')!.status, 'SUCCESS');
+  assert.equal(by.get('lan-walk-forward')!.status, 'INTERRUPTED');
+  assert.equal(by.get('lan-walk-forward')!.code, 'WALK_BLOCKED');
+  assert.equal(by.get('tam-push-over-plinth')!.status, 'INTERRUPTED');
+  assert.equal(by.get('tam-push-over-plinth')!.code, 'WALL_BLOCKED');
+  assert.equal(by.get('tam-heavy-hit')!.status, 'INTERRUPTED');
+  assert.equal(by.get('tam-heavy-hit')!.code, 'IMPACT_FALL');
+});
+

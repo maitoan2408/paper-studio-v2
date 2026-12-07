@@ -90,6 +90,14 @@ const GOLDEN: Record<string, string> = {
   // Đồng bộ toàn bộ mặt đỡ cùng plane vào Stage 1 + cắt lát nhân quả firstTouchFrame cho đạo cụ thứ cấp:
   // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → mới 4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc.
   'm3-chase': '4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc',
+  // Đợt tối ưu vật lý P1–P4 (dữ liệu GỐC khôi phục nguyên bản byte-for-byte từ scratch/physics-opt-demo/{setup,intents}.json,
+  // setup sha256=806ff19a…, intents sha256=bc364f6e… → biên dịch lại bằng compile-intents trên HEAD):
+  // P1/P2 đẩy bàn table-1 (outlineCollider + bodyPaths [0..3]) chìa mặt bàn qua bệ thấp wall-plinth (y1=24) tới sát cọc stop-wall (WALL_BLOCKED f40);
+  // P3 đèn 10,5 kg va Lan (88,01 N·s, recover -121,5 px) → bàn giao mượt sang turnTo('left') → moveTo(140);
+  // P4 đèn 26 kg va Tam (155,35 N·s, IMPACT_FALL f112) trong thế giới Rapier hợp nhất đạo cụ + ragdoll 15 đốt.
+  // SHA đổi so với @1859c03 (SceneFrame 118bd562… → 93cec6a8…, bake 0b8b000e… → 8c5caf20…) do T4 (WALK_BLOCKED) tự hãm
+  // lan-walk-forward dừng an toàn ở x=142,39 (f97) trước vùng cản obstacle:stop-wall thay vì đi tiếp tới x=140 (+ L1/U3/việc A).
+  'physics-opt-demo': '93cec6a8ba166cdfb6b612ff69ae19a64073594a13b6f30f9ea42741b0aaef36',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

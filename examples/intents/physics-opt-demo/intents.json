@@ -1,0 +1,49 @@
+[
+  {
+    "id": "lan-medium-hit",
+    "type": "impact",
+    "prop": "lantern-med",
+    "target": "lan",
+    "start": 2,
+    "velocity": [-1180, 215],
+    "angularVel": 45,
+    "onto": "floor",
+    "body": { "massKg": 10.5, "friction": 0.65, "restitution": 0.2 }
+  },
+  {
+    "id": "lan-turn-after-recover",
+    "type": "turnTo",
+    "character": "lan",
+    "face": "left"
+  },
+  {
+    "id": "lan-walk-forward",
+    "type": "moveTo",
+    "character": "lan",
+    "toX": 140,
+    "speed": 115
+  },
+  {
+    "id": "tam-push-over-plinth",
+    "type": "push",
+    "character": "tam",
+    "prop": "table-1",
+    "start": 8,
+    "durationFrames": 82,
+    "forceN": 155,
+    "direction": 1,
+    "hand": "l",
+    "propFriction": 0.42
+  },
+  {
+    "id": "tam-heavy-hit",
+    "type": "impact",
+    "prop": "lantern-heavy",
+    "target": "tam",
+    "start": 106,
+    "velocity": [1320, 235],
+    "angularVel": -90,
+    "onto": "floor",
+    "body": { "massKg": 26.0, "friction": 0.65, "restitution": 0.2 }
+  }
+]
