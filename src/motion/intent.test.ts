@@ -316,3 +316,18 @@ test('physics-opt-demo: committed film matches compiler output byte-for-byte wit
   assert.equal(by.get('tam-heavy-hit')!.code, 'IMPACT_FALL');
 });
 
+// ─── Phim demo workflow vật lý thống nhất U1–U4 (examples/intents/unified-workflow-demo/{setup,intents}.json → CLI compile-intents) ───
+test('unified-workflow-demo: committed film matches compiler output byte-for-byte with all 8 chained steps succeeding', () => {
+  const setup = JSON.parse(readFileSync('examples/intents/unified-workflow-demo/setup.json', 'utf8')) as FilmData;
+  const intents = JSON.parse(readFileSync('examples/intents/unified-workflow-demo/intents.json', 'utf8')) as PhysicsIntent[];
+  const res = compilePhysicsIntents(setup, intents, { assetsRoot: 'assets' });
+  assert.equal(`${JSON.stringify(res.filmData, null, 2)}\n`, readFileSync('examples/films/unified-workflow-demo.json', 'utf8'));
+  assert.equal(res.status, 'SUCCESS');
+  assert.equal(res.failedStepIndex, -1);
+  assert.equal(res.steps.length, 8);
+  for (const step of res.steps) {
+    assert.equal(step.status, 'SUCCESS', step.id);
+  }
+});
+
+

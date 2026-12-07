@@ -1,0 +1,67 @@
+[
+  {
+    "id": "tam-run-arch",
+    "type": "moveTo",
+    "character": "tam",
+    "toX": -175,
+    "speed": 126,
+    "start": 6
+  },
+  {
+    "id": "tam-vault-gap",
+    "type": "jumpTo",
+    "character": "tam",
+    "toSurface": "plaza",
+    "toX": 155
+  },
+  {
+    "id": "lan-pickup-lantern",
+    "type": "pickUp",
+    "character": "lan",
+    "prop": "lantern-1",
+    "hand": "l",
+    "durationFrames": 124,
+    "start": 8
+  },
+  {
+    "id": "lan-turn-left",
+    "type": "turnTo",
+    "character": "lan",
+    "face": "left"
+  },
+  {
+    "id": "lan-place-arch",
+    "type": "place",
+    "character": "lan",
+    "prop": "lantern-1",
+    "surface": "arch-pedestal",
+    "x": 837,
+    "hand": "l",
+    "durationFrames": 138
+  },
+  {
+    "id": "tam-approach-crate",
+    "type": "moveTo",
+    "character": "tam",
+    "toX": 235,
+    "speed": 105
+  },
+  {
+    "id": "tam-push-chain",
+    "type": "push",
+    "character": "tam",
+    "prop": "crate-a",
+    "forceN": 175,
+    "durationFrames": 46,
+    "direction": 1,
+    "hand": "l"
+  },
+  {
+    "id": "tam-face-lan",
+    "type": "turnTo",
+    "character": "tam",
+    "face": {
+      "character": "lan"
+    }
+  }
+]

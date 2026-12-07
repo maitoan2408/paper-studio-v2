@@ -98,6 +98,14 @@ const GOLDEN: Record<string, string> = {
   // SHA đổi so với @1859c03 (SceneFrame 118bd562… → 93cec6a8…, bake 0b8b000e… → 8c5caf20…) do T4 (WALK_BLOCKED) tự hãm
   // lan-walk-forward dừng an toàn ở x=142,39 (f97) trước vùng cản obstacle:stop-wall thay vì đi tiếp tới x=140 (+ L1/U3/việc A).
   'physics-opt-demo': '93cec6a8ba166cdfb6b612ff69ae19a64073594a13b6f30f9ea42741b0aaef36',
+  // Workflow vật lý thống nhất U1–U4 (khôi phục từ dữ liệu GỐC scratch/unified-workflow/{setup,intents}.json,
+  // setup gốc sha256=a0bb33aa…, intents gốc sha256=effc1287… + 3 chỉnh sửa tọa độ dữ liệu tối thiểu để qua L1 overlap-oracle 0 vi phạm:
+  // gap-hurdle.y1 68→60 tránh CHAR_OBSTACLE tam/foot.l 2,985 px tại f150; crate-a.x 465→480 & tam-approach-crate.toX 255→235
+  // tăng khoảng cách tì tay đẩy bàn thấp scale 0,68 tránh PUSH_BODY_PROP f228–270 và BYSTANDER_CHAR_PROP f280–281):
+  // Tam chạy cầu cong bridge → nhảy vượt gap-hurdle qua plaza (lướt trước bg-pillar) → đẩy dây chuyền crate-a húc pot-b lật rơi xuống
+  // lower-floor nghỉ tại [740,69; -91,66] → bàn giao quay mặt nhìn Lan; song song Lan nhặt đèn 4,2 kg → quay trái → đặt tiếp tuyến lên arch-pedestal.
+  // SHA đổi so với @cc5f6e0 (SceneFrame 16afbd18… → 132403f6…, bake 360b6646… → 25419e62…, 320 → 316 frame).
+  'unified-workflow-demo': '132403f6c75b6678045297095e79b2deb0a80d5b5fe1698e704d4af2cdbccf06',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {
