@@ -957,3 +957,298 @@ test('F5.3 — Mọi quy tắc miễn trừ (E1–E9) trong overlap-oracle đề
   }
 });
 
+function makeHeldPropTestHarness() {
+  const samplePack = loadArtPack('assets/sample-m0');
+  const demoPack = loadArtPack('assets/demo-cast');
+  const xuongPack = loadArtPack('assets/xuong-giay');
+  const demoMotion = loadPackMotion(demoPack);
+  const xuongMotion = loadPackMotion(xuongPack);
+  const packs = new Map([
+    ['sample-m0', samplePack],
+    ['demo-cast', demoPack],
+    ['xuong-giay', xuongPack],
+  ]);
+  const rigs = new Map([
+    ['demo-cast', demoMotion.rig!],
+    ['xuong-giay', xuongMotion.rig!],
+  ]);
+  const clips = new Map([
+    ['sample-m0', new Map()],
+    ['demo-cast', demoMotion.clips],
+    ['xuong-giay', xuongMotion.clips],
+  ]);
+  const cfg = loadOverlapOracleConfig();
+  const variants = [
+    { pack: 'demo-cast', charId: 'tam', charScale: 1.4, hand: 'r' as const, propAsset: 'plant', propScale: 0.85, shelfX: -180, shelfY: 200, dir: -1 },
+    { pack: 'demo-cast', charId: 'lan', charScale: 1.1, hand: 'l' as const, propAsset: 'lantern', propScale: 0.75, shelfX: 175, shelfY: 246, dir: 1 },
+    { pack: 'xuong-giay', charId: 'tam', charScale: 1.4, hand: 'r' as const, propAsset: 'plant', propScale: 0.95, shelfX: -180, shelfY: 200, dir: -1 },
+    { pack: 'xuong-giay', charId: 'lan', charScale: 1.1, hand: 'l' as const, propAsset: 'lantern', propScale: 0.85, shelfX: 180, shelfY: 246, dir: 1 },
+  ];
+  const buildHeldData = (
+    v: (typeof variants)[number],
+    obsPlane: 'main' | 'bg',
+    withBackSurface = false,
+  ): { data: FilmData; obsCenterWx: number } => {
+    const packObj = v.pack === 'demo-cast' ? demoPack : xuongPack;
+    const obsX0 = v.dir > 0 ? 270 : -330;
+    const obsX1 = v.dir > 0 ? 330 : -270;
+    return {
+      obsCenterWx: (obsX0 + obsX1) * 0.5,
+      data: {
+        schemaVersion: 1,
+        id: `held-${v.pack}-${v.charId}-${v.hand}`,
+        output: { width: 1920, height: 1080, fps: 24, durationFrames: 170 },
+        packs: [
+          { id: 'sample-m0', version: '0.1.0', manifestSha256: samplePack.manifestSha256 },
+          { id: v.pack, version: '0.1.0', manifestSha256: packObj.manifestSha256 },
+        ],
+        world: { gravity: 9.81, pxPerMeter: 140 },
+        stage: {
+          layers: [],
+          surfaces: [
+            { id: 'floor', y: 0, x0: -1000, x1: 1000, friction: 0.85, plane: 'main' },
+            { id: 'pickup-shelf', y: v.shelfY, x0: v.shelfX - 60, x1: v.shelfX + 60, friction: 0.85, plane: 'main' },
+            ...(withBackSurface
+              ? [{ id: 'back-pedestal', y: 120, x0: -260, x1: 260, friction: 0.85, plane: 'main' as const, look: { fill: '#865a38', thickness: 48, depth: 1.2 } }]
+              : []),
+          ],
+          obstacles: [{ id: 'side-wall', x0: obsX0, x1: obsX1, y0: 0, y1: 260, plane: obsPlane }],
+        },
+        props: [
+          { id: 'held-item', asset: v.propAsset, x: v.shelfX, y: v.shelfY, scale: v.propScale, rotation: 0, depth: 1, on: 'pickup-shelf' },
+        ],
+        characters: [
+          { id: v.charId, pack: v.pack, rig: 'biped-demo', character: v.charId, x: 0, scale: v.charScale, depth: 1, facing: 'right', on: 'floor' },
+        ],
+        camera: {
+          keys: [
+            { frame: 0, x: 0, y: 180, zoom: 1, ease: 'linear' },
+            { frame: 169, x: 0, y: 180, zoom: 1 },
+          ],
+        },
+        timeline: [
+          { character: v.charId, clip: 'pick-up', start: 2, durationFrames: 144, bind: { active: v.hand, roles: { item: 'held-item' } }, layer: 1 },
+          { character: v.charId, clip: 'carry', start: 146, durationFrames: 24, bind: { active: v.hand }, layer: 1 },
+        ],
+        walks: [],
+        physics: [],
+      },
+    };
+  };
+  return { packs, rigs, clips, cfg, variants, buildHeldData };
+}
+
+test('Held-prop oracle T1 (dương tính R1): đạo cụ đang cầm xuyên vật cản tĩnh cùng plane (thân không chạm) ⇒ HELD_PROP_OBSTACLE trên 2 pack × 2 nhân vật × 2 tay/đạo cụ', () => {
+  const { packs, rigs, clips, cfg, variants, buildHeldData } = makeHeldPropTestHarness();
+  for (const v of variants) {
+    const label = `${v.pack}/${v.charId}/hand=${v.hand}/${v.propAsset}@${v.propScale}`;
+    const { data, obsCenterWx } = buildHeldData(v, 'main');
+    const filmMain = validateFilm(data, packs, rigs, clips);
+    assert.equal(auditFilmOverlaps(filmMain, cfg).passed, true, `${label} baseline carry must pass`);
+
+    const repT1 = auditFilmOverlaps(filmMain, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 155) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + obsCenterWx, y: 540 - (110 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(
+      repT1.violations.some((x) => x.kind === 'CHAR_OBSTACLE'),
+      false,
+      `T1 (${label}): character body must not touch side-wall`,
+    );
+    assert.equal(repT1.passed, false, `T1 (${label}): held prop piercing same-plane obstacle must fail (got 0 violations)`);
+    const hitT1 = repT1.violations.find((x) => (x.kind as string) === 'HELD_PROP_OBSTACLE');
+    assert.ok(hitT1, `T1 (${label}): expected HELD_PROP_OBSTACLE violation, got ${JSON.stringify(repT1.violations)}`);
+    assert.equal(hitT1!.a, 'held-item');
+    assert.equal(hitT1!.b, 'obstacle:side-wall');
+    assert.equal(hitT1!.limitPx, cfg.maxCharObstaclePenetrationPx);
+    assert.ok(hitT1!.penetrationPx > cfg.maxCharObstaclePenetrationPx);
+    assert.ok((repT1.maxPenetrationByKind.HELD_PROP_OBSTACLE ?? 0) > cfg.maxCharObstaclePenetrationPx);
+  }
+});
+
+test('Held-prop oracle T2 (dương tính R2): người cầm hạ đạo cụ lún ≥ 10 px xuống mặt đỡ activeSurf đang đứng (1 & 2 người cầm) ⇒ HELD_PROP_SURFACE', () => {
+  const { packs, rigs, clips, cfg, variants, buildHeldData } = makeHeldPropTestHarness();
+  for (const v of variants) {
+    const label = `${v.pack}/${v.charId}/hand=${v.hand}/${v.propAsset}@${v.propScale}`;
+    const { data } = buildHeldData(v, 'main');
+    const filmMain = validateFilm(data, packs, rigs, clips);
+
+    const repT2 = auditFilmOverlaps(filmMain, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 158) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + v.dir * 65, y: 540 - (-22 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(
+      repT2.violations.some((x) => x.kind === 'CHAR_SURFACE'),
+      false,
+      `T2 (${label}): holder bones stay cleanly on floor`,
+    );
+    assert.equal(repT2.passed, false, `T2 (${label}): held prop sunken >= 10 px into holder activeSurf must fail (got 0 violations)`);
+    const hitT2 = repT2.violations.find((x) => (x.kind as string) === 'HELD_PROP_SURFACE');
+    assert.ok(hitT2, `T2 (${label}): expected HELD_PROP_SURFACE violation, got ${JSON.stringify(repT2.violations)}`);
+    assert.equal(hitT2!.a, 'held-item');
+    assert.equal(hitT2!.b, 'surface:floor');
+    assert.equal(hitT2!.limitPx, cfg.maxCharSurfacePenetrationPx);
+    assert.ok(hitT2!.penetrationPx >= 10, `T2 (${label}): expected >= 10 px penetration, got ${hitT2!.penetrationPx}`);
+    assert.ok((repT2.maxPenetrationByKind.HELD_PROP_SURFACE ?? 0) >= 10);
+  }
+
+  // Nhiều người cùng cầm lúc trao tay (holders.length === 2 trên hai mặt đỡ khác nhau): kiểm hợp các activeSurfId!
+  const handoverFilm = loadFilm('examples/films/m2-handover.json', 'assets');
+  const dDual = structuredClone(handoverFilm.data);
+  dDual.id = 'held-dual-holder-union';
+  dDual.stage.surfaces = [
+    { id: 'tam-step', y: 0, x0: -1000, x1: -10, friction: 0.85, plane: 'main' },
+    { id: 'lan-step', y: 0, x0: 10, x1: 1000, friction: 0.85, plane: 'main' },
+    ...dDual.stage.surfaces.filter((s) => s.id !== 'floor'),
+  ];
+  dDual.characters[0]!.on = 'tam-step';
+  dDual.characters[1]!.on = 'lan-step';
+  for (const p of dDual.props) {
+    if (p.on === 'floor') p.on = p.x < 0 ? 'tam-step' : 'lan-step';
+  }
+  for (const t of dDual.timeline) {
+    if (t.bind.place?.surface === 'floor') {
+      t.bind.place.surface = t.bind.place.x < 0 ? 'tam-step' : 'lan-step';
+    }
+  }
+  dDual.camera = {
+    keys: [
+      { frame: 0, x: 0, y: 180, zoom: 1, ease: 'linear' },
+      { frame: dDual.output.durationFrames - 1, x: 0, y: 180, zoom: 1 },
+    ],
+  };
+  const fDual = validateFilm(dDual, packs, rigs, clips);
+  const giveIt = dDual.timeline.find((t) => t.clip === 'give')!;
+  const recvIt = dDual.timeline.find((t) => t.clip === 'receive')!;
+  const dualFr = Math.round(
+    (Math.max(giveIt.start, recvIt.start) + Math.min(giveIt.start + giveIt.durationFrames, recvIt.start + recvIt.durationFrames)) * 0.5,
+  );
+  for (const [targetSurf, probeWx] of [
+    ['surface:tam-step', -120],
+    ['surface:lan-step', 120],
+  ] as const) {
+    const repDual = auditFilmOverlaps(fDual, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== dualFr) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'lantern-1' ? { ...sp, x: 960 + probeWx, y: 540 - (-22 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(repDual.passed, false, `dual-holder must check ${targetSurf}`);
+    assert.ok(
+      repDual.violations.some((x) => (x.kind as string) === 'HELD_PROP_SURFACE' && x.b === targetSurf),
+      `expected HELD_PROP_SURFACE against ${targetSurf} during dual-holder frame ${dualFr}, got ${JSON.stringify(repDual.violations)}`,
+    );
+  }
+});
+
+test('Held-prop oracle T3–T5 (âm tính R3 mặt đỡ khác, âm tính khác plane, chống che giấu PROP_OBSTACLE khi bỏ cầm)', () => {
+  const { packs, rigs, clips, cfg, variants, buildHeldData } = makeHeldPropTestHarness();
+  for (const v of variants) {
+    const label = `${v.pack}/${v.charId}/hand=${v.hand}/${v.propAsset}@${v.propScale}`;
+    const { data: baseMain, obsCenterWx } = buildHeldData(v, 'main');
+
+    // T3 (âm tính R3): đạo cụ đang cầm đi ngang qua mặt đỡ back-pedestal (KHÔNG phải activeSurf 'floor') ⇒ 0 vi phạm!
+    const filmBackSurf = validateFilm(buildHeldData(v, 'main', true).data, packs, rigs, clips);
+    const repT3 = auditFilmOverlaps(filmBackSurf, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 158) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + v.dir * 65, y: 540 - (75 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(repT3.passed, true, `T3 (${label}): non-active surface behind held prop must have 0 violations, got ${JSON.stringify(repT3.violations)}`);
+
+    // T4 (âm tính plane): obstacle ở plane 'bg' khác plane 'main' của đạo cụ đang cầm ⇒ 0 vi phạm!
+    const filmBgObs = validateFilm(buildHeldData(v, 'bg').data, packs, rigs, clips);
+    const repT4 = auditFilmOverlaps(filmBgObs, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 155) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + obsCenterWx, y: 540 - (110 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(repT4.passed, true, `T4 (${label}): cross-plane obstacle must have 0 violations, got ${JSON.stringify(repT4.violations)}`);
+
+    // T5 (chống che giấu): đổi đạo cụ ở T1 thành không cầm (sau khi buông vào physics drop: holders rỗng, enteredPhysics=true)
+    // ⇒ vẫn bị PROP_OBSTACLE bắt như cũ trên cả demo-cast lẫn xuong-giay!
+    const freeData: FilmData = {
+      ...baseMain,
+      id: `free-${v.pack}-${v.charId}-${v.hand}`,
+      output: { width: 1920, height: 1080, fps: 24, durationFrames: 260 },
+      stage: {
+        ...baseMain.stage,
+        surfaces: [
+          { id: 'floor', y: 0, x0: -1000, x1: 1000, friction: 0.85, plane: 'main' },
+          { id: 'pickup-shelf', y: v.shelfY, x0: v.shelfX - 95, x1: v.shelfX + 95, friction: 0.85, plane: 'main' },
+        ],
+      },
+      camera: {
+        keys: [
+          { frame: 0, x: 0, y: 180, zoom: 1, ease: 'linear' },
+          { frame: 259, x: 0, y: 180, zoom: 1 },
+        ],
+      },
+      timeline: [
+        { character: v.charId, clip: 'pick-up', start: 2, durationFrames: 144, bind: { active: v.hand, roles: { item: 'held-item' } }, layer: 1 },
+        {
+          character: v.charId,
+          clip: 'give',
+          start: 146,
+          durationFrames: 68,
+          bind: { active: v.hand, points: { meet: { x: v.shelfX, y: v.shelfY + 150 } } },
+          layer: 1,
+        },
+      ],
+      physics: [
+        {
+          id: 'free-drop',
+          prop: 'held-item',
+          release: 1,
+          onto: 'pickup-shelf',
+          world: { gravity: 9.81, pxPerMeter: 140 },
+          body: { density: 1.5, friction: 0.8, restitution: 0.05 },
+        },
+      ],
+    };
+    const filmFree = validateFilm(freeData, packs, rigs, clips);
+    const repT5 = auditFilmOverlaps(filmFree, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 240) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + obsCenterWx, y: 540 - (110 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(repT5.passed, false, `T5 (${label}): unheld physics prop in obstacle must still fail`);
+    assert.ok(
+      repT5.violations.some((x) => x.kind === 'PROP_OBSTACLE' && x.a === 'held-item' && x.b === 'obstacle:side-wall'),
+      `T5 (${label}): expected PROP_OBSTACLE on unheld prop, got ${JSON.stringify(repT5.violations)}`,
+    );
+  }
+});
+
+
