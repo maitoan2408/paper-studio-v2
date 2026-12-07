@@ -45,6 +45,8 @@ export interface OverlapViolation {
     | 'PROP_SURFACE'
     | 'CHAR_OBSTACLE'
     | 'CHAR_SURFACE'
+    | 'HELD_PROP_OBSTACLE'
+    | 'HELD_PROP_SURFACE'
     | 'PROP_PROP'
     | 'BYSTANDER_CHAR_PROP'
     | 'PUSH_BODY_PROP'
@@ -1158,9 +1160,52 @@ export function auditFilmOverlaps(
       }
     }
 
-    // 4a. Kiểm Đạo cụ tự do ↔ Vật cản tĩnh & Mặt đỡ cùng mặt phẳng.
+    // 4a. Kiểm Đạo cụ ↔ Vật cản tĩnh & Mặt đỡ cùng mặt phẳng.
+    //     Khi đạo cụ đang được cầm (holders > 0), coi là phần nối dài cơ thể người cầm: kiểm với mọi vật cản cùng plane (R1)
+    //     và hợp các mặt đỡ activeSurfId đang đứng dưới chân người cầm (R2–R3).
     for (const pm of propMeshes.values()) {
-      if (pm.info.holders.length > 0) continue;
+      if (pm.info.holders.length > 0) {
+        for (const om of obstacleMeshes) {
+          if (om.plane !== pm.plane) continue;
+          const penPx = meshPenetrationScreen(pm.mesh, om.mesh) / pm.zoomL;
+          bumpMax('HELD_PROP_OBSTACLE', penPx);
+          if (penPx > cfg.maxCharObstaclePenetrationPx) {
+            violations.push({
+              frame: fr,
+              kind: 'HELD_PROP_OBSTACLE',
+              a: pm.id,
+              b: `obstacle:${om.id}`,
+              plane: pm.plane,
+              penetrationPx: Number(penPx.toFixed(3)),
+              limitPx: cfg.maxCharObstaclePenetrationPx,
+            });
+          }
+        }
+        const holderActiveSurfIds = new Set<string>();
+        for (const h of pm.info.holders) {
+          const hSurf = charMeshes.get(h.charId)?.activeSurfId;
+          if (hSurf) holderActiveSurfIds.add(hSurf);
+        }
+        if (holderActiveSurfIds.size > 0) {
+          for (const sm of surfaceMeshes) {
+            if (!holderActiveSurfIds.has(sm.id)) continue;
+            const penPx = meshPenetrationScreen(pm.mesh, sm.mesh) / pm.zoomL;
+            bumpMax('HELD_PROP_SURFACE', penPx);
+            if (penPx > cfg.maxCharSurfacePenetrationPx) {
+              violations.push({
+                frame: fr,
+                kind: 'HELD_PROP_SURFACE',
+                a: pm.id,
+                b: `surface:${sm.id}`,
+                plane: pm.plane,
+                penetrationPx: Number(penPx.toFixed(3)),
+                limitPx: cfg.maxCharSurfacePenetrationPx,
+              });
+            }
+          }
+        }
+        continue;
+      }
       for (const om of obstacleMeshes) {
         if (om.plane !== pm.plane) continue;
         const penPx = meshPenetrationScreen(pm.mesh, om.mesh) / pm.zoomL;
