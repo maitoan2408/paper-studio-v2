@@ -106,6 +106,13 @@ const GOLDEN: Record<string, string> = {
   // lower-floor nghỉ tại [740,69; -91,66] → bàn giao quay mặt nhìn Lan; song song Lan nhặt đèn 4,2 kg → quay trái → đặt tiếp tuyến lên arch-pedestal.
   // SHA đổi so với @cc5f6e0 (SceneFrame 16afbd18… → 132403f6…, bake 360b6646… → 25419e62…, 320 → 316 frame).
   'unified-workflow-demo': '132403f6c75b6678045297095e79b2deb0a80d5b5fe1698e704d4af2cdbccf06',
+  // Cảnh nghiệm thu tổng hợp T1–T6 (DỰNG LẠI — file tạm /tmp/ps-t1t6-verify2/t1-t6-demo.json @a8e54c6 không còn trên đĩa;
+  // dựng lại trung thực 132 frame theo đúng 4 bước ghi trong log task-2221, mô tả STATE @a8e54c6 và t1_t6_acceptance_contact_sheet.png):
+  // Lan chạy gặp bàn crate-1 trên đường → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f29 tại x=-438,6, 0 px chồng hình) → quay trái;
+  // Tam đi gặp cột stop-post → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f36 tại x=247,6) → đèn orb-1 6,5 kg va Tam (41,77 N·s,
+  // recover bước bù +52,4 px) rồi đáp nghỉ yên trên sàn floor trước cuối phim (0 vi phạm auditFilmOverlaps).
+  // SHA khác @a8e54c6 (SceneFrame cũ ffe8674c…, bake cũ c13f01fb… → mới a7fe23e0…, bake 5a421237…) do dữ liệu DỰNG LẠI + engine L1/F1–F5/việc A.
+  't1-t6-acceptance-demo': 'a7fe23e0c34ffdd62f18332995225974d8eef4eebded172bcd0f03ea1836dd9c',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

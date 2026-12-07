@@ -330,4 +330,25 @@ test('unified-workflow-demo: committed film matches compiler output byte-for-byt
   }
 });
 
+// ─── Phim demo nghiệm thu T1–T6 dựng lại (examples/intents/t1-t6-acceptance-demo/{setup,intents}.json → CLI compile-intents) ───
+test('t1-t6-acceptance-demo: committed film matches compiler output byte-for-byte with T4 WALK_BLOCKED braking and T5 recover', () => {
+  const setup = JSON.parse(readFileSync('examples/intents/t1-t6-acceptance-demo/setup.json', 'utf8')) as FilmData;
+  const intents = JSON.parse(readFileSync('examples/intents/t1-t6-acceptance-demo/intents.json', 'utf8')) as PhysicsIntent[];
+  const res = compilePhysicsIntents(setup, intents, { assetsRoot: 'assets' });
+  assert.equal(`${JSON.stringify(res.filmData, null, 2)}\n`, readFileSync('examples/films/t1-t6-acceptance-demo.json', 'utf8'));
+  assert.equal(res.status, 'INTERRUPTED');
+  assert.equal(res.failedStepIndex, -1);
+  const by = new Map(res.steps.map((s) => [s.id, s]));
+  assert.equal(by.get('lan-run-crate')!.status, 'INTERRUPTED');
+  assert.equal(by.get('lan-run-crate')!.code, 'WALK_BLOCKED');
+  assert.equal(by.get('lan-run-crate')!.metrics?.blockedBy, 'prop:crate-1');
+  assert.equal(by.get('lan-turn')!.status, 'SUCCESS');
+  assert.equal(by.get('tam-walk-wall')!.status, 'INTERRUPTED');
+  assert.equal(by.get('tam-walk-wall')!.code, 'WALK_BLOCKED');
+  assert.equal(by.get('tam-walk-wall')!.metrics?.blockedBy, 'obstacle:stop-post');
+  assert.equal(by.get('orb-hit-tam')!.status, 'SUCCESS');
+  assert.equal(by.get('orb-hit-tam')!.metrics?.reaction, 'recover');
+});
+
+
 

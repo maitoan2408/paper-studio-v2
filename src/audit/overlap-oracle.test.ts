@@ -8,7 +8,7 @@
  *     - Đối chứng hình có lỗ (`o-crate` rỗng giữa, gầm bàn giữa 2 chân `table`, vật cản `plane: 'deco'`) ⇒ `passed: true`;
  *     - Đột biến cho đủ các loại vi phạm: `PROP_OBSTACLE`, `PROP_SURFACE`, `CHAR_OBSTACLE`, `CHAR_SURFACE`,
  *       `PUSH_BODY_PROP` (ca đẩy thấp ngang gối làm đùi/ống chân lấn bàn), `POST_REST_IMPACT`, `RELEASER_POST_SEPARATION`.
- *  3. Chạy `auditFilmOverlaps` trên TOÀN BỘ 22 phim mẫu `examples/films/*.json` ở HEAD hiện tại ⇒ 22/22 `passed: true`.
+ *  3. Chạy `auditFilmOverlaps` trên TOÀN BỘ 23 phim mẫu `examples/films/*.json` ở HEAD hiện tại ⇒ 23/23 `passed: true`.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -267,11 +267,11 @@ test('Pha 2.1 (b) — Bắt chính xác L1 lịch sử (xuyên người đứng 
   }
 });
 
-test('Pha 2.1 (c) — Toàn bộ 22 phim mẫu trong examples/films/*.json vượt qua auditFilmOverlaps (0 vi phạm)', () => {
+test('Pha 2.1 (c) — Toàn bộ 23 phim mẫu trong examples/films/*.json vượt qua auditFilmOverlaps (0 vi phạm)', () => {
   const files = readdirSync('examples/films')
     .filter((f) => f.endsWith('.json'))
     .sort();
-  assert.equal(files.length, 22, `expected 22 sample films, found ${files.length}`);
+  assert.equal(files.length, 23, `expected 23 sample films, found ${files.length}`);
   for (const file of files) {
     const film = loadFilm(`examples/films/${file}`, 'assets');
     const rep = auditFilmOverlaps(film);

@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "id": "t1-t6-acceptance-demo",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 132
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "xuong-giay",
+      "version": "0.1.0",
+      "manifestSha256": "0ef8e15bef43a97781d4557cae5316b0dce74e816837bfd8f17614a5612c6d16"
+    }
+  ],
+  "world": {
+    "gravity": 9.81,
+    "pxPerMeter": 140
+  },
+  "stage": {
+    "layers": [
+      {
+        "id": "sky",
+        "asset": "sky",
+        "x": 0,
+        "y": -260,
+        "scale": 1.18,
+        "rotation": 0,
+        "depth": 20
+      },
+      {
+        "id": "hills-near",
+        "asset": "hills-near",
+        "x": -40,
+        "y": -10,
+        "scale": 1.12,
+        "rotation": 0,
+        "depth": 2,
+        "shadow": {
+          "dx": 7,
+          "dy": -9,
+          "blur": 12,
+          "opacity": 0.35
+        }
+      },
+      {
+        "id": "ground",
+        "asset": "ground",
+        "x": 0,
+        "y": 0,
+        "scale": 1.45,
+        "rotation": 0,
+        "depth": 1,
+        "shadow": {
+          "dx": 0,
+          "dy": -10,
+          "blur": 14,
+          "opacity": 0.3
+        }
+      }
+    ],
+    "contactShadows": {
+      "fill": "#1a1410",
+      "opacity": 0.32,
+      "radiusScale": 1
+    },
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1400,
+        "x1": 1400,
+        "friction": 0.85,
+        "plane": "main"
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "stop-post",
+        "x0": 435,
+        "x1": 471,
+        "y0": 0,
+        "y1": 235,
+        "plane": "main",
+        "look": {
+          "fill": "#5b3b26",
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "props": [
+    {
+      "id": "crate-1",
+      "asset": "table",
+      "x": -153,
+      "y": 0,
+      "scale": 0.75,
+      "rotation": 0,
+      "depth": 1,
+      "on": "floor",
+      "massKg": 8,
+      "outlineCollider": true,
+      "shadow": {
+        "dx": 7,
+        "dy": -5,
+        "blur": 8,
+        "opacity": 0.35
+      }
+    },
+    {
+      "id": "orb-1",
+      "asset": "lantern",
+      "x": 5,
+      "y": 145,
+      "scale": 0.65,
+      "rotation": 0,
+      "depth": 1,
+      "massKg": 6.5,
+      "outlineCollider": true,
+      "shadow": {
+        "dx": 6,
+        "dy": -5,
+        "blur": 7,
+        "opacity": 0.32
+      }
+    }
+  ],
+  "characters": [
+    {
+      "id": "lan",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "lan",
+      "x": -520,
+      "scale": 1.08,
+      "depth": 1,
+      "facing": "right",
+      "on": "floor"
+    },
+    {
+      "id": "tam",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "tam",
+      "x": 155,
+      "scale": 1.3,
+      "depth": 1,
+      "facing": "right",
+      "on": "floor"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": -30,
+        "y": 245,
+        "zoom": 0.96,
+        "ease": "inOutSine"
+      },
+      {
+        "frame": 131,
+        "x": -15,
+        "y": 245,
+        "zoom": 0.98
+      }
+    ]
+  },
+  "timeline": [],
+  "walks": [
+    {
+      "character": "lan",
+      "start": 2,
+      "toX": -438.636355128862,
+      "speed": 123.25
+    },
+    {
+      "character": "tam",
+      "start": 2,
+      "toX": 247.57952016443,
+      "speed": 85
+    }
+  ],
+  "physics": [],
+  "turns": [
+    {
+      "character": "lan",
+      "start": 38,
+      "face": "left"
+    }
+  ],
+  "interactions": [
+    {
+      "type": "impact",
+      "id": "orb-hit-tam",
+      "prop": "orb-1",
+      "target": "tam",
+      "launchFrame": 50,
+      "velocity": [
+        820,
+        115
+      ],
+      "angularVel": -35,
+      "onto": "floor",
+      "body": {
+        "massKg": 6.5,
+        "friction": 0.65,
+        "restitution": 0.2
+      },
+      "handover": {
+        "frame": 97,
+        "x": 299.96556816443,
+        "facing": "right"
+      }
+    }
+  ]
+}
