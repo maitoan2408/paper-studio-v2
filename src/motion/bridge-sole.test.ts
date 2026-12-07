@@ -432,3 +432,199 @@ test('Việc A (A1–A3): ma trận Tam & Lan × sole.l & sole.r × gờ hẹp /
   }
 });
 
+test('chân thật sự lơ lửng trên dốc (~30° và ~51°, Tam và Lan): bắt đúng FOOT_PENETRATION "floats" ở cả hai phía ngưỡng flat0 / cos θ + 0.5', async () => {
+  const { cpSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { loadArtPack } = await import('../schema/art-pack.ts');
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+  const baseFilm = JSON.parse(readFileSync('examples/films/m3-bridge-high.json', 'utf8'));
+  let seq = 0;
+
+  // (A) Giữa mặt dốc liên tục (x0 = -900, x1 = 900, không chạm mép): đế ủng có hõm vòm (gót & mũi vẫn chạm đúng flat0 = 1.40 px
+  //     cho Tam scale=1.4 và flat0 = 1.10 px cho Lan scale=1.1 trên mặt phẳng). Trên dốc lồi ~30° và ~51°:
+  //     - ngay dưới ngưỡng flat0 / cos θ + 0.5 (nhưng > flat0 + 0.5 phẳng!) ⇒ hợp lệ, ba phép đo độc lập khớp nhau;
+  //     - ngay trên ngưỡng flat0 / cos θ + 0.5 ⇒ bị chặn FOOT_PENETRATION "floats <hữu hạn> px above" kèm ngưỡng chính xác.
+  const makeBootAssets = (tamCutoutHalfW: number, lanCutoutHalfW: number) => {
+    const dir = join(tmp, `boot-assets-${++seq}`);
+    cpSync('assets/sample-m0', join(dir, 'sample-m0'), { recursive: true });
+    cpSync('assets/demo-cast', join(dir, 'demo-cast'), { recursive: true });
+    const tamSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 32" width="70" height="32"><path d="M10 28 L${35 - tamCutoutHalfW} 28 L${35 - tamCutoutHalfW} 18 L${35 + tamCutoutHalfW} 18 L${35 + tamCutoutHalfW} 28 L60 28 L60 4 L10 4 Z" fill="#2a2230"/></svg>\n`;
+    const lanSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 62 32" width="62" height="32"><path d="M8 28 L${31 - lanCutoutHalfW} 28 L${31 - lanCutoutHalfW} 22 L${31 + lanCutoutHalfW} 22 L${31 + lanCutoutHalfW} 28 L54 28 L54 4 L8 4 Z" fill="#231c22"/></svg>\n`;
+    writeFileSync(join(dir, 'demo-cast/body/tam-foot.svg'), tamSvg);
+    writeFileSync(join(dir, 'demo-cast/body/lan-foot.svg'), lanSvg);
+    const mfPath = join(dir, 'demo-cast/manifest.json');
+    const mf = JSON.parse(readFileSync(mfPath, 'utf8'));
+    mf.assets.find((a: any) => a.id === 'tam-foot').sha256 = sha(tamSvg);
+    mf.assets.find((a: any) => a.id === 'lan-foot').sha256 = sha(lanSvg);
+    writeFileSync(mfPath, JSON.stringify(mf, null, 2));
+    return { dir, manifestSha256: loadArtPack(join(dir, 'demo-cast')).manifestSha256 };
+  };
+
+  // Tam (~30° và ~51°, sole.l trên sườn dốc +29.99° và +51.29°, sole.r trên đoạn phẳng x = -42.2):
+  for (const [degExpected, rise, wBelow, wAbove] of [
+    [30, 59.65, 17, 18],
+    [51, 123.6, 19, 20],
+  ] as const) {
+    const belowAssets = makeBootAssets(wBelow, 20);
+    const aboveAssets = makeBootAssets(wAbove, 20);
+    const buildTam = (assetsInfo: { dir: string; manifestSha256: string }) => {
+      const d = structuredClone(baseFilm);
+      d.id = `tam-float-${++seq}`;
+      d.walks = [];
+      d.packs.find((pk: any) => pk.id === 'demo-cast').manifestSha256 = assetsInfo.manifestSha256;
+      for (const c of d.characters) {
+        if (c.id === 'tam') { c.x = -12; c.facing = 'right'; }
+        else { c.x = -450; c.facing = 'right'; }
+      }
+      for (const s of d.stage.surfaces) if (s.arch) { s.x0 = -900; s.x1 = 900; s.arch = { from: 0, to: 300, rise }; s.friction = 2.5; }
+      const p = join(tmp, `${d.id}.json`);
+      writeFileSync(p, JSON.stringify(d));
+      return () => loadFilm(p, assetsInfo.dir);
+    };
+
+    const fOk = buildTam(belowAssets)();
+    const surf = fOk.data.stage.surfaces.find((s) => s.id === 'bridge-front')!;
+    const T = terrainOf(surf);
+    const ftOk = footFromFrame(fOk, sampleFrame(fOk, 0), 0, 'sole.l');
+    const segDeg = Math.abs(T.segmentDeg(ftOk.sole[0]));
+    assert.ok(Math.abs(segDeg - degExpected) < 1.5, `Tam slope ${segDeg.toFixed(2)}° vs ~${degExpected}°`);
+    const maxGap = 1.4 / Math.cos((segDeg * Math.PI) / 180) + 0.5;
+    const indOk = independentSceneFrameSoleClearance(fOk, sampleFrame(fOk, 0), 0, 'sole.l');
+    // Phía dưới ngưỡng: hợp lệ dù lớn hơn ngưỡng phẳng 1.90 px, và sát dưới flat0/cos θ + 0.5:
+    assert.ok(indOk.verticalGap > 1.9 && indOk.verticalGap <= maxGap, `Tam ~${degExpected}° below: ${indOk.verticalGap} vs (1.90, ${maxGap}]`);
+
+    assert.throws(buildTam(aboveAssets), (e: unknown) => {
+      if (!(e instanceof Error) || !e.message.startsWith('FOOT_PENETRATION: tam.leg.l frame 0 —')) return false;
+      assert.match(e.message, /floats \d+\.\d{3} px above the surface at x=-?\d+\.\d\d/);
+      assert.ok(e.message.includes(`allowed -0.5 … ${maxGap.toFixed(2)} px; flat clearance 1.40`), e.message);
+      assert.match(e.message, /\[action=standing, frame=0, clearance=\d+\.\d{3} px\]/);
+      return true;
+    });
+  }
+
+  // Lan (~30° và ~51°, sole.r trên sườn dốc -30.00° và -51.00° giữa mặt [-900, 900]):
+  {
+    const lanBootAssets = makeBootAssets(16, 16);
+    // Đọc restArc của sole.r Lan trên mặt phẳng:
+    const dFlat = structuredClone(baseFilm);
+    dFlat.id = `lan-flat-ref-${++seq}`;
+    dFlat.walks = [];
+    dFlat.packs.find((pk: any) => pk.id === 'demo-cast').manifestSha256 = lanBootAssets.manifestSha256;
+    for (const c of dFlat.characters) {
+      if (c.id === 'lan') { c.x = 0; c.facing = 'right'; }
+      else { c.x = -750; c.facing = 'right'; }
+    }
+    for (const s of dFlat.stage.surfaces) delete s.arch;
+    const pFlat = join(tmp, `${dFlat.id}.json`);
+    writeFileSync(pFlat, JSON.stringify(dFlat));
+    const fFlat = loadFilm(pFlat, lanBootAssets.dir);
+    const lanIdx = fFlat.data.characters.findIndex((c) => c.id === 'lan');
+    const restArcR = footFromFrame(fFlat, sampleFrame(fFlat, 0), lanIdx, 'sole.r').sole[0];
+
+    for (const [degExpected, spanBelow, riseBelow, spanAbove, riseAbove] of [
+      [30, 205, 102.05, 190, 94.25],
+      [51, 220, 237.91, 205, 218.26],
+    ] as const) {
+      const buildLan = (halfSpan: number, rise: number) => {
+        const soleRX = Math.round(0.52 * halfSpan);
+        const T = terrainOf({ id: 'bridge-back', y: 0, x0: -900, x1: 900, arch: { from: -halfSpan, to: halfSpan, rise } });
+        const cx = T.xAt(T.arc(soleRX) - restArcR);
+        const d = structuredClone(baseFilm);
+        d.id = `lan-float-${++seq}`;
+        d.walks = [];
+        d.packs.find((pk: any) => pk.id === 'demo-cast').manifestSha256 = lanBootAssets.manifestSha256;
+        for (const c of d.characters) {
+          if (c.id === 'lan') { c.x = cx; c.facing = 'right'; }
+          else { c.x = -750; c.facing = 'right'; }
+        }
+        for (const s of d.stage.surfaces) if (s.arch) { s.x0 = -900; s.x1 = 900; s.arch = { from: -halfSpan, to: halfSpan, rise }; s.friction = 5.0; }
+        const p = join(tmp, `${d.id}.json`);
+        writeFileSync(p, JSON.stringify(d));
+        return { load: () => loadFilm(p, lanBootAssets.dir), T };
+      };
+
+      const below = buildLan(spanBelow, riseBelow);
+      const fOk = below.load();
+      const ftOk = footFromFrame(fOk, sampleFrame(fOk, 0), lanIdx, 'sole.r');
+      const segDeg = Math.abs(below.T.segmentDeg(ftOk.sole[0]));
+      assert.ok(Math.abs(segDeg - degExpected) < 0.5, `Lan slope ${segDeg.toFixed(2)}° vs ~${degExpected}°`);
+      const maxGap = 1.1 / Math.cos((segDeg * Math.PI) / 180) + 0.5;
+      const indOk = independentSceneFrameSoleClearance(fOk, sampleFrame(fOk, 0), lanIdx, 'sole.r');
+      assert.ok(indOk.verticalGap > 1.6 && indOk.verticalGap <= maxGap, `Lan ~${degExpected}° below: ${indOk.verticalGap} vs (1.60, ${maxGap}]`);
+
+      const above = buildLan(spanAbove, riseAbove);
+      assert.throws(above.load, (e: unknown) => {
+        if (!(e instanceof Error) || !e.message.startsWith('FOOT_PENETRATION: lan.leg.r frame 0 —')) return false;
+        assert.match(e.message, /floats \d+\.\d{3} px above the surface at x=-?\d+\.\d\d/);
+        assert.ok(e.message.includes(`allowed -0.5 … ${maxGap.toFixed(2)} px; flat clearance 1.10`), e.message);
+        assert.match(e.message, /\[action=standing, frame=0, clearance=\d+\.\d{3} px\]/);
+        return true;
+      });
+    }
+  }
+
+  // (B) Trên chính pack demo-cast nguyên bản (không sửa SVG): sát mép chân dốc x1 = 300 ở ~30° và ~51° cho cả Tam và Lan,
+  //     kiểm tra cả hai phía ngưỡng flat0 / cos θ + 0.5 và đảm bảo không bao giờ chọn góc lật qua -90° cho gap=Infinity / x=NaN.
+  {
+    const fRef = variant('m3-bridge-high', (d) => {
+      d.walks = [];
+      for (const c of d.characters) { c.x = 0; c.facing = 'right'; }
+      for (const s of d.stage.surfaces) delete s.arch;
+    })();
+    const tamRestL = footFromFrame(fRef, sampleFrame(fRef, 0), 0, 'sole.l').sole[0];
+    const lanRestL = footFromFrame(fRef, sampleFrame(fRef, 0), 1, 'sole.l').sole[0];
+
+    for (const [who, ci, restArcL, flat0, degExpected, rise, soleBelow, soleAbove] of [
+      ['tam', 0, tamRestL, 1.4, 30, 55.2, 298.85, 298.9],
+      ['lan', 1, lanRestL, 1.1, 30, 55.2, 299.1, 299.15],
+      ['lan', 1, lanRestL, 1.1, 51, 118.2, 298.9, 298.95],
+    ] as const) {
+      const surfId = who === 'tam' ? 'bridge-front' : 'bridge-back';
+      const T = terrainOf({ id: surfId, y: 0, x0: -600, x1: 300, arch: { from: 0, to: 300, rise } });
+      const runAt = (soleX: number) =>
+        variant('m3-bridge-high', (d) => {
+          d.walks = [];
+          const cx = T.xAt(T.arc(soleX) - restArcL);
+          for (const c of d.characters) {
+            if (c.id === who) { c.x = cx; c.facing = 'right'; }
+            else { c.x = -450; c.facing = 'right'; }
+          }
+          for (const s of d.stage.surfaces) if (s.arch) { s.x0 = -600; s.x1 = 300; s.arch = { from: 0, to: 300, rise }; s.friction = 2.5; }
+        });
+
+      const fBelow = runAt(soleBelow)();
+      const segDeg = Math.abs(T.segmentDeg(soleBelow));
+      assert.ok(Math.abs(segDeg - degExpected) < 0.25, `${who} demo slope ${segDeg}`);
+      const maxGap = flat0 / Math.cos((segDeg * Math.PI) / 180) + 0.5;
+      const indBelow = independentSceneFrameSoleClearance(fBelow, sampleFrame(fBelow, 0), ci, 'sole.l');
+      assert.ok(indBelow.verticalGap <= maxGap && indBelow.verticalGap >= -0.5, `${who} ~${degExpected}° below: ${indBelow.verticalGap}`);
+
+      assert.throws(runAt(soleAbove), (e: unknown) => {
+        if (!(e instanceof Error) || !e.message.startsWith(`FOOT_PENETRATION: ${who}.leg.l frame 0 —`)) return false;
+        assert.match(e.message, /floats \d+\.\d{3} px above the surface at x=300\.00/, `must report finite float gap (not Infinity/NaN): ${e.message}`);
+        assert.ok(e.message.includes(`allowed -0.5 … ${maxGap.toFixed(2)} px`), e.message);
+        return true;
+      });
+    }
+
+    // Tam demo-cast tại ~51° sát mép x1 = 300 (sole.l = 298.65): phải báo floats hữu hạn tại x=300.00 (trước đây trả Infinity / NaN):
+    const T51 = terrainOf({ id: 'bridge-front', y: 0, x0: -600, x1: 300, arch: { from: 0, to: 300, rise: 118.2 } });
+    assert.throws(
+      variant('m3-bridge-high', (d) => {
+        d.walks = [];
+        const cx = T51.xAt(T51.arc(298.65) - tamRestL);
+        for (const c of d.characters) {
+          if (c.id === 'tam') { c.x = cx; c.facing = 'right'; }
+          else { c.x = -450; c.facing = 'right'; }
+        }
+        for (const s of d.stage.surfaces) if (s.arch) { s.x0 = -600; s.x1 = 300; s.arch = { from: 0, to: 300, rise: 118.2 }; s.friction = 2.5; }
+      }),
+      (e: unknown) => {
+        if (!(e instanceof Error) || !e.message.startsWith('FOOT_PENETRATION: tam.leg.l frame 0 —')) return false;
+        assert.match(e.message, /floats \d+\.\d{3} px above the surface at x=300\.00/, `must report finite float gap for Tam 51°: ${e.message}`);
+        return true;
+      },
+    );
+  }
+});

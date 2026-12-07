@@ -19,9 +19,11 @@ import { solvedPoint } from './interaction.ts';
 import { groundOf, walkSegments, walkState, type WalkState } from './walk.ts';
 import { characterLoadAt } from './load.ts';
 import { interactionCharState } from '../physics/interact.ts';
-import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX, ringClearance } from './footprint.ts';
+import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX, ringClearanceRotated, terrainMaxYInSpan } from './footprint.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { join } from 'node:path';
+
+const footOutlineCache = new Map<string, { outline: V2[][]; maxRadius: number }>();
 
 function activeFootActionLabel(
   film: Film,
@@ -248,18 +250,32 @@ export function characterState(
   // ground = độ cao mặt tại x thế giới của sole so với surface.y (px art), angle = góc bàn chân theo độ dốc tại đó.
   // Mặt phẳng: ground = 0, angle = endWorldAngle của rig — đúng phép tính cũ.
   // Tư thế FK của clip (trước IK chân): art bàn chân hiện dùng (variant) cho footprint.
-  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' });
+  const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
+  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, pose);
   const footOutlineMeta = legs.map((leg) => {
     if (leg.flatAngle === undefined || T.flat) return null;
     const bone = rig.data.ik![leg.chain]!.end;
     const asset = clipParts!.find((p) => p.bone === bone)!.asset;
     const sole = artToLocal(asset.anchors[rig.data.contacts[leg.contact]!.anchor]!, asset.pivot);
     const sq = clip.squash.get(bone) ?? 1;
-    const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) => ring.map((q): V2 => {
-      const l = artToLocal(q, asset.pivot);
-      return [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
-    }));
-    return { asset, outline, key: `${asset.sha256}|${c.scale}|${sign}|${sq}`, paper: Math.abs(walk.fx), base: sign * leg.flatAngle };
+    const key = `${asset.sha256}|${c.scale}|${sign}|${sq}`;
+    const cacheKey = `${key}|${asset.pivot[0]},${asset.pivot[1]}|${sole[0]},${sole[1]}`;
+    let cached = footOutlineCache.get(cacheKey);
+    if (!cached) {
+      let maxRadius = 0;
+      const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) =>
+        ring.map((q): V2 => {
+          const l = artToLocal(q, asset.pivot);
+          const pt: V2 = [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
+          const r = Math.hypot(pt[0], pt[1]);
+          if (r > maxRadius) maxRadius = r;
+          return pt;
+        }),
+      );
+      cached = { outline, maxRadius };
+      footOutlineCache.set(cacheKey, cached);
+    }
+    return { asset, outline: cached.outline, maxRadius: cached.maxRadius, key, paper: Math.abs(walk.fx), base: sign * leg.flatAngle };
   });
 
   const target = legs.map((leg, k) => {
@@ -343,8 +359,7 @@ export function characterState(
   });
 
   // Hông theo pose hiện tại (pelvis có thể bị clip hoặc leanBones xoay).
-  const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
-  const parts = forwardKinematics(rig, pack, c.character, pose);
+  const parts = clipParts ?? forwardKinematics(rig, pack, c.character, pose);
   const hMax = legs.map((leg, k) => {
     const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
     const ax = target[k]!.x - target[k]!.a2s[0];
@@ -443,15 +458,11 @@ export function characterState(
       const meta = footOutlineMeta[k];
       const tg = target[k]!;
       if (!meta || tg.angle === undefined || tg.lift <= 1e-9) return;
-      const phi = sign * tg.angle;
       const soleWorldY = T.height(tg.worldX) + tg.lift * c.scale;
-      const swingRings = meta.outline.map((ring) =>
-        ring.map((o): V2 => {
-          const r = rotate(o, phi);
-          return [tg.worldX + meta.paper * r[0], soleWorldY + r[1]];
-        }),
-      );
-      const sg = ringClearance(T, swingRings);
+      const localMaxY = terrainMaxYInSpan(T, tg.worldX - meta.maxRadius, tg.worldX + meta.maxRadius);
+      if (soleWorldY - meta.maxRadius >= localMaxY - FOOT_GAP_TOL_PX) return;
+      const phi = sign * tg.angle;
+      const sg = ringClearanceRotated(T, meta.outline, tg.worldX, soleWorldY, meta.paper, phi);
       if (sg.gap < -FOOT_GAP_TOL_PX) {
         const act = activeFootActionLabel(film, ci, frame, legs[0]!.L, walk, Boolean(inter?.feet));
         fail(
