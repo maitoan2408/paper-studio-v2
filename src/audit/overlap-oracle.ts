@@ -1162,7 +1162,7 @@ export function auditFilmOverlaps(
 
     // 4a. Kiểm Đạo cụ ↔ Vật cản tĩnh & Mặt đỡ cùng mặt phẳng.
     //     Khi đạo cụ đang được cầm (holders > 0), coi là phần nối dài cơ thể người cầm: kiểm với mọi vật cản cùng plane (R1)
-    //     và hợp các mặt đỡ activeSurfId đang đứng dưới chân người cầm (R2–R3).
+    //     và hợp các mặt đỡ activeSurfId cùng plane đang đứng dưới chân người cầm (R2–R3).
     for (const pm of propMeshes.values()) {
       if (pm.info.holders.length > 0) {
         for (const om of obstacleMeshes) {
@@ -1189,6 +1189,7 @@ export function auditFilmOverlaps(
         if (holderActiveSurfIds.size > 0) {
           for (const sm of surfaceMeshes) {
             if (!holderActiveSurfIds.has(sm.id)) continue;
+            if (sm.plane !== pm.plane) continue;
             const penPx = meshPenetrationScreen(pm.mesh, sm.mesh) / pm.zoomL;
             bumpMax('HELD_PROP_SURFACE', penPx);
             if (penPx > cfg.maxCharSurfacePenetrationPx) {
