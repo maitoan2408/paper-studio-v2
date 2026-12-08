@@ -1251,4 +1251,106 @@ test('Held-prop oracle T3–T5 (âm tính R3 mặt đỡ khác, âm tính khác 
   }
 });
 
+test('Held-prop oracle T6 (D1 âm tính khác plane mặt đỡ): người cầm đứng trên mặt đỡ plane A, đạo cụ gán plane B ⇒ không báo HELD_PROP_SURFACE', () => {
+  const { packs, rigs, clips, cfg, variants, buildHeldData } = makeHeldPropTestHarness();
+  for (const v of variants) {
+    const label = `${v.pack}/${v.charId}/hand=${v.hand}/${v.propAsset}@${v.propScale}`;
+    const { data } = buildHeldData(v, 'bg');
+    data.stage.surfaces[0]!.plane = 'plane-a'; // floor (activeSurfId của người cầm) thuộc plane-a
+    data.stage.surfaces[1]!.plane = 'plane-b'; // pickup-shelf (nơi đạo cụ xuất phát -> pm.plane) thuộc plane-b
+    const filmCrossSurf = validateFilm(data, packs, rigs, clips);
+
+    const repT6 = auditFilmOverlaps(filmCrossSurf, cfg, (f, fr) => {
+      const sf = sampleFrame(f, fr);
+      if (fr !== 158) return sf;
+      return {
+        ...sf,
+        sprites: sf.sprites.map((sp) =>
+          sp.id === 'held-item' ? { ...sp, x: 960 + v.dir * 65, y: 540 - (-22 - 180), rot: 0 } : sp,
+        ),
+      };
+    });
+    assert.equal(
+      repT6.violations.some((x) => x.kind === 'CHAR_SURFACE'),
+      false,
+      `T6 (${label}): holder bones stay cleanly on floor`,
+    );
+    assert.equal(
+      repT6.passed,
+      true,
+      `T6 (${label}): held prop on plane-b must NOT check holder activeSurf on plane-a, got ${JSON.stringify(repT6.violations)}`,
+    );
+    assert.equal(repT6.violations.length, 0);
+    assert.equal(repT6.maxPenetrationByKind.HELD_PROP_SURFACE ?? 0, 0);
+  }
+
+  // Ca 2 người cùng cầm khác plane mặt đỡ: plane-a ≠ plane-b phải bỏ qua, plane-b === plane-b vẫn bắt HELD_PROP_SURFACE.
+  const handoverFilm = loadFilm('examples/films/m2-handover.json', 'assets');
+  const dDual = structuredClone(handoverFilm.data);
+  dDual.id = 'held-dual-holder-cross-plane';
+  dDual.stage.surfaces = [
+    { id: 'tam-step', y: 0, x0: -1000, x1: -10, friction: 0.85, plane: 'plane-a' },
+    { id: 'lan-step', y: 0, x0: 10, x1: 1000, friction: 0.85, plane: 'plane-b' },
+    ...dDual.stage.surfaces
+      .filter((s) => s.id !== 'floor')
+      .map((s) => ({ ...s, plane: 'plane-b' })),
+  ];
+  dDual.characters[0]!.on = 'tam-step';
+  dDual.characters[1]!.on = 'lan-step';
+  for (const p of dDual.props) {
+    if (p.on === 'floor') p.on = p.x < 0 ? 'tam-step' : 'lan-step';
+  }
+  for (const t of dDual.timeline) {
+    if (t.bind.place?.surface === 'floor') {
+      t.bind.place.surface = t.bind.place.x < 0 ? 'tam-step' : 'lan-step';
+    }
+  }
+  dDual.camera = {
+    keys: [
+      { frame: 0, x: 0, y: 180, zoom: 1, ease: 'linear' },
+      { frame: dDual.output.durationFrames - 1, x: 0, y: 180, zoom: 1 },
+    ],
+  };
+  const fDual = validateFilm(dDual, packs, rigs, clips);
+  const giveIt = dDual.timeline.find((t) => t.clip === 'give')!;
+  const recvIt = dDual.timeline.find((t) => t.clip === 'receive')!;
+  const dualFr = Math.round(
+    (Math.max(giveIt.start, recvIt.start) + Math.min(giveIt.start + giveIt.durationFrames, recvIt.start + recvIt.durationFrames)) * 0.5,
+  );
+
+  // Khác plane (tam-step = plane-a vs lantern-1 = plane-b) ⇒ 0 vi phạm
+  const repCross = auditFilmOverlaps(fDual, cfg, (f, fr) => {
+    const sf = sampleFrame(f, fr);
+    if (fr !== dualFr) return sf;
+    return {
+      ...sf,
+      sprites: sf.sprites.map((sp) =>
+        sp.id === 'lantern-1' ? { ...sp, x: 960 - 120, y: 540 - (-22 - 180), rot: 0 } : sp,
+      ),
+    };
+  });
+  assert.equal(
+    repCross.passed,
+    true,
+    `dual-holder cross-plane surface:tam-step (plane-a != plane-b) must pass, got ${JSON.stringify(repCross.violations)}`,
+  );
+  assert.equal(repCross.violations.length, 0);
+
+  // Cùng plane (lan-step = plane-b === lantern-1 = plane-b) ⇒ vẫn bắt HELD_PROP_SURFACE
+  const repSame = auditFilmOverlaps(fDual, cfg, (f, fr) => {
+    const sf = sampleFrame(f, fr);
+    if (fr !== dualFr) return sf;
+    return {
+      ...sf,
+      sprites: sf.sprites.map((sp) =>
+        sp.id === 'lantern-1' ? { ...sp, x: 960 + 120, y: 540 - (-22 - 180), rot: 0 } : sp,
+      ),
+    };
+  });
+  assert.equal(repSame.passed, false, 'dual-holder same-plane surface:lan-step must still fail');
+  assert.ok(
+    repSame.violations.some((x) => (x.kind as string) === 'HELD_PROP_SURFACE' && x.b === 'surface:lan-step'),
+    `expected HELD_PROP_SURFACE against surface:lan-step during dual-holder frame ${dualFr}, got ${JSON.stringify(repSame.violations)}`,
+  );
+});
 
