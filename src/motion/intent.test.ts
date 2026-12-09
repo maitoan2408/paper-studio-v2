@@ -14,8 +14,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadArtPack } from '../schema/art-pack.ts';
 import { validateRig } from '../schema/rig.ts';
-import { loadPackMotion, type FilmData } from '../schema/film.ts';
-import { sampleFrame } from '../scene/sample.ts';
+import { loadFilm, loadPackMotion, type FilmData } from '../schema/film.ts';
+import { projectAt, sampleFrame, spriteToScreen } from '../scene/sample.ts';
+import { svgFilledElements } from '../core/outline.ts';
+import { interactionBake } from '../physics/interact.ts';
 import { compilePhysicsIntents, type PhysicsIntent } from './intent.ts';
 
 const basePacks = ['sample-m0', 'xuong-giay'].map((id) => {
@@ -280,6 +282,24 @@ test('m3-chase: committed film is exactly the compiler output of its setup + int
   assert.equal(hit.code, 'IMPACT_FALL'); // đèn rơi trúng Tam ⇒ ngã đa đoạn
   // Lan (nhẹ, nhanh) qua khe trước Tam.
   assert.ok(by.get('lan-jump-gap')!.endFrame < by.get('tam-jump-gap')!.startFrame);
+});
+
+test('m3-chase: after the lantern knocks Tam down, his head ink rests on the ledge (no overhang past ledge.x0) from fall rest to the last frame', () => {
+  const film = loadFilm('examples/films/m3-chase.json', 'assets');
+  const ledge = film.data.stage.surfaces.find((s) => s.id === 'ledge')!;
+  const tam = film.data.characters.find((c) => c.id === 'tam')!;
+  const { fallRestFrame } = interactionBake(film, 'lantern-hits-tam').impact!;
+  const last = film.data.output.durationFrames - 1;
+  assert.ok(fallRestFrame > 0 && fallRestFrame < last, `fallRestFrame=${fallRestFrame}`);
+  for (let fr = fallRestFrame; fr <= last; fr++) {
+    const sf = sampleFrame(film, fr);
+    const head = sf.sprites.find((s) => s.id === 'tam/head')!;
+    let minSx = Infinity;
+    for (const rings of svgFilledElements(film.assets.get(head.asset)!.absPath)) for (const ring of rings) for (const pt of ring) minSx = Math.min(minSx, spriteToScreen(head, pt)[0]);
+    const edgeSx = projectAt(film, sf.camera, ledge.x0, ledge.y, tam.depth).sx;
+    // Tam ngã ngửa về phía mép trái của bậc: nét đầu phải nằm trong mép (không thòng qua khe).
+    assert.ok(minSx >= edgeSx, `f${fr}: tam/head ink overhangs ledge edge by ${(edgeSx - minSx).toFixed(2)} screen px`);
+  }
 });
 
 test('m3-chase variant: a gap wider than the run-up allows stops at the exact jump intent with JUMP_UNREACHABLE; later intents are not attempted', () => {

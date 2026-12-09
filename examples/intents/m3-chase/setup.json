@@ -143,8 +143,8 @@
     "obstacles": [
       {
         "id": "stump",
-        "x0": 1150,
-        "x1": 1190,
+        "x0": 1280,
+        "x1": 1320,
         "y0": 45,
         "y1": 300,
         "plane": "main",
@@ -171,7 +171,7 @@
     {
       "id": "crate-1",
       "asset": "table",
-      "x": 800,
+      "x": 930,
       "y": 45,
       "scale": 1.0,
       "rotation": 0,
@@ -189,7 +189,7 @@
     {
       "id": "lantern-fall",
       "asset": "lantern",
-      "x": 390,
+      "x": 520,
       "y": 650,
       "scale": 0.92,
       "rotation": 0,

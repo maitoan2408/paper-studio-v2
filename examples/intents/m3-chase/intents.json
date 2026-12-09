@@ -32,7 +32,7 @@
     "id": "lan-run-ledge",
     "type": "moveTo",
     "character": "lan",
-    "toX": 530,
+    "toX": 660,
     "speed": 150
   },
   {
@@ -49,7 +49,7 @@
     "id": "tam-run-ledge",
     "type": "moveTo",
     "character": "tam",
-    "toX": 420,
+    "toX": 550,
     "speed": 120
   },
   {

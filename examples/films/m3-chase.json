@@ -143,8 +143,8 @@
     "obstacles": [
       {
         "id": "stump",
-        "x0": 1150,
-        "x1": 1190,
+        "x0": 1280,
+        "x1": 1320,
         "y0": 45,
         "y1": 300,
         "plane": "main",
@@ -171,7 +171,7 @@
     {
       "id": "crate-1",
       "asset": "table",
-      "x": 800,
+      "x": 930,
       "y": 45,
       "scale": 1,
       "rotation": 0,
@@ -189,7 +189,7 @@
     {
       "id": "lantern-fall",
       "asset": "lantern",
-      "x": 390,
+      "x": 520,
       "y": 650,
       "scale": 0.92,
       "rotation": 0,
@@ -332,13 +332,13 @@
     {
       "character": "lan",
       "start": 186,
-      "toX": 530,
+      "toX": 660,
       "speed": 150
     },
     {
       "character": "tam",
       "start": 276,
-      "toX": 420,
+      "toX": 550,
       "speed": 120
     }
   ],
@@ -346,7 +346,7 @@
   "turns": [
     {
       "character": "lan",
-      "start": 333,
+      "start": 354,
       "face": {
         "character": "tam"
       }
@@ -372,13 +372,13 @@
       "id": "lan-push-crate",
       "character": "lan",
       "prop": "crate-1",
-      "start": 263,
+      "start": 284,
       "durationFrames": 56,
       "forceN": 150,
       "direction": 1,
       "hand": "l",
       "handover": {
-        "x": 680.0021839141846,
+        "x": 810.0010871887207,
         "facing": "right"
       }
     },
@@ -387,7 +387,7 @@
       "id": "lantern-hits-tam",
       "prop": "lantern-fall",
       "target": "tam",
-      "launchFrame": 340,
+      "launchFrame": 366,
       "velocity": [
         160,
         -300

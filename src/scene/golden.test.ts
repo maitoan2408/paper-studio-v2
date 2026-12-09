@@ -88,8 +88,12 @@ const GOLDEN: Record<string, string> = {
   // v=[160, -300], angularVel=-45: đèn va trúng Tam (IMPACT_FALL f346, nghỉ f413 trên ledge) rồi nảy qua mép bậc đáp yên dưới hố pit-floor
   // (x=-20,1, y=-80,8 tại f384), 0 px chồng lấn với Lan và crate-1; phim về đúng 480 frame.
   // Đồng bộ toàn bộ mặt đỡ cùng plane vào Stage 1 + cắt lát nhân quả firstTouchFrame cho đạo cụ thứ cấp:
-  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → mới 4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc.
-  'm3-chase': '4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc',
+  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → 4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc.
+  // Chủ dự án chọn PA A (dàn cảnh, không đổi rig/engine): dời cả cụm va +130 px (crate-1 800→930, stump 1150..1190→1280..1320,
+  // lantern-fall x 390→520, lan-run-ledge 530→660, tam-run-ledge 420→550) để Tam ngã nằm trọn trên bậc, đầu không thòng qua mép
+  // (f479: đầu chìa 117,49 px → nằm trong mép 44,15 px thế giới); va f372, nghỉ f444.
+  // SHA 4375e0b5… → 87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c.
+  'm3-chase': '87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c',
   // Đợt tối ưu vật lý P1–P4 (dữ liệu GỐC khôi phục nguyên bản byte-for-byte từ scratch/physics-opt-demo/{setup,intents}.json,
   // setup sha256=806ff19a…, intents sha256=bc364f6e… → biên dịch lại bằng compile-intents trên HEAD):
   // P1/P2 đẩy bàn table-1 (outlineCollider + bodyPaths [0..3]) chìa mặt bàn qua bệ thấp wall-plinth (y1=24) tới sát cọc stop-wall (WALL_BLOCKED f40);

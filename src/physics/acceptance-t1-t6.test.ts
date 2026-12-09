@@ -899,9 +899,9 @@ test('T6 — Ghép thành cảnh: chạy → nhảy → đẩy → bị va, đ�
       { id: 'run-bridge-2', type: 'moveTo', character: runner, toX: -175, speed: runner === 'lan' ? 150 : 124, start: 30 },
       { id: 'jump-1', type: 'jumpTo', character: pusher, toSurface: 'ledge', toX: impossibleJump ? 850 : 185 },
       { id: 'jump-2', type: 'jumpTo', character: runner, toSurface: 'ledge', toX: 195 },
-      { id: 'run-ledge-1', type: 'moveTo', character: pusher, toX: 520, speed: 130 },
+      { id: 'run-ledge-1', type: 'moveTo', character: pusher, toX: 650, speed: 130 },
       { id: 'push-crate', type: 'push', character: pusher, prop: 'crate-1', forceN: 150, durationFrames: 56, direction: 1, hand: 'l' },
-      { id: 'run-ledge-2', type: 'moveTo', character: runner, toX: 420, speed: 120 },
+      { id: 'run-ledge-2', type: 'moveTo', character: runner, toX: 550, speed: 120 },
       {
         id: 'hit-runner',
         type: 'impact',
