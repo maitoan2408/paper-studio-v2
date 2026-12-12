@@ -47,7 +47,8 @@ Options:
   --spec <FILE>        Input blueprint JSON file (required)
   --kit-dir <DIR>      Optional extra modular component kit directory (overrides/extends assets/kit)
   --library-dir <DIR>  Optional private craft library directory (overrides/extends assets/library)
-  --out-pack <DIR>     Output directory for SVG + manifest.json + rig.json
+  --out-pack <DIR>     Output directory (legacy rigs/ layout is deprecated)
+  --pack-per-rig       Group compatible rigs and put stage assets in shared/
   --out-html <FILE>    Output path for standalone interactive preview HTML
   --check              Validate blueprint only without writing output files
   --help, -h           Show this help message
@@ -683,6 +684,7 @@ const specPath = argVal(args, '--spec');
 const extraKitDirs = [...argVals(args, '--kit-dir'), ...argVals(args, '--library-dir')];
 const outPack = argVal(args, '--out-pack');
 const outHtml = argVal(args, '--out-html');
+const grouped = args.includes("--pack-per-rig");
 const checkOnly = args.includes('--check');
 
 if (!specPath || (!checkOnly && !outPack && !outHtml)) {
@@ -706,6 +708,13 @@ try {
   process.exit(1);
 }
 
+if (grouped && Array.isArray(rawBp.parts)) {
+  const ids = new Set();
+  for (const part of rawBp.parts) {
+    if (part?.id && ids.has(part.id)) throw new Error('EXPORT_DUP_ASSET: '+part.id);
+    ids.add(part?.id);
+  }
+}
 const preErrors = [];
 const pushPreErr = (code, where, detail) => preErrors.push({ code, where, detail });
 const styledBp = applyStylePreset(rawBp, pushPreErr);
@@ -749,13 +758,53 @@ function buildSharedDefsFor3d(scene, seed) {
   return defs;
 }
 
-if (outPack && !checkOnly) {
-  const packDir = resolve(outPack);
+// Compare the entire engine contract, excluding skin, rest pose and character identity.
+function canonicalContract(value) {
+  if (Array.isArray(value)) return value.map(canonicalContract);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.keys(value).sort().map(k => [k,canonicalContract(value[k])]));
+  return value;
+}
+
+function groupPacks(rigs, parts) {
+  const groups = new Map();
+  const owners = new Map();
+  for (const rig of rigs) {
+    const doc = buildRigDoc(rig);
+    const {id,characters,...contract} = doc;
+    const key = JSON.stringify(canonicalContract(contract));
+    if (!groups.has(key)) groups.set(key,{id,rig:{...doc,characters:[]},parts:[]});
+    const group = groups.get(key);
+    if (group.rig.characters.some(c=>c.id === characters[0].id))
+      throw new Error('EXPORT_DUP_CHARACTER: '+characters[0].id);
+    group.rig.characters.push(...characters);
+    for (const skin of Object.values(characters[0].skin)) {
+      for (const asset of [skin.default,...Object.values(skin.variants ?? {})]) {
+        if (owners.has(asset) && owners.get(asset)!==group) throw new Error('EXPORT_DUP_ASSET: '+asset);
+        owners.set(asset,group);
+      }
+    }
+  }
+  const shared = {id:'shared',parts:[]};
+  const seen = new Set();
+  for (const part of parts) {
+    if (seen.has(part.id)) throw new Error('EXPORT_DUP_ASSET: '+part.id);
+    seen.add(part.id);
+    (owners.get(part.id) ?? shared).parts.push(part);
+  }
+  const packs = [...groups.values()];
+  if (shared.parts.length) packs.push(shared);
+  if (new Set(packs.map(p=>p.id)).size !== packs.length) throw new Error('EXPORT_DUP_PACK: rename conflicting rig');
+  return packs;
+}
+
+function writePack(packDir, parts, primaryRig, packId) {
+
   mkdirSync(packDir, { recursive: true });
   const manifestAssets = [];
   const seed = bp.meta?.seed ?? 13;
 
-  for (const part of bp.parts) {
+  for (const part of parts) {
     const category = part.category ?? 'body';
     const relFile = `${category}/${part.id}.svg`;
     mkdirSync(join(packDir, category), { recursive: true });
@@ -793,18 +842,17 @@ if (outPack && !checkOnly) {
 
   const manifest = {
     schemaVersion: 1,
-    id: bp.meta.packId ?? rigList[0].id,
+    id: packId,
     version: bp.meta.version ?? '0.1.0',
     ...(scene3dRef ? { scene3d: scene3dRef } : {}),
     assets: manifestAssets,
   };
   writeFileSync(join(packDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-  const primaryRig = buildRigDoc(rigList[0]);
-  writeFileSync(join(packDir, 'rig.json'), JSON.stringify(primaryRig, null, 2) + '\n', 'utf8');
+  if (primaryRig) writeFileSync(join(packDir, 'rig.json'), JSON.stringify(primaryRig, null, 2) + '\n', 'utf8');
 
   const extraRigFiles = [];
-  if (rigList.length > 1) {
+  if (!grouped && rigList.length > 1) {
     mkdirSync(join(packDir, 'rigs'), { recursive: true });
     for (const r of rigList) {
       const f = join(packDir, 'rigs', `${r.id}.json`);
@@ -813,14 +861,30 @@ if (outPack && !checkOnly) {
     }
   }
 
-  result.pack = {
+  if (grouped && primaryRig) {
+    const bone = primaryRig.bones.find(b=>b.parent===null);
+    const amplitude = Math.max(0, Math.min(1, ...primaryRig.characters.map(c=>bone.limits.max-c.rest[bone.id])));
+    const idle = {schemaVersion:1,id:'idle-breath',rig:primaryRig.id,requires:{},events:[],channels:[
+      {bone:bone.id,mode:'offset',prop:'rotation',keys:[{t:0,v:0,ease:'inOutSine'},{t:0.5,v:amplitude,ease:'inOutSine'},{t:1,v:0}]},
+    ]};
+    mkdirSync(join(packDir,'actions'),{recursive:true});
+    writeFileSync(join(packDir,'actions','idle-breath.json'),JSON.stringify(idle,null,2)+'\n');
+  }
+  return {
     dir: packDir,
     assetCount: manifestAssets.length,
-    rigCount: rigList.length,
-    totalBones: rigList.reduce((s, r) => s + r.bones.length, 0),
+    rigCount: grouped ? Number(Boolean(primaryRig)) : rigList.length,
+    totalBones: grouped ? primaryRig?.bones.length ?? 0 : rigList.reduce((s, r) => s + r.bones.length, 0),
     ...(scene3dRef ? { scene3d: scene3dRef.file } : {}),
     extraRigFiles,
   };
+}
+
+if (grouped) {
+  const packs = groupPacks(rigList,bp.parts);
+  if (outPack && !checkOnly) result.packs = packs.map(p => writePack(join(resolve(outPack),p.id),p.parts,p.rig,p.id));
+} else if (outPack && !checkOnly) {
+  result.pack = writePack(resolve(outPack),bp.parts,buildRigDoc(rigList[0]),bp.meta.packId ?? rigList[0].id);
 }
 
 if (outHtml && !checkOnly) {
