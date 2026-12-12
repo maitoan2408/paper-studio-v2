@@ -190,3 +190,20 @@ test('ACTION_SPEED_EXCEEDED: a clip that ends away from rest pops back → caugh
   cf.film.timeline = [{ character: 'c1', clip: 'spin', start: 0, durationFrames: 10, bind: {} }];
   assert.throws(() => cf.validate(), (e: any) => code('ACTION_SPEED_EXCEEDED')(e) && /frame 10/.test(e.message));
 });
+
+import { validateAction } from './action.ts';
+test('a clip can be used by one character on one side only', () => {
+  const f = loadFilm('examples/films/m3-run-stop.json','assets');
+  const rig = f.rigs.get('xuong-giay')!;
+  const [a,b] = rig.data.characters;
+  a!.skin['hand.l']!.variants!.test = a!.skin['hand.l']!.variants!.point!;
+  const clip = validateAction({schemaVersion:1,id:'point-test',rig:rig.data.id,events:[],requires:{},
+    channels:[{bone:'hand.@active',prop:'variant',mode:'absolute',keys:[{t:0,v:'test'}]}]},rig);
+  const clips = new Map(f.clips);
+  clips.set('xuong-giay',new Map([[clip.id,clip]]));
+  const bind = (id: string, active: string) => validateFilm({...f.data, walks:[], turns:[], physics:undefined,
+    timeline:[{character:id,clip:clip.id,bind:{active},start:0,durationFrames:10}]},f.packs,f.rigs,clips);
+  bind(a!.id,'l');
+  assert.throws(() => bind(a!.id,'r'),code('ACTION_CAPABILITY_MISSING'));
+  assert.throws(() => bind(b!.id,'l'),code('ACTION_CAPABILITY_MISSING'));
+});
