@@ -1,6 +1,6 @@
 /**
  * Art mẫu M1a (Tam, pack xuong-giay): mọi dáng tay có cùng vị trí grip so với cổ tay (pivot), nên đổi dáng tay khi
- * đang cầm đồ không làm đồ nhảy. Lan chưa có art M1a (đợt sau) nên chưa kiểm ở đây.
+ * đang cầm đồ không làm đồ nhảy. Kiểm cùng hợp đồng cho cả hai nhân vật.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,11 +15,11 @@ const PACK = 'assets/xuong-giay';
 const pack = loadArtPack(PACK);
 const motion = loadPackMotion(pack);
 const rig = motion.rig!;
-const tam = rig.data.characters.find((c) => c.id === 'tam')!;
-
-test('Tam: every hand form keeps the grip at the same offset from the wrist pivot (both hands)', () => {
+for (const actor of ['tam','lan']) {
+const model = rig.data.characters.find(c=>c.id===actor)!;
+test(actor+': every hand form keeps the grip at the same offset from the wrist pivot (both hands)', () => {
   for (const bone of ['hand.l', 'hand.r']) {
-    const skin = tam.skin[bone]!;
+    const skin = model.skin[bone]!;
     const ids = [skin.default, ...Object.values(skin.variants ?? {})];
     assert.ok(ids.length >= 4, `${bone}: expected 4 hand forms, found ${ids.length}`);
     const offs = ids.map((id) => {
@@ -30,15 +30,16 @@ test('Tam: every hand form keeps the grip at the same offset from the wrist pivo
   }
 });
 
-test('Tam: torso and pelvis exist in three directions with the joint anchors the rig needs', () => {
+test(actor+': torso and pelvis exist in three directions with the joint anchors the rig needs', () => {
   for (const bone of ['torso', 'pelvis']) {
-    const skin = tam.skin[bone]!;
+    const skin = model.skin[bone]!;
     assert.deepEqual(Object.keys(skin.variants ?? {}).sort(), ['side', 'three-quarter']);
     const need = Object.keys(pack.assets.get(skin.default)!.anchors).sort();
     for (const id of Object.values(skin.variants!)) assert.deepEqual(Object.keys(pack.assets.get(id)!.anchors).sort(), need, id);
   }
 });
 
+}
 /** m2-handover trên skin xuong-giay; tùy chọn: Tam đổi tay trái fist → open giữa lúc đang bê đèn (f340). */
 function handover(switchHand: boolean): Film {
   const raw = JSON.parse(readFileSync('examples/films/m2-handover.json', 'utf8'));
