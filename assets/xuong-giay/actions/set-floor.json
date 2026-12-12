@@ -20,12 +20,12 @@
           "ease": "inOutSine"
         },
         {
-          "t": 0.16,
+          "t": 0.06,
           "v": 0,
           "ease": "inOutSine"
         },
         {
-          "t": 0.42,
+          "t": 0.28,
           "v": 1,
           "ease": "inOutSine"
         },
@@ -67,7 +67,7 @@
           "ease": "inOutSine"
         },
         {
-          "t": 0.16,
+          "t": 0.28,
           "v": 1,
           "ease": "inOutSine"
         },

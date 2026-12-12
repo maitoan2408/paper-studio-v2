@@ -88,8 +88,8 @@
       "parent": "pelvis",
       "attach": "waist",
       "limits": {
-        "min": -15,
-        "max": 15
+        "min": -45,
+        "max": 45
       },
       "z": 1,
       "maxDegPerFrame": 12
@@ -717,11 +717,11 @@
     "leanBones": [
       {
         "bone": "torso",
-        "deg": -15
+        "deg": -45
       },
       {
         "bone": "head",
-        "deg": 6.0
+        "deg": 18.0
       }
     ]
   }

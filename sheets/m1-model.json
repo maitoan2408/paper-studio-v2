@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "id": "m1-model",
+  "title": "Xưởng Giấy — hướng thân, khớp vai và bàn tay",
+  "columns": 3,
+  "panels": [
+    {
+      "label": "tam · front · right",
+      "character": "tam",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "tam · three-quarter · right",
+      "character": "tam",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "tam · side · right",
+      "character": "tam",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "tam · front · left",
+      "character": "tam",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "tam · three-quarter · left",
+      "character": "tam",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "tam · side · left",
+      "character": "tam",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · front · right",
+      "character": "lan",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · three-quarter · right",
+      "character": "lan",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · side · right",
+      "character": "lan",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "right",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · front · left",
+      "character": "lan",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · three-quarter · left",
+      "character": "lan",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    },
+    {
+      "label": "lan · side · left",
+      "character": "lan",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.1,
+          "facing": "left",
+          "angles": {}
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "point"
+      }
+    }
+  ]
+}
