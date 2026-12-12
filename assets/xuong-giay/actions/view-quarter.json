@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "view-quarter",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "front"
+        },
+        {
+          "t": 0.14,
+          "v": "three-quarter"
+        },
+        {
+          "t": 0.2,
+          "v": "side"
+        },
+        {
+          "t": 0.74,
+          "v": "three-quarter"
+        },
+        {
+          "t": 0.8,
+          "v": "front"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}
