@@ -293,10 +293,18 @@
       "id": "lan",
       "skin": {
         "pelvis": {
-          "default": "lan-pelvis"
+          "default": "lan-pelvis",
+          "variants": {
+            "side": "lan-pelvis-side",
+            "three-quarter": "lan-pelvis-tq"
+          }
         },
         "torso": {
-          "default": "lan-torso"
+          "default": "lan-torso",
+          "variants": {
+            "side": "lan-torso-side",
+            "three-quarter": "lan-torso-tq"
+          }
         },
         "head": {
           "default": "lan-head",
@@ -314,7 +322,9 @@
         "hand.l": {
           "default": "lan-hand",
           "variants": {
-            "open": "lan-hand-open"
+            "open": "lan-hand-open",
+            "relaxed": "lan-hand-relaxed",
+            "point": "lan-hand-point"
           }
         },
         "upper-arm.r": {
@@ -326,7 +336,9 @@
         "hand.r": {
           "default": "lan-hand",
           "variants": {
-            "open": "lan-hand-open"
+            "open": "lan-hand-open",
+            "relaxed": "lan-hand-relaxed",
+            "point": "lan-hand-point"
           }
         },
         "thigh.l": {
@@ -366,7 +378,9 @@
         "foot.r": 0
       },
       "views": [
-        "front"
+        "front",
+        "three-quarter",
+        "side"
       ]
     }
   ],

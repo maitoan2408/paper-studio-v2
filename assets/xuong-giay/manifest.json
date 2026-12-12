@@ -78,19 +78,19 @@
           12
         ],
         "hip.l": [
-          65.0,
+          80,
           34
         ],
         "hip.r": [
-          59.0,
+          44,
           34
         ],
         "carry.l": [
-          65.0,
+          91.8,
           42.0
         ],
         "carry.r": [
-          59.0,
+          32.2,
           42.0
         ]
       },
@@ -112,19 +112,19 @@
           12
         ],
         "hip.l": [
-          86.0,
+          86,
           34
         ],
         "hip.r": [
-          38.0,
+          38,
           34
         ],
         "carry.l": [
-          86.0,
+          91.8,
           42.0
         ],
         "carry.r": [
-          38.0,
+          32.2,
           42.0
         ]
       },
@@ -548,8 +548,8 @@
       ],
       "anchors": {
         "grip": [
-          24.0,
-          25
+          24,
+          15.5
         ]
       },
       "category": "hand",
@@ -608,6 +608,162 @@
       },
       "category": "body",
       "sha256": "3b8f88493f8a05bf4490e8abd625d3445a9d91701e46df537b5761891e95cd6f"
+    },
+    {
+      "id": "lan-torso-side",
+      "file": "body/lan-torso-side.svg",
+      "width": 108,
+      "height": 176,
+      "pivot": [
+        54,
+        166
+      ],
+      "anchors": {
+        "shoulder.l": [
+          60,
+          30
+        ],
+        "shoulder.r": [
+          48,
+          30
+        ],
+        "neck": [
+          54,
+          14
+        ]
+      },
+      "category": "body",
+      "sha256": "e9893fcd687a1009af96f2d88798e3a0b198fcc56888e7f51e0665c9220df92a"
+    },
+    {
+      "id": "lan-pelvis-side",
+      "file": "body/lan-pelvis-side.svg",
+      "width": 96,
+      "height": 56,
+      "pivot": [
+        48,
+        28
+      ],
+      "anchors": {
+        "waist": [
+          48,
+          12
+        ],
+        "hip.l": [
+          61,
+          34
+        ],
+        "hip.r": [
+          35,
+          34
+        ],
+        "carry.l": [
+          71,
+          42
+        ],
+        "carry.r": [
+          25,
+          42
+        ]
+      },
+      "category": "body",
+      "sha256": "bd47732678d3ff96ac54c9c99bdd312a4fdfaa6bda0b27043a218f48245cf0ef"
+    },
+    {
+      "id": "lan-torso-tq",
+      "file": "body/lan-torso-tq.svg",
+      "width": 108,
+      "height": 176,
+      "pivot": [
+        54,
+        166
+      ],
+      "anchors": {
+        "shoulder.l": [
+          86,
+          30
+        ],
+        "shoulder.r": [
+          22,
+          30
+        ],
+        "neck": [
+          54,
+          14
+        ]
+      },
+      "category": "body",
+      "sha256": "51f68f2ad35523cf64d3e1f1a13df034bea6cb2aff6359fd89396189e5d30fec"
+    },
+    {
+      "id": "lan-pelvis-tq",
+      "file": "body/lan-pelvis-tq.svg",
+      "width": 96,
+      "height": 56,
+      "pivot": [
+        48,
+        28
+      ],
+      "anchors": {
+        "waist": [
+          48,
+          12
+        ],
+        "hip.l": [
+          67,
+          34
+        ],
+        "hip.r": [
+          29,
+          34
+        ],
+        "carry.l": [
+          71,
+          42
+        ],
+        "carry.r": [
+          25,
+          42
+        ]
+      },
+      "category": "body",
+      "sha256": "582f19999b838662ade75988e9ac683259e30b225769f5b75e42474e95a2c0d4"
+    },
+    {
+      "id": "lan-hand-relaxed",
+      "file": "hand/lan-hand-relaxed.svg",
+      "width": 54,
+      "height": 48,
+      "pivot": [
+        21,
+        9.5
+      ],
+      "anchors": {
+        "grip": [
+          21,
+          19
+        ]
+      },
+      "category": "hand",
+      "sha256": "e6645843173f1c1fc4ca0e6bd9fdcd445c3d2e2ead3e336fb5c34b67e2d12800"
+    },
+    {
+      "id": "lan-hand-point",
+      "file": "hand/lan-hand-point.svg",
+      "width": 54,
+      "height": 48,
+      "pivot": [
+        21,
+        9.5
+      ],
+      "anchors": {
+        "grip": [
+          21,
+          19
+        ]
+      },
+      "category": "hand",
+      "sha256": "c9a6639c5a21d22c3e3b2d1297408f73cf29b8198c9f07421c1a8d8607dade65"
     }
   ]
 }
