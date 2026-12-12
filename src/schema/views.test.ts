@@ -36,7 +36,7 @@ function setup() {
     {prop:'view',mode:'absolute',keys:[{t:0,v:'front'},{t:0.5,v:'side'}]},
     {prop:'layer',bone:'hand.l',mode:'absolute',keys:[{t:0,v:'default'},{t:0.8,v:'near'}]},
   ]},rig);
-  const data = {...f.data,output:{...f.data.output,durationFrames:48},walks:[],turns:[],timeline:[]};
+  const data = {...f.data,camera:{keys:f.data.camera.keys.slice(0,1)},output:{...f.data.output,durationFrames:48},walks:[],turns:[],timeline:[]};
   const rigs = new Map(f.rigs).set(pack.id,rig);
   const clips = new Map(f.clips).set(pack.id,new Map([[clip.id,clip]]));
   return (extra:object) => validateFilm({...data,...extra},f.packs,rigs,clips);

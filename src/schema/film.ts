@@ -1,3 +1,4 @@
+import { checkViewSwitch } from '../audit/view-switch.ts';
 /**
  * Film — tọa độ thế giới: px tại 1080p, y hướng LÊN, gốc ở giữa sàn; góc độ, dương = ngược chiều kim đồng hồ.
  * physics (M3 đợt 1): chỉ THẢ TỰ DO (drop) — xem src/physics/drop.ts. Đặt có kiểm soát (bind.place) và trao tay không
@@ -130,7 +131,7 @@ const Drop = z
   .strict();
 export type DropSpec = z.output<typeof Drop>;
 const Character = z
-  .object({ id: Id, pack: Id, rig: Id, character: Id, x: Finite, scale: z.number().finite().positive().max(10), depth: Depth, facing: z.enum(['left', 'right']), on: Id })
+  .object({ id: Id, pack: Id, rig: Id, character: Id, view: Id.optional(), x: Finite, scale: z.number().finite().positive().max(10), depth: Depth, facing: z.enum(['left', 'right']), on: Id })
   .strict();
 const CameraKey = z.object({ frame: Frame, x: Finite, y: Finite, zoom: z.number().finite().positive().max(20), ease: Ease.optional() }).strict();
 const TimelineItem = z
@@ -444,6 +445,9 @@ export function validateFilm(
     const rig = rigs.get(c.pack);
     if (!rig || rig.data.id !== c.rig) fail('FILM_UNKNOWN_REF', `${where}.rig`, `rig "${c.rig}" not in pack ${c.pack}`);
     if (!rig.characters.has(c.character)) fail('FILM_UNKNOWN_REF', `${where}.character`, `character "${c.character}" not in rig ${c.rig}`);
+    if (c.view && !rig.data.views?.list[c.view]) fail('RIG_VIEW_UNKNOWN',where,c.view);
+    if (c.view && !rig.data.characters.find(d => d.id === c.character)!.views?.includes(c.view))
+      fail('ACTION_CAPABILITY_MISSING',where,c.character + ' needs view ' + c.view);
     const s = surfaces.get(c.on);
     if (!s) fail('FILM_UNKNOWN_REF', `${where}.on`, `surface "${c.on}" does not exist`);
     if (c.x < s.x0 || c.x > s.x1) fail('FILM_NOT_ON_SURFACE', where, `x=${c.x} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
@@ -805,10 +809,14 @@ function motionFault(film: Film, ci: number, from: number, to: number): MotionFa
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   let prev: Map<string, number> | undefined;
+  let previous: ReturnType<typeof characterState> | undefined;
   for (let fr = Math.max(0, from); fr < to; fr++) {
     let angles: Map<string, number>;
     try {
-      angles = characterState(film, ci, fr).angles;
+      const state = characterState(film, ci, fr);
+      if (previous && previous.view !== state.view) checkViewSwitch(film,ci,fr,previous,state);
+      previous = state;
+      angles = state.angles;
     } catch (e) {
       if (e instanceof StudioError) return { code: e.code, path: e.path, detail: e.detail, frame: fr };
       throw e;

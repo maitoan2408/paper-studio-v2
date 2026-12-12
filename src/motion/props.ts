@@ -145,7 +145,9 @@ export function propTimeline(film: Film): Map<string, Segment[]> {
       holders,
       rest,
       ...(placed ? { placed } : {}),
-      ...(drop ? { drop, releasedBy: last.holders[last.holders.length - 1]! } : {}),
+      ...(drop ? {drop} : {}),
+      ...(drop || (!holders.length && last.holders.length && film.rigs.get(film.data.characters[e.ci]!.pack)?.data.views)
+        ? {releasedBy: last.holders[last.holders.length-1]!} : {}),
       ...(picked ? { picked } : {}),
       ...(pickedAt ? { pickedAt } : {}),
     };

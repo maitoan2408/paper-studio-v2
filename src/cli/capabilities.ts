@@ -13,7 +13,7 @@ const films = readdirSync('examples/films').filter(f => f.endsWith('.json')).sor
 const characters = rig.data.characters.map(c => ({
   id:c.id,
   variants:Object.fromEntries(Object.keys(c.skin).sort().map(b => [b,['default',...Object.keys(c.skin[b]!.variants ?? {}).sort()]])),
-  views:[],
+  views:c.views ?? [],
   clips:Object.fromEntries([...clips.keys()].sort().map(name => {
     const clip = clips.get(name)!;
     const supports = (side?:'l'|'r') => !capabilityGaps(rig,c.id,clip,side).length;

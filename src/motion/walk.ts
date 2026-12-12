@@ -825,3 +825,9 @@ export function flipFx(from: number, k: number, T: number): number {
   const u = T % 2 === 0 ? x + (0.5 / T) * Math.sin(Math.PI * x) ** 2 : x;
   return from * Math.cos(Math.PI * ease('inOutSine', u));
 }
+
+/** Includes launch, flight and braking, excluding the in-place turn before a step. */
+export function locomotionAt(film: Film, ci: number, frame: number): boolean {
+  return walkSegments(film, ci, rigLegLength(film,ci),frame)
+    .some(s => frame >= s.start + s.turnFrames && frame < s.end && (s.jump || s.toX !== s.fromX));
+}

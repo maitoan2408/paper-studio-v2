@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
   "sampleFrames": 8,
-  "minPsnrDb": 40
+  "minPsnrDb": 40,
+  "viewSwitch": { "footPx": 0.5, "gripPx": 0.5 }
 }

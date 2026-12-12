@@ -1,3 +1,5 @@
+import { SwitchTolerance, viewDisplacements } from './view-switch.ts';
+import { characterState } from '../motion/character.ts';
 import { credits } from '../schema/provenance.ts';
 /**
  * Audit độc lập sau render (process riêng, phiên trình duyệt mới). Dừng ở kiểm tra sai đầu tiên.
@@ -93,9 +95,10 @@ export function verifyPhysicsBake(manifestPath: string, m: Manifest, film: Film)
   return sha;
 }
 
-const AuditConfig = z.object({ schemaVersion: z.literal(1), sampleFrames: z.number().int().min(2).max(64), minPsnrDb: z.number().positive() }).strict();
+const AuditConfig = z.object({ viewSwitch: SwitchTolerance.optional(), schemaVersion: z.literal(1), sampleFrames: z.number().int().min(2).max(64), minPsnrDb: z.number().positive() }).strict();
 
 export interface AuditReport {
+  viewSwitches: ReturnType<typeof viewDisplacements>;
   credits: ReturnType<typeof credits>;
   status: 'PASS_TECHNICAL';
   manifest: string;
@@ -168,5 +171,5 @@ export async function auditRender(manifestPath: string, assetsRoot = 'assets', c
     psnrDb[i] = Math.round(v * 100) / 100;
     if (!(v >= cfg.minPsnrDb)) fail('AUDIT_PSNR', `frame ${i}`, `${v.toFixed(2)} dB < ${cfg.minPsnrDb} dB`);
   }
-  return { credits: credits(film, frames), status: 'PASS_TECHNICAL', manifest: manifestPath, seed, frames: pick, psnrDb, minPsnrDb: cfg.minPsnrDb, bakeSha256: bakeSha };
+  return { viewSwitches: viewDisplacements(film,frames,(i,f) => characterState(film,i,f)), credits: credits(film, frames), status: 'PASS_TECHNICAL', manifest: manifestPath, seed, frames: pick, psnrDb, minPsnrDb: cfg.minPsnrDb, bakeSha256: bakeSha };
 }

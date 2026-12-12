@@ -22,6 +22,9 @@ const NumKey = z.object({ t: T, v: z.number().finite(), ease: Ease.optional() })
 const VariantKey = z.object({ t: T, v: z.union([Id, z.literal('default')]), ease: z.literal('step').optional() }).strict();
 
 const Channel = z.discriminatedUnion('prop', [
+  z.object({prop:z.literal('view'),mode:z.literal('absolute'),keys:z.array(VariantKey).min(1)}).strict(),
+  z.object({prop:z.literal('layer'),bone:Ref,mode:z.literal('absolute'),
+    keys:z.array(VariantKey.extend({v:z.enum(['default','near','far'])})).min(1)}).strict(),
   z.object({ bone: Ref, prop: z.literal('rotation'), mode: z.enum(['offset', 'absolute']), keys: z.array(NumKey).min(1) }).strict(),
   z.object({ bone: Ref, prop: z.enum(['rootX', 'rootY']), mode: z.enum(['offset', 'absolute']), keys: z.array(NumKey).min(1) }).strict(),
   z.object({ bone: Ref, prop: z.literal('variant'), mode: z.literal('absolute'), keys: z.array(VariantKey).min(1) }).strict(),
@@ -95,10 +98,14 @@ export function validateAction(raw: unknown, rig: Rig): ActionClip {
     ch.keys.forEach((k, j) => {
       if (j === 0 && k.t !== 0) fail('ACTION_KEYS_UNSORTED', `${where}.keys[0]`, 'first key must be at t=0');
       if (j > 0 && !(k.t > ch.keys[j - 1]!.t)) fail('ACTION_KEYS_UNSORTED', `${where}.keys[${j}]`, `t=${k.t} must be > previous t`);
-      if (ch.prop !== 'variant' && j < ch.keys.length - 1 && (k as { ease?: string }).ease === undefined) {
+      if (ch.prop !== 'view' && ch.prop !== 'layer' && ch.prop !== 'variant' && j < ch.keys.length - 1 && (k as { ease?: string }).ease === undefined) {
         fail('ACTION_SCHEMA', `${where}.keys[${j}].ease`, 'ease is required on every key except the last');
       }
     });
+    if (ch.prop === 'view') {
+      for (const k of ch.keys) if (!rig.data.views?.list[k.v]) fail('RIG_VIEW_UNKNOWN',where,k.v);
+      return;
+    }
     if (ch.prop === 'reach') {
       for (const side of rig.data.sides) {
         const c = resolve(ch.contact, side);
@@ -170,6 +177,9 @@ export function capabilityGaps(rig: Rig, id: string, clip: ActionClip, side?: 'l
   for (const hand of clip.requires.hands ?? []) if (!c.skin[ref(hand)]) gaps.add('missing hand ' + ref(hand));
   for (const contact of clip.requires.contacts ?? []) if (!rig.data.contacts[ref(contact)]) gaps.add('missing contact ' + ref(contact));
   for (const ch of clip.channels) {
+    if (ch.prop === 'view') for (const k of ch.keys) {
+      if (!c.views?.includes(k.v)) gaps.add('missing view '+k.v+' in '+id);
+    }
     if (ch.prop !== 'variant') continue;
     const bone = ref(ch.bone);
     const variants = ['default', ...Object.keys(c.skin[bone]?.variants ?? {}).sort()];

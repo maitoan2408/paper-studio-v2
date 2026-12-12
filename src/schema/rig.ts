@@ -1,3 +1,4 @@
+import { forwardKinematics, contactPoint, restPose } from '../rig/pose.ts';
 import { z } from 'zod';
 import { fail, parseWith } from '../core/errors.ts';
 import { artToLocal, length } from '../core/space.ts';
@@ -110,6 +111,7 @@ const JumpSpecSchema = z
 /** Tham số dáng đi, tính theo tỷ lệ chiều dài chân (lấy từ art) — không có số đo tuyệt đối. */
 const GaitSchema = z
   .object({
+    view: Id.optional(),
     strideRatio: z.number().finite().positive().max(1.5),
     liftRatio: z.number().finite().min(0).max(0.5),
     reachRatio: z.number().finite().min(0.8).max(0.999),
@@ -225,6 +227,7 @@ const BalanceSpecSchema = z
 const CharacterSchema = z
   .object({
     id: Id,
+    views: z.array(Id).optional(),
     skin: z.record(BoneId, SkinSchema),
     rest: z.record(BoneId, Angle),
     /** Hệ số sức mạnh tương đối của nhân vật (mặc định 1.0) — nhân vào ngưỡng mang tải / đẩy. */
@@ -236,6 +239,11 @@ const RigSchema = z
   .object({
     schemaVersion: z.literal(1),
     id: Id,
+    nearSide: z.enum(['l','r']).optional(),
+    views: z.object({
+      default: Id,
+      list: z.record(Id,z.object({variants:z.record(BoneId,Id),z:z.record(z.string(),z.number().finite())}).strict()),
+    }).strict().optional(),
     sides: z.tuple([z.literal('l'), z.literal('r')]),
     boneMapping: z.record(RoleName, BoneId).optional(),
     bones: z.array(BoneSchema).min(1),
@@ -366,7 +374,9 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
 
   const characters = new Map<string, CharacterInfo>();
   for (const ch of data.characters) characters.set(ch.id, validateCharacter(ch, data, bones, order, pack));
-  return { data, order, characters };
+  const rig = { data, order, characters };
+  validateViews(rig, pack);
+  return rig;
 }
 
 function validateCharacter(
@@ -438,4 +448,38 @@ function topoOrder(list: readonly Bone[]): Bone[] {
     fail('RIG_CYCLE', `rig.bones.${stuck.id}`, 'bone is part of a parent cycle');
   }
   return out;
+}
+
+function validateViews(rig: Rig, pack: ArtPack) {
+  const {views, gait, characters, ground} = rig.data;
+  const bones = new Set(rig.order.map(b => b.id));
+  const check = (name: string) => {
+    if (!views || !Object.hasOwn(views.list,name)) fail('RIG_VIEW_UNKNOWN',name,'declare view in rig.views.list');
+  };
+  if (gait?.view) check(gait.view);
+  if (views) check(views.default);
+  for (const [name,view] of Object.entries(views?.list ?? {})) {
+    for (const key of Object.keys(view.variants)) if (!bones.has(key)) fail('RIG_VIEW_BAD_KEY',name,key);
+    for (const key of Object.keys(view.z)) {
+      if (bones.has(key)) continue;
+      const pair = /^([a-z][a-z0-9-]*)@(near|far)$/.exec(key);
+      if (!pair || !bones.has(pair[1]+'.l') || !bones.has(pair[1]+'.r') || !rig.data.nearSide)
+        fail('RIG_VIEW_BAD_KEY', name, key + ' needs a bone pair and nearSide');
+    }
+  }
+  for (const c of characters) {
+    for (const name of c.views ?? []) check(name);
+    if (!views) continue;
+    if (!c.views?.includes(views.default)) fail('RIG_VIEW_DEFAULT_UNDECLARED',c.id,'declare ' + views.default);
+    for (const name of c.views) {
+      const variants = views.list[name]!.variants;
+      for (const [b,v] of Object.entries(variants)) {
+        if (v !== 'default' && !c.skin[b]?.variants?.[v]) fail('RIG_VIEW_INCOMPLETE',c.id+'.'+name,b+' needs '+v);
+      }
+      const parts = forwardKinematics(rig,pack,c.id,{...restPose(rig,c.id),variant:b => variants[b] ?? 'default'});
+      const heights = ground.map(g => contactPoint(rig,parts,g)[1]);
+      if (Math.max(...heights)-Math.min(...heights)>1e-6)
+        fail('RIG_VIEW_GEOMETRY', c.id+'.'+name, 'align ground contacts at rest: '+heights.join(', '));
+    }
+  }
 }

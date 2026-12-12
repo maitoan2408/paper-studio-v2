@@ -95,6 +95,7 @@ export function buildPanel(panel: SheetPanel, overrides: ReadonlyMap<string, str
     for (const c of raw.characters) c.pack = reskin.get(c.pack) ?? c.pack;
     const ch = raw.characters.find((c: { id: string }) => c.id === panel.character);
     if (!ch) fail('SHEET_CHARACTER', `${src.film}`, `no character "${panel.character}"`);
+    if (panel.characterView) ch.view = panel.characterView;
     if (src.frame >= raw.output.durationFrames) fail('SHEET_FRAME', src.film, `frame ${src.frame} >= ${raw.output.durationFrames}`);
     const { used, missing } = splitVariants(set.rigs.get(ch.pack)!, ch.character, panel.variants);
     if (Object.keys(used).length > 0) {
@@ -128,7 +129,7 @@ export function buildPanel(panel: SheetPanel, overrides: ReadonlyMap<string, str
       surfaces: [{ id: 'floor', y: 0, x0: -1300, x1: 1300 }],
     },
     props: [],
-    characters: [{ id: panel.character, pack: pose.pack, rig: rig.data.id, character: panel.character, x: 0, scale: pose.scale, depth: 1, facing: pose.facing, on: 'floor' }],
+    characters: [{ id: panel.character, pack: pose.pack, rig: rig.data.id, character: panel.character, x: 0, scale: pose.scale, depth: 1, facing: pose.facing, ...(panel.characterView ? {view:panel.characterView} : {}), on: 'floor' }],
     camera: { keys: [{ frame: 0, x: 0, y: 300, zoom: 1.3 }] },
     timeline: [{ character: panel.character, clip: SHEET_CLIP, start: 0, durationFrames: 1, bind: {}, layer: SHEET_LAYER }],
     walks: [],
