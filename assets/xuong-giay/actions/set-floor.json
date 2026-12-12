@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "set-floor",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "prop": "reach",
+      "mode": "absolute",
+      "contact": "grip.@active",
+      "target": {
+        "role": "item",
+        "anchor": "grip",
+        "at": "place"
+      },
+      "bend": "rig",
+      "keys": [
+        {
+          "t": 0,
+          "v": 0,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.16,
+          "v": 0,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.42,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.56,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.9,
+          "v": 0,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 1,
+          "v": 0,
+          "ease": "inOutSine"
+        }
+      ]
+    },
+    {
+      "prop": "reach",
+      "mode": "absolute",
+      "contact": "grip.@active",
+      "target": {
+        "role": "item",
+        "anchor": "grip",
+        "at": "place",
+        "offset": {
+          "x": 0,
+          "y": 28
+        }
+      },
+      "bend": "rig",
+      "keys": [
+        {
+          "t": 0,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.16,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.42,
+          "v": 0,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 1,
+          "v": 0,
+          "ease": "inOutSine"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "release",
+      "contact": "grip.@active",
+      "t": 0.5
+    }
+  ],
+  "requires": {
+    "hands": [
+      "hand.@active"
+    ],
+    "props": [
+      {
+        "role": "item",
+        "anchors": [
+          "grip"
+        ]
+      }
+    ]
+  }
+}
