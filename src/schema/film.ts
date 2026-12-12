@@ -893,6 +893,8 @@ function selectPostures(film: Film) {
     const spec = rig.data.reachPosture;
     if (!spec) continue;
     const clip = film.clips.get(c.pack)!.get(item.clip)!;
+    // Root height authored by the clip already controls a complete squat trajectory.
+    if (clip.channels.some(ch => ch.prop === 'rootY')) continue;
     const reach = clip.channels.find(ch => ch.prop === 'reach' && 'role' in ch.target && !ch.target.offset && !ch.target.clear);
     if (reach?.prop !== 'reach' || !('role' in reach.target)) continue;
     const role = reach.target.role;
