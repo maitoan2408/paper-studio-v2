@@ -907,7 +907,7 @@ function selectPostures(film: Film) {
     const seg = segmentAt(film,p.id,Math.max(0,frame-1));
     if (!place && (seg.drop || seg.placed || seg.holders.length)) continue;
     const targetX = place?.x ?? p.x;
-    const state = characterState(film,ci,Math.max(0,item.start-1));
+    const state = characterState({...film,postures:choices},ci,Math.max(0,item.start-1));
     const dx = targetX-state.root[0];
     const direction = Math.sign(dx * state.fx) || 1;
     const asset = film.assets.get(p.asset)!;
