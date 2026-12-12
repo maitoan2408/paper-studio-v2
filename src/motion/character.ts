@@ -16,10 +16,49 @@ import { solveChain } from './ik.ts';
 import { activeItems, characterPose, keyValue } from './timeline.ts';
 import { anchorOffset, placePivot, restPivot, segmentAt } from './props.ts';
 import { solvedPoint } from './interaction.ts';
-import { groundOf, walkState, type WalkState } from './walk.ts';
-import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX } from './footprint.ts';
+import { groundOf, walkSegments, walkState, type WalkState } from './walk.ts';
+import { characterLoadAt } from './load.ts';
+import { interactionCharState } from '../physics/interact.ts';
+import { baseClearance, footAngleOn, FOOT_GAP_TOL_PX, ringClearanceRotated, terrainMaxYInSpan } from './footprint.ts';
 import { svgOutlinePaths } from '../core/outline.ts';
 import { join } from 'node:path';
+
+const footOutlineCache = new Map<string, { outline: V2[][]; maxRadius: number }>();
+
+function activeFootActionLabel(
+  film: Film,
+  ci: number,
+  frame: number,
+  legLength: number,
+  walk: WalkState,
+  hasInterFeet: boolean,
+): string {
+  const c = film.data.characters[ci]!;
+  if (hasInterFeet) {
+    const idx = (film.data.interactions ?? []).findIndex((it) =>
+      it.type === 'impact' ? it.target === c.id && frame >= it.launchFrame : it.character === c.id && frame >= it.start,
+    );
+    if (idx >= 0) {
+      const it = film.data.interactions![idx]!;
+      return `film.interactions[${idx}] (${it.type} "${it.id}")`;
+    }
+  }
+  const seg = walkSegments(film, ci, legLength).find((s) => frame >= s.start && frame <= s.end);
+  if (seg) {
+    if (seg.jump) {
+      const ji = (film.data.jumps ?? []).findIndex((j) => j.character === c.id && j.start === seg.start);
+      return ji >= 0 ? `film.jumps[${ji}] (jump)` : 'jump';
+    }
+    const wi = film.data.walks.findIndex((w) => w.character === c.id && w.start === seg.start);
+    if (wi >= 0) {
+      const mode = walk.dynamic && walk.dynamic.runBlend > 0.5 ? 'run' : 'walk';
+      return `film.walks[${wi}] (${mode})`;
+    }
+    const ti = (film.data.turns ?? []).findIndex((t) => t.character === c.id && t.start === seg.start);
+    if (ti >= 0) return `film.turns[${ti}] (turn)`;
+  }
+  return 'standing';
+}
 
 export interface CharacterState {
   angles: Map<string, number>;
@@ -75,30 +114,65 @@ export function legsOf(rig: Rig, pack: ArtPack, characterId: string): LegInfo[] 
   return legs.sort((a, b) => b.restSole[0] - a.restSole[0]);
 }
 
-export function characterState(film: Film, ci: number, frame: number, ignorePoints?: ReadonlySet<string>): CharacterState {
+export function characterState(
+  film: Film,
+  ci: number,
+  frame: number,
+  ignorePoints?: ReadonlySet<string>,
+  skipInteractions = false,
+): CharacterState {
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const pack = film.packs.get(c.pack)!;
-  const surface = film.data.stage.surfaces.find((s) => s.id === c.on)!;
-  const T = groundOf(film, ci);
   const clip = characterPose(film, ci, frame);
   const angles = new Map(clip.angles);
 
   if (!rig.data.gait) {
+    const T0 = groundOf(film, ci);
     const sign = c.facing === 'right' ? 1 : -1;
     const walk: WalkState = { rootX: c.x, fx: sign, stepPhase: 0 };
-    const root: V2 = [c.x + sign * clip.root[0] * c.scale, T.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
+    const root: V2 = [c.x + sign * clip.root[0] * c.scale, T0.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
     applyReach(film, ci, frame, angles, clip.variants, root, sign, c.scale, ignorePoints);
     return { angles, variants: clip.variants, squash: clip.squash, root, fx: sign, scale: c.scale, walk };
   }
 
   const gait = rig.data.gait;
   const legs = legsOf(rig, pack, c.character);
-  const walk = walkState(film, ci, frame, legs[0]!.L, gait.liftRatio, gait.swingRatio);
+  let walk = walkState(film, ci, frame, legs[0]!.L, gait.liftRatio, gait.swingRatio);
+  const inter = skipInteractions ? undefined : interactionCharState(film, ci, frame);
+
+  // Ngã đa đoạn Rapier (Đợt 5): trả thẳng tư thế ragdoll có khớp & giới hạn xoay (liên tục vị trí/vận tốc tại frame va).
+  if (inter?.ragdoll) {
+    const fx = inter.fx ?? walk.fx;
+    return {
+      angles: new Map(inter.ragdoll.angles),
+      variants: clip.variants,
+      squash: clip.squash,
+      root: [inter.ragdoll.root[0], inter.ragdoll.root[1]],
+      fx,
+      scale: c.scale,
+      walk: { ...walk, rootX: inter.ragdoll.root[0], fx },
+    };
+  }
+  if (inter && (inter.rootX !== undefined || inter.fx !== undefined)) {
+    walk = {
+      ...walk,
+      ...(inter.rootX !== undefined ? { rootX: inter.rootX } : {}),
+      ...(inter.fx !== undefined ? { fx: inter.fx } : {}),
+    };
+  }
+
+  const activeSurfaceId = walk.surfaceId ?? c.on;
+  const surface = film.data.stage.surfaces.find((s) => s.id === activeSurfaceId)!;
+  const T = groundOf(film, ci, activeSurfaceId);
   const sign = walk.fx >= 0 ? 1 : -1;
 
-  // Động lực học thân & tay (M3 mở rộng đợt 2) hoặc đung đưa tay cơ bản (cộng vào clip).
-  if (walk.dynamic && gait.dynamics) {
+  // Động lực học thân & tay (Đợt 2), nhảy đạn đạo (Đợt 3), hoặc đung đưa tay cơ bản (cộng vào clip).
+  if (walk.jump) {
+    for (const [b, deg] of walk.jump.boneOffsets) {
+      angles.set(b, angles.get(b)! + deg);
+    }
+  } else if (walk.dynamic && gait.dynamics) {
     const dyn = gait.dynamics;
     const dm = walk.dynamic;
     for (const lb of dyn.leanBones) {
@@ -121,29 +195,98 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
     for (const b of gait.swingBones) angles.set(b, angles.get(b)! + a);
   }
 
+  // Đối trọng tư thế & tải trọng khi bê vật có khối lượng (Đợt 4 — hàm thuần, chỉ chạy khi rig có carry & film có massKg).
+  const load = characterLoadAt(film, ci, frame, legs[0]!.L);
+  if (load.loadRatio > 0) {
+    for (const [b, deg] of load.boneOffsets) {
+      angles.set(b, angles.get(b)! + deg);
+    }
+  }
+  // Nghiêng đẩy/kéo hoặc giật lùi va chạm (Đợt 5).
+  if (inter?.boneOffsets) {
+    for (const [b, deg] of inter.boneOffsets) {
+      angles.set(b, angles.get(b)! + deg);
+    }
+  }
+
+  // Pha bay đạn đạo / rơi mép (Đợt 3): hông tuân chính xác parabol trọng trường, hai chân co/vươn mượt trên không.
+  if (walk.jump?.airborne) {
+    const jp = walk.jump;
+    const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
+    const parts = forwardKinematics(rig, pack, c.character, pose);
+    const restH = Math.min(
+      ...legs.map((leg) => {
+        const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
+        const dx = leg.restSole[0] - leg.ankleToSole[0] - hip[0];
+        const R = gait.reachRatio * leg.L;
+        return Math.sqrt(Math.max(1e-6, R * R - dx * dx)) - leg.ankleToSole[1] - hip[1];
+      }),
+    );
+    let cur: PoseInput = pose;
+    legs.forEach((leg, k) => {
+      const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
+      const off = jp.airFootLocal?.[k] ?? [0, 0];
+      let fx = leg.restSole[0] + off[0];
+      let fy = -restH + off[1];
+      const ax = fx - leg.ankleToSole[0] - hip[0];
+      const ay = fy - leg.ankleToSole[1] - hip[1];
+      const dist = Math.hypot(ax, ay);
+      const maxR = gait.reachRatio * leg.L;
+      if (dist > maxR) {
+        const scaleR = maxR / dist;
+        fx = hip[0] + ax * scaleR + leg.ankleToSole[0];
+        fy = hip[1] + ay * scaleR + leg.ankleToSole[1];
+      }
+      const solved = solveChain(rig, pack, c.character, cur, leg.chain, [fx, fy], 1, false, leg.flatAngle);
+      for (const [b, v] of solved) angles.set(b, v);
+      cur = { angle: (b) => angles.get(b)!, variant: pose.variant };
+    });
+    const root: V2 = [jp.rootX + walk.fx * clip.root[0] * c.scale, jp.hipWorldY! + clip.root[1] * c.scale];
+    applyReach(film, ci, frame, angles, clip.variants, root, walk.fx, c.scale, ignorePoints);
+    return { angles, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
+  }
+
   // Vị trí sole mục tiêu (local x), độ nhấc (local y trên mặt đỡ) và mặt đỡ dưới bàn chân (src/core/terrain.ts):
   // ground = độ cao mặt tại x thế giới của sole so với surface.y (px art), angle = góc bàn chân theo độ dốc tại đó.
   // Mặt phẳng: ground = 0, angle = endWorldAngle của rig — đúng phép tính cũ.
   // Tư thế FK của clip (trước IK chân): art bàn chân hiện dùng (variant) cho footprint.
-  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' });
+  const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
+  const clipParts = T.flat ? null : forwardKinematics(rig, pack, c.character, pose);
   const footOutlineMeta = legs.map((leg) => {
     if (leg.flatAngle === undefined || T.flat) return null;
     const bone = rig.data.ik![leg.chain]!.end;
     const asset = clipParts!.find((p) => p.bone === bone)!.asset;
     const sole = artToLocal(asset.anchors[rig.data.contacts[leg.contact]!.anchor]!, asset.pivot);
     const sq = clip.squash.get(bone) ?? 1;
-    const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) => ring.map((q): V2 => {
-      const l = artToLocal(q, asset.pivot);
-      return [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
-    }));
-    return { asset, outline, key: `${asset.sha256}|${c.scale}|${sign}|${sq}`, paper: Math.abs(walk.fx), base: sign * leg.flatAngle };
+    const key = `${asset.sha256}|${c.scale}|${sign}|${sq}`;
+    const cacheKey = `${key}|${asset.pivot[0]},${asset.pivot[1]}|${sole[0]},${sole[1]}`;
+    let cached = footOutlineCache.get(cacheKey);
+    if (!cached) {
+      let maxRadius = 0;
+      const outline = svgOutlinePaths(join(pack.dir, asset.file)).map((ring) =>
+        ring.map((q): V2 => {
+          const l = artToLocal(q, asset.pivot);
+          const pt: V2 = [sign * sq * c.scale * (l[0] - sole[0]), c.scale * (l[1] - sole[1])];
+          const r = Math.hypot(pt[0], pt[1]);
+          if (r > maxRadius) maxRadius = r;
+          return pt;
+        }),
+      );
+      cached = { outline, maxRadius };
+      footOutlineCache.set(cacheKey, cached);
+    }
+    return { asset, outline: cached.outline, maxRadius: cached.maxRadius, key, paper: Math.abs(walk.fx), base: sign * leg.flatAngle };
   });
 
   const target = legs.map((leg, k) => {
     let worldX: number, x: number, lift: number;
     // Chỗ bàn chân = gốc + độ lệch nghỉ của sole, CỘNG THEO CHIỀU DÀI CUNG của mặt đỡ — cùng một quy tắc khi đứng và khi
     // bước, nên bước cuối chuyển sang pose đứng (và pose đứng sang bước đầu) không dời chỗ trụ. Mặt phẳng: cung = x (như cũ).
-    if (!walk.step) {
+    if (inter?.feet) {
+      worldX = inter.feet.worldX[k]!;
+      x = (worldX - walk.rootX) / (sign * c.scale);
+      lift = inter.feet.lift[k]!;
+    } else if (!walk.step) {
       lift = 0;
       if (T.flat) {
         x = leg.restSole[0];
@@ -193,23 +336,30 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
         phi = a0 + (a1 - a0) * sw.e;
       } else phi = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base).phi;
       angle = sign * phi;
-      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền + tol] so với mặt ở góc tốt nhất; nếu không có góc
+      // Chân đang chịu tải: toàn bộ nét giày phải nằm trong [−tol, nền_dốc + tol] so với mặt ở góc tốt nhất; nếu không có góc
       // nào thỏa (vd. gờ hẹp sát anchor) — dừng, không vẽ giày cắt vào mặt.
       if (lift <= 1e-9) {
-        const r = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base), flat0 = baseClearance(meta.outline, meta.base);
-        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > flat0 + FOOT_GAP_TOL_PX) {
+        const r = footAngleOn(T, meta.outline, meta.key, meta.paper, worldX, meta.base);
+        const flat0 = baseClearance(meta.outline, meta.base);
+        const slopeCos = Math.cos((T.segmentDeg(worldX) * Math.PI) / 180);
+        const maxGap = flat0 / Math.max(0.25, slopeCos) + FOOT_GAP_TOL_PX;
+        if (r.gap < -FOOT_GAP_TOL_PX || r.gap > maxGap) {
           const sinks = r.gap < 0;
-          fail('FOOT_PENETRATION', where, `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${meta.asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${(flat0 + FOOT_GAP_TOL_PX).toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'}`);
+          const act = activeFootActionLabel(film, ci, frame, legs[0]!.L, walk, Boolean(inter?.feet));
+          fail(
+            'FOOT_PENETRATION',
+            where,
+            `with the loaded sole at x=${worldX.toFixed(2)} on "${surface.id}", the drawn shoe (${meta.asset.id}) ${sinks ? `cuts ${(-r.gap).toFixed(3)} px into` : `floats ${r.gap.toFixed(3)} px above`} the surface at x=${r.at.toFixed(2)} for the best foot angle ${phi.toFixed(2)}° (allowed ${(-FOOT_GAP_TOL_PX).toFixed(1)} … ${maxGap.toFixed(2)} px; flat clearance ${flat0.toFixed(2)}): ${sinks ? 'the ground under the shoe is too uneven for a rigid foot — smooth or move the bump, or move the stance' : 'the shoe cannot reach the surface'} [action=${act}, frame=${frame}, clearance=${r.gap.toFixed(3)} px]`,
+          );
         }
       }
     }
     const a2s = angle === undefined ? leg.ankleToSole : rotate(leg.soleInFoot, angle);
-    return { x, lift, ground, angle, a2s };
+    return { worldX, x, lift, ground, angle, a2s };
   });
 
   // Hông theo pose hiện tại (pelvis có thể bị clip hoặc leanBones xoay).
-  const pose: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
-  const parts = forwardKinematics(rig, pack, c.character, pose);
+  const parts = clipParts ?? forwardKinematics(rig, pack, c.character, pose);
   const hMax = legs.map((leg, k) => {
     const hip = parts.find((p) => p.bone === rig.data.ik![leg.chain]!.upper)!.pos;
     const ax = target[k]!.x - target[k]!.a2s[0];
@@ -220,7 +370,9 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
   });
 
   let h = Math.min(hMax[0]!, hMax[1]!);
-  if (walk.dynamic && gait.dynamics) {
+  if (walk.jump && !walk.jump.airborne) {
+    h -= walk.jump.hipDrop;
+  } else if (walk.dynamic && gait.dynamics) {
     const hip0 = parts.find((p) => p.bone === rig.data.ik![legs[0]!.chain]!.upper)!.pos;
     const hip1 = parts.find((p) => p.bone === rig.data.ik![legs[1]!.chain]!.upper)!.pos;
     // Chân đàn hồi khi chạy (compliant spring-mass leg): tầm duỗi hiệu dụng giảm nhẹ theo speedNorm để gối luôn có độ chùng
@@ -295,7 +447,32 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
       }
     });
   }
+  if (load.squatArt > 0) h -= load.squatArt;
+  if (inter?.squatArt && inter.squatArt > 0) h -= inter.squatArt;
   const hFinal = h + clip.root[1];
+
+  // Chân đang vung/nhấc trên mặt cong/gờ hẹp (lift > 0): kiểm toàn bộ cạnh khép kín của đế giày tại đúng pose đã giải;
+  // không im lặng nâng chân — nếu cạnh giày cắt xuống dưới mặt quá dung sai thì báo FOOT_PENETRATION kèm tên hành động, frame, khe hở.
+  if (!T.flat) {
+    legs.forEach((leg, k) => {
+      const meta = footOutlineMeta[k];
+      const tg = target[k]!;
+      if (!meta || tg.angle === undefined || tg.lift <= 1e-9) return;
+      const soleWorldY = T.height(tg.worldX) + tg.lift * c.scale;
+      const localMaxY = terrainMaxYInSpan(T, tg.worldX - meta.maxRadius, tg.worldX + meta.maxRadius);
+      if (soleWorldY - meta.maxRadius >= localMaxY - FOOT_GAP_TOL_PX) return;
+      const phi = sign * tg.angle;
+      const sg = ringClearanceRotated(T, meta.outline, tg.worldX, soleWorldY, meta.paper, phi);
+      if (sg.gap < -FOOT_GAP_TOL_PX) {
+        const act = activeFootActionLabel(film, ci, frame, legs[0]!.L, walk, Boolean(inter?.feet));
+        fail(
+          'FOOT_PENETRATION',
+          `${c.id}.${leg.chain} frame ${frame}`,
+          `with the swinging sole at x=${tg.worldX.toFixed(2)} (lift ${(tg.lift * c.scale).toFixed(2)} px) on "${surface.id}", the drawn shoe (${meta.asset.id}) cuts ${(-sg.gap).toFixed(3)} px into the surface at x=${sg.at.toFixed(2)} for foot angle ${phi.toFixed(2)}° (allowed ≥ ${(-FOOT_GAP_TOL_PX).toFixed(1)} px): swing clearance is insufficient over the surface ridge [action=${act}, frame=${frame}, clearance=${sg.gap.toFixed(3)} px]`,
+        );
+      }
+    });
+  }
 
   let cur: PoseInput = pose;
   legs.forEach((leg, k) => {
@@ -306,6 +483,64 @@ export function characterState(film: Film, ci: number, frame: number, ignorePoin
 
   const root: V2 = [walk.rootX + walk.fx * clip.root[0] * c.scale, surface.y + hFinal * c.scale];
   applyReach(film, ci, frame, angles, clip.variants, root, walk.fx, c.scale, ignorePoints);
+  if (inter?.handTargets?.length) {
+    let curArm: PoseInput = { angle: (b) => angles.get(b)!, variant: (b) => clip.variants.get(b) ?? 'default' };
+    for (const ht of inter.handTargets) {
+      const chainEntry = Object.entries(rig.data.ik ?? {}).find(([, ch]) => ch.contact === ht.contact);
+      if (!chainEntry) continue;
+      const [chainName, ch] = chainEntry;
+      const localTarget: V2 = [(ht.world[0] - root[0]) / (walk.fx * c.scale), (ht.world[1] - root[1]) / c.scale];
+      // Tay ĐÃ BÁM vật (trọng số 1, pha có lực): đích là điểm thật trên vật — không kẹp, không bỏ qua; IK phải đúng trong
+      // bone.limits với chiều khuỷu của rig hoặc chiều 'flip' (hình chiếu tay xoay theo chiều sâu, như reach.bend), nếu
+      // không ⇒ fail closed (simulatePushPull đã thử trước bằng chính hàm này nên phim hợp lệ không chạm tới nhánh lỗi).
+      // Pha vươn/nhả (trọng số < 1): kẹp vào vùng với an toàn để đường tay mượt; không hợp lệ thì giữ FK.
+      const attached = ht.weight >= 1 - 1e-9;
+      const fkArm = forwardKinematics(rig, pack, c.character, curArm);
+      const up = fkArm.find((p) => p.bone === ch.upper)!;
+      const lo = fkArm.find((p) => p.bone === ch.lower)!;
+      const loBone = rig.order.find((b) => b.id === ch.lower)!;
+      const enBone = rig.order.find((b) => b.id === ch.end)!;
+      const L1 = length(artToLocal(up.asset.anchors[loBone.attach!]!, up.asset.pivot));
+      const L2 = length(artToLocal(lo.asset.anchors[enBone.attach!]!, lo.asset.pivot));
+      const dx = localTarget[0] - up.pos[0], dy = localTarget[1] - up.pos[1];
+      const dist = Math.hypot(dx, dy);
+      const maxR = (L1 + L2) * 0.94;
+      const minR = Math.abs(L1 - L2) + 8;
+      let goal: V2 = localTarget;
+      if (!attached) {
+        if (dist > maxR && dist > 1e-6) goal = [up.pos[0] + (dx * maxR) / dist, up.pos[1] + (dy * maxR) / dist];
+        else if (dist < minR && dist > 1e-6) goal = [up.pos[0] + (dx * minR) / dist, up.pos[1] + (dy * minR) / dist];
+      }
+      let applied = false;
+      const rejected: string[] = [];
+      for (const flip of [false, true]) {
+        let solved: Map<string, number>;
+        try {
+          solved = solveChain(rig, pack, c.character, curArm, chainName, goal, ht.weight, flip);
+        } catch (e) {
+          if (attached && !(e instanceof StudioError)) throw e;
+          rejected.push(`${flip ? 'flip' : 'rig'} bend: ${(e as Error).message}`);
+          continue;
+        }
+        const over: string[] = [];
+        for (const [b, v] of solved) {
+          const bone = rig.order.find((x) => x.id === b)!;
+          if (v < bone.limits.min || v > bone.limits.max) over.push(`${b} ${v.toFixed(1)}° ∉ [${bone.limits.min}, ${bone.limits.max}]`);
+        }
+        if (over.length) {
+          rejected.push(`${flip ? 'flip' : 'rig'} bend: ${over.join(', ')}`);
+          continue;
+        }
+        for (const [b, v] of solved) angles.set(b, v);
+        curArm = { angle: (b) => angles.get(b)!, variant: curArm.variant };
+        applied = true;
+        break;
+      }
+      if (attached && !applied) {
+        fail('INTERACTION_CONTACT_LOST', `film.characters[${ci}](${c.id}) frame ${frame}`, `${ht.contact} cannot hold the contact point (${ht.world[0].toFixed(1)}, ${ht.world[1].toFixed(1)}) within bone.limits — ${rejected.join('; ')}`);
+      }
+    }
+  }
   return { angles, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
 }
 

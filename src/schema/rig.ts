@@ -77,6 +77,36 @@ const DynamicsSchema = z
   })
   .strict();
 
+const JumpPoseBoneSchema = z
+  .object({
+    bone: BoneId,
+    crouchDeg: z.number().finite().min(-90).max(90),
+    takeoffDeg: z.number().finite().min(-90).max(90),
+    apexDeg: z.number().finite().min(-90).max(90),
+    landDeg: z.number().finite().min(-90).max(90),
+  })
+  .strict();
+
+const JumpSpecSchema = z
+  .object({
+    /** Vận tốc đứng giậm tối đa theo đơn vị √(g·L_world) — tự scale theo tỷ lệ nhân vật. */
+    maxLaunchVyRatio: z.number().finite().positive().max(3),
+    /** Vận tốc ngang nhảy tối đa theo đơn vị √(g·L_world). */
+    maxLaunchVxRatio: z.number().finite().positive().max(2.5),
+    /** Độ hạ hông lúc khuỵu lấy đà (tỷ lệ theo L). */
+    crouchRatio: z.number().finite().min(0.02).max(0.45),
+    /** Độ hạ hông hấp thụ lực tối đa khi tiếp đất (tỷ lệ theo L). */
+    landCompressionRatio: z.number().finite().min(0.02).max(0.45),
+    /** Thời lượng pha lấy đà và pha hấp thụ tiếp đất (giây). */
+    crouchSec: z.number().finite().min(0.08).max(1.0),
+    recoverSec: z.number().finite().min(0.08).max(1.5),
+    /** Độ co gối/nhấc chân giữa đỉnh bay (tỷ lệ theo L). */
+    tuckRatio: z.number().finite().min(0).max(0.45),
+    /** Tư thế thân/tay theo 4 giai đoạn nhảy — hoàn toàn từ dữ liệu xương. */
+    poseBones: z.array(JumpPoseBoneSchema),
+  })
+  .strict();
+
 /** Tham số dáng đi, tính theo tỷ lệ chiều dài chân (lấy từ art) — không có số đo tuyệt đối. */
 const GaitSchema = z
   .object({
@@ -91,6 +121,8 @@ const GaitSchema = z
     armSwingDeg: z.number().finite().min(0).max(45),
     /** Động lực học Đi → Chạy → Hãm (M3 mở rộng đợt 2, tùy chọn). */
     dynamics: DynamicsSchema.optional(),
+    /** Động lực học Nhảy đạn đạo & đáp (M3 mở rộng đợt 3, tùy chọn). */
+    jump: JumpSpecSchema.optional(),
     /** Trường mở rộng v5.1 (tùy chọn): bám đường cong sàn & retarget tỷ lệ chân. */
     lockToTravel: z.boolean().optional(),
     strideScaleByLegLength: z.boolean().optional(),
@@ -114,8 +146,90 @@ const FollowThroughSchema = z
   })
   .strict();
 
+const CounterbalanceBoneSchema = z
+  .object({
+    bone: BoneId,
+    /** Góc nghiêng đối trọng (độ) tại 100% tải trọng tay đang dùng. */
+    maxLoadDeg: z.number().finite().min(-45).max(45),
+  })
+  .strict();
+
+const CarrySpecSchema = z
+  .object({
+    /** Khối lượng tối đa mang bằng 1 tay (kg); nhân với character.strength. */
+    maxOneHandKg: z.number().finite().positive().max(200),
+    /** Khối lượng tối đa mang bằng 2 tay (kg); phải ≥ maxOneHandKg. */
+    maxTwoHandKg: z.number().finite().positive().max(500),
+    /** Độ hạ hông chịu tải tối đa (tỷ lệ theo L) tại 100% tải. */
+    loadSquatRatio: z.number().finite().min(0).max(0.25),
+    /** Thời gian trộn mượt khi nhận/trao/buông tải (giây). */
+    loadBlendSec: z.number().finite().min(0.05).max(1.5),
+    /** Tỷ lệ giảm tốc độ chạy/đi tối đa khi mang 100% tải (0..0.7). */
+    speedPenaltyRatio: z.number().finite().min(0).max(0.7).optional(),
+    counterbalanceBones: z.array(CounterbalanceBoneSchema),
+  })
+  .strict();
+
+const BalanceBoneSchema = z
+  .object({
+    bone: BoneId,
+    /** Góc nghiêng tối đa (độ) khi đẩy/kéo hoặc phản xạ va chạm. */
+    deg: z.number().finite().min(-45).max(45),
+  })
+  .strict();
+
+const BalanceSpecSchema = z
+  .object({
+    /** Khối lượng cơ thể tham chiếu ở scale 1.0 (kg) — tự nhân theo tỷ lệ nhân vật. */
+    bodyMassKg: z.number().finite().positive().max(300),
+    /** Lực đẩy/kéo tối đa (N) ở strength 1.0; vượt ngưỡng → fail closed INTERACTION_OVERFORCE. */
+    maxPushForceN: z.number().finite().positive().max(5000),
+    /** Xung lực tối đa (N·s) trụ vững tại chỗ (giật thân trên có tắt dần, chân không nhấc). */
+    braceImpulseNs: z.number().finite().positive().max(2000),
+    /** Xung lực tối đa (N·s) hồi phục bằng 1–2 bước bù trên mặt đỡ; vượt ngưỡng này → ngã đa đoạn Rapier có khớp. */
+    recoverImpulseNs: z.number().finite().positive().max(5000),
+    /** Chiều dài bước bù tối đa theo tỷ lệ chiều dài chân L. */
+    recoveryStepRatio: z.number().finite().min(0.2).max(1.2),
+    /** Xương nghiêng theo chiều đẩy/kéo (dữ liệu, không hardcode tên xương). */
+    pushBones: z.array(BalanceBoneSchema),
+    /** Xương giật lùi theo chiều xung lực khi chịu va chạm. */
+    recoilBones: z.array(BalanceBoneSchema),
+    /** Tập xương tham gia mô phỏng ngã đa đoạn Rapier (mặc định toàn bộ rig.order). */
+    fallBones: z.array(BoneId).optional(),
+    /** Vật liệu & khớp của ragdoll khi ngã (dữ liệu, không hằng số trong code). */
+    fall: z
+      .object({
+        /** Ma sát khớp ("trương lực cơ"): motor vận tốc 0 với hệ số = jointDampingPerKg × khối lượng đốt con (N·m·s/rad/kg). */
+        jointDampingPerKg: z.number().finite().min(0).max(100),
+        linearDamping: z.number().finite().min(0).max(20),
+        angularDamping: z.number().finite().min(0).max(20),
+        friction: z.number().finite().min(0).max(5),
+        restitution: z.number().finite().min(0).max(1),
+        /** Chuỗi rig.ik chỉ gập một chiều khi ngã (vd. gối): xương `lower` không duỗi quá hyperextensionDeg ngược chiều gập (suy từ `bend`). */
+        oneWayChains: z.array(z.string().min(1).max(64)),
+        hyperextensionDeg: z.number().finite().min(0).max(45),
+      })
+      .strict(),
+    /** Tư thế với tay khi đẩy/kéo (Lượt 1): các mức chùng gối (hạ hông = tỷ lệ × chiều dài chân) và mức nghiêng thân
+     * (bội số của pushBones) được phép thử, theo thứ tự ít gắng sức trước. Thiếu ⇒ chỉ chùng 0,035 × chân, không nghiêng thêm. */
+    pushReach: z
+      .object({
+        squatRatios: z.array(z.number().finite().min(0).max(0.6)).min(1).max(12),
+        leanScales: z.array(z.number().finite().min(0).max(2)).min(1).max(6),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 const CharacterSchema = z
-  .object({ id: Id, skin: z.record(BoneId, SkinSchema), rest: z.record(BoneId, Angle) })
+  .object({
+    id: Id,
+    skin: z.record(BoneId, SkinSchema),
+    rest: z.record(BoneId, Angle),
+    /** Hệ số sức mạnh tương đối của nhân vật (mặc định 1.0) — nhân vào ngưỡng mang tải / đẩy. */
+    strength: z.number().finite().positive().max(10).optional(),
+  })
   .strict();
 
 const RigSchema = z
@@ -132,6 +246,10 @@ const RigSchema = z
     handTransition: HandTransitionSchema.optional(),
     followThrough: FollowThroughSchema.optional(),
     gait: GaitSchema.optional(),
+    /** Hợp đồng mang tải & đối trọng tư thế (M3 mở rộng đợt 4, tùy chọn). */
+    carry: CarrySpecSchema.optional(),
+    /** Hợp đồng đẩy/kéo, va chạm & thăng bằng đa đoạn (M3 mở rộng đợt 5, tùy chọn). */
+    balance: BalanceSpecSchema.optional(),
     characters: z.array(CharacterSchema).min(1),
   })
   .strict();
@@ -207,6 +325,36 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
     }
     for (const lb of dyn.leanBones) if (!bones.has(lb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.leanBones', `bone "${lb.bone}" does not exist`);
     for (const ls of dyn.limbSwing) if (!bones.has(ls.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.dynamics.limbSwing', `bone "${ls.bone}" does not exist`);
+  }
+  if (data.gait?.jump) {
+    for (const pb of data.gait.jump.poseBones) {
+      if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.gait.jump.poseBones', `bone "${pb.bone}" does not exist`);
+    }
+  }
+  if (data.carry) {
+    if (data.carry.maxTwoHandKg < data.carry.maxOneHandKg) {
+      fail('RIG_SCHEMA', 'rig.carry.maxTwoHandKg', `maxTwoHandKg ${data.carry.maxTwoHandKg} must be ≥ maxOneHandKg ${data.carry.maxOneHandKg}`);
+    }
+    for (const cb of data.carry.counterbalanceBones) {
+      if (!bones.has(cb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.carry.counterbalanceBones', `bone "${cb.bone}" does not exist`);
+    }
+  }
+  if (data.balance) {
+    if (!(data.balance.recoverImpulseNs > data.balance.braceImpulseNs)) {
+      fail('RIG_SCHEMA', 'rig.balance.recoverImpulseNs', `recoverImpulseNs ${data.balance.recoverImpulseNs} must exceed braceImpulseNs ${data.balance.braceImpulseNs}`);
+    }
+    for (const pb of data.balance.pushBones) {
+      if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.pushBones', `bone "${pb.bone}" does not exist`);
+    }
+    for (const rb of data.balance.recoilBones) {
+      if (!bones.has(rb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.recoilBones', `bone "${rb.bone}" does not exist`);
+    }
+    for (const fb of data.balance.fallBones ?? []) {
+      if (!bones.has(fb)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.fallBones', `bone "${fb}" does not exist`);
+    }
+    for (const ch of data.balance.fall.oneWayChains) {
+      if (!data.ik?.[ch]) fail('RIG_SCHEMA', 'rig.balance.fall.oneWayChains', `ik chain "${ch}" does not exist`);
+    }
   }
   if (data.gait?.groundCurve) {
     for (let i = 1; i < data.gait.groundCurve.length; i++) {

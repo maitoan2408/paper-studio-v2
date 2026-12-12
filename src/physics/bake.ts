@@ -23,6 +23,7 @@
 import type { Film } from '../schema/film.ts';
 import { canonicalSha256 } from '../core/hash.ts';
 import { dropBake, LAND_GAP_PX, REST_FRAMES, REST_SPEED_PX, REST_SPIN_DEG, SLAB_PX, SOLVER_ITERATIONS, SUBSTEPS, SUPPORT_MIN_NY } from './drop.ts';
+import { FALL_SOLVER_ITERS, INTERACT_SOLVER_ITERS, interactionBake } from './interact.ts';
 import { RAPIER_VERSION } from './rapier.ts';
 
 export const BAKE_FORMAT = 'paper-studio-physics-bake';
@@ -32,6 +33,8 @@ export const BAKE_FILE = 'physics-bake.json';
 export const RAPIER_PACKAGE = '@dimforge/rapier2d-deterministic-compat';
 
 const z0 = (v: number) => (Object.is(v, -0) ? 0 : v);
+
+export interface CharacterPoseRecord { frame: number; mode: string; rootX?: number; root?: [number, number]; angles?: [string, number][] }
 
 export interface PhysicsBakeRecord {
   format: typeof BAKE_FORMAT;
@@ -49,6 +52,9 @@ export interface PhysicsBakeRecord {
     landGapPx: number;
     supportMinNy: number;
     slabPx: number;
+    /** Chỉ có khi film.interactions khác rỗng (giữ nguyên SHA mọi phim cũ). */
+    interactSolverIterations?: number;
+    fallSolverIterations?: number;
   };
   inputs: {
     filmSha256: string;
@@ -68,15 +74,52 @@ export interface PhysicsBakeRecord {
     restFrame: number;
     poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number; spin: number; state: string; supportedBy: string[] }[];
   }[];
+  /** Chỉ có khi film.interactions khác rỗng (M3 mở rộng đợt 5 — giữ nguyên SHA mọi phim cũ). */
+  interactions?: {
+    id: string;
+    type: 'push' | 'pull' | 'impact';
+    prop: string;
+    character: string;
+    poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+    secondaryProps?: {
+      prop: string;
+      poses: { frame: number; x: number; y: number; angle: number; vx: number; vy: number }[];
+    }[];
+    /** Các sự kiện tiếp xúc vật lý giữa đạo cụ phóng/tương tác và đạo cụ khác cùng mặt phẳng (lược bỏ khi rỗng). */
+    propContacts?: {
+      prop: string;
+      dynamic: boolean;
+      frame: number;
+      substep: number;
+      point: [number, number];
+      impulseNs: number;
+    }[];
+    /** Lý do và thông số trượt mục tiêu khi `impact` khai báo `allowMiss: true` và kết thúc với `hit=false`. */
+    miss?: {
+      reason: string;
+      blockedBy: string;
+      blockerKind: 'prop' | 'surface' | 'obstacle' | 'none';
+      blockedFrame: number;
+      blockedPoint: [number, number];
+      closestDistancePx: number;
+    };
+    /** Trạng thái nhân vật do tương tác điều khiển (đẩy/kéo/bước bù: rootX; ngã: root + góc mọi xương) — audit bắt sửa pose ragdoll. */
+    characterPoses: CharacterPoseRecord[];
+  }[];
 }
 
 /** Các phần cấu hình/engine hiện hành (audit so bake trên đĩa với chúng). */
 export function currentConfig(film: Film): PhysicsBakeRecord['config'] {
-  const w = film.data.physics[0]!.world;
-  return {
+  const w = film.data.physics[0]?.world ?? film.data.world ?? { gravity: 9.81, pxPerMeter: 140 };
+  const cfg: PhysicsBakeRecord['config'] = {
     fps: film.data.output.fps, substeps: SUBSTEPS, solverIterations: SOLVER_ITERATIONS, gravity: w.gravity, pxPerMeter: w.pxPerMeter,
     restSpeedPx: REST_SPEED_PX, restSpinDeg: REST_SPIN_DEG, restFrames: REST_FRAMES, landGapPx: LAND_GAP_PX, supportMinNy: SUPPORT_MIN_NY, slabPx: SLAB_PX,
   };
+  if ((film.data.interactions ?? []).length > 0) {
+    cfg.interactSolverIterations = INTERACT_SOLVER_ITERS;
+    cfg.fallSolverIterations = FALL_SOLVER_ITERS;
+  }
+  return cfg;
 }
 
 export function filmInputs(film: Film): PhysicsBakeRecord['inputs'] {
@@ -92,11 +135,12 @@ export function filmInputs(film: Film): PhysicsBakeRecord['inputs'] {
   };
 }
 
-/** Bản ghi bake của film (null nếu film không có physics). Mô phỏng (hoặc đọc bake đã ghi nhớ) qua dropBake. */
+/** Bản ghi bake của film (null nếu film không có physics lẫn interactions). Mô phỏng qua dropBake / interactionBake. */
 export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
-  if (film.data.physics.length === 0) return null;
+  const inters = film.data.interactions ?? [];
+  if (film.data.physics.length === 0 && inters.length === 0) return null;
   const ids = film.data.physics.map((d) => d.id).sort();
-  return {
+  const base: PhysicsBakeRecord = {
     format: BAKE_FORMAT,
     formatVersion: BAKE_FORMAT_VERSION,
     engine: { package: RAPIER_PACKAGE, version: RAPIER_VERSION },
@@ -116,6 +160,69 @@ export function physicsBakeRecord(film: Film): PhysicsBakeRecord | null {
       };
     }),
   };
+  if (inters.length > 0) {
+    const iIds = inters.map((x) => x.id).sort();
+    base.interactions = iIds.map((id) => {
+      const b = interactionBake(film, id);
+      const secEntries = b.secondaryPropPoses ? [...b.secondaryPropPoses.entries()].sort(([a], [b2]) => (a < b2 ? -1 : a > b2 ? 1 : 0)) : [];
+      return {
+        id,
+        type: b.type,
+        prop: b.prop,
+        character: b.character,
+        poses: b.propPoses
+          .filter((q): q is NonNullable<typeof q> => q !== undefined)
+          .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+        ...(secEntries.length > 0
+          ? {
+              secondaryProps: secEntries.map(([secId, secPoses]) => ({
+                prop: secId,
+                poses: secPoses
+                  .filter((q): q is NonNullable<typeof q> => q !== undefined)
+                  .map((q) => ({ frame: q.frame, x: z0(q.x), y: z0(q.y), angle: z0(q.angle), vx: z0(q.vx), vy: z0(q.vy) })),
+              })),
+            }
+          : {}),
+        ...(b.propContacts && b.propContacts.length > 0
+          ? {
+              propContacts: [...b.propContacts]
+                .sort((a, b2) => a.frame - b2.frame || a.substep - b2.substep || (a.prop < b2.prop ? -1 : a.prop > b2.prop ? 1 : 0))
+                .map((c) => ({
+                  prop: c.prop,
+                  dynamic: c.dynamic,
+                  frame: c.frame,
+                  substep: c.substep,
+                  point: [z0(c.point[0]), z0(c.point[1])] as [number, number],
+                  impulseNs: z0(c.impulseNs),
+                })),
+            }
+          : {}),
+        ...(b.impact?.miss
+          ? {
+              miss: {
+                reason: b.impact.miss.reason,
+                blockedBy: b.impact.miss.blockedBy,
+                blockerKind: b.impact.miss.blockerKind,
+                blockedFrame: b.impact.miss.blockedFrame,
+                blockedPoint: [z0(b.impact.miss.blockedPoint[0]), z0(b.impact.miss.blockedPoint[1])] as [number, number],
+                closestDistancePx: z0(b.impact.miss.closestDistancePx),
+              },
+            }
+          : {}),
+        characterPoses: b.charOverrides.flatMap((o, frame) => {
+          if (!o) return [];
+          const rec: CharacterPoseRecord = { frame, mode: o.mode };
+          if (o.rootX !== undefined) rec.rootX = z0(o.rootX);
+          if (o.ragdoll) {
+            rec.root = [z0(o.ragdoll.root[0]), z0(o.ragdoll.root[1])];
+            rec.angles = [...o.ragdoll.angles.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, z0(v)]);
+          }
+          return [rec];
+        }),
+      };
+    });
+  }
+  return base;
 }
 
 export function bakeSha256(record: unknown): string {

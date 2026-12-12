@@ -18,36 +18,112 @@ import type { Terrain } from '../core/terrain.ts';
 export const FOOT_GAP_TOL_PX = 0.5;
 
 const memo = new WeakMap<Terrain, Map<string, { phi: number; gap: number; at: number }>>();
+const terrainMemo = new WeakMap<Terrain, { xs: number[]; ys: number[] }>();
+const baseMemo = new WeakMap<V2[][], Map<number, number>>();
+const workMemo = new WeakMap<V2[][], [number, number][][]>();
+
+function terrainTables(T: Terrain): { xs: number[]; ys: number[] } {
+  let t = terrainMemo.get(T);
+  if (!t) {
+    t = { xs: T.points.map((p) => p[0]), ys: T.points.map((p) => p[1]) };
+    terrainMemo.set(T, t);
+  }
+  return t;
+}
+
+function cleanRot(v: number): number {
+  const r = Math.round(v * 1e9) / 1e9;
+  return r === 0 ? 0 : r;
+}
+
+/** Độ cao lớn nhất của mặt T trên miền ngang [loX, hiX] ∩ [T.x0, T.x1] (−Infinity nếu miền rỗng). */
+export function terrainMaxYInSpan(T: Terrain, loX: number, hiX: number): number {
+  const aX = Math.max(T.x0, loX), bX = Math.min(T.x1, hiX);
+  if (aX > bX) return -Infinity;
+  if (T.flat) return T.points[0]![1];
+  const { xs, ys } = terrainTables(T);
+  let maxY = Math.max(T.height(aX), T.height(bX));
+  let a = 0, b = xs.length;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (xs[m]! <= aX) a = m + 1;
+    else b = m;
+  }
+  for (let k = a; k < xs.length && xs[k]! < bX; k++) {
+    if (ys[k]! > maxY) maxY = ys[k]!;
+  }
+  return maxY;
+}
 
 /**
  * Khoảng hở theo phương đứng giữa các vòng khép kín `rings` (tọa độ thế giới) và mặt T — xét từng cạnh với các điểm ứng
  * viên (a)(b)(c) ở đầu file. Trả giá trị nhỏ nhất và x tại đó (Infinity nếu không cạnh nào nằm trên mặt).
  */
 export function ringClearance(T: Terrain, rings: V2[][]): { gap: number; at: number } {
-  const xs = T.points.map((p) => p[0]);
-  let best = { gap: Infinity, at: NaN };
-  const at = (P: V2, Q: V2, x: number) => {
+  const { xs, ys } = terrainTables(T);
+  const lastIdx = xs.length - 1;
+  let bestGap = Infinity;
+  let bestAt = NaN;
+  const at = (P: V2, Q: V2, x: number, knownY?: number) => {
     if (x < T.x0 || x > T.x1) return;
     const y = Q[0] === P[0] ? Math.min(P[1], Q[1]) : P[1] + ((x - P[0]) / (Q[0] - P[0])) * (Q[1] - P[1]);
-    const g = y - T.height(x);
-    if (g < best.gap) best = { gap: g, at: x };
+    const g = y - (knownY !== undefined ? knownY : T.height(x));
+    if (g < bestGap) {
+      bestGap = g;
+      bestAt = x;
+    }
   };
-  for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const P = ring[i]!, Q = ring[(i + 1) % ring.length]!;
+  for (let ri = 0; ri < rings.length; ri++) {
+    const ring = rings[ri]!;
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const P = ring[i]!, Q = ring[i + 1 < n ? i + 1 : 0]!;
       at(P, Q, P[0]); // (a) đỉnh (đầu Q được xét ở cạnh kế tiếp của cùng vòng)
-      const lo = Math.min(P[0], Q[0]), hi = Math.max(P[0], Q[0]);
+      const lo = P[0] < Q[0] ? P[0] : Q[0];
+      const hi = P[0] < Q[0] ? Q[0] : P[0];
       if (hi === lo) continue;
-      // (b) đỉnh mặt trong (lo, hi): tìm đỉnh đầu tiên > lo
+      // (b) đỉnh mặt trong (lo, hi): tìm đỉnh đầu tiên > lo; với k < lastIdx, T.height(xs[k]) === ys[k] chính xác từng bit
       let a = 0, b = xs.length;
       while (a < b) { const m = (a + b) >> 1; if (xs[m]! <= lo) a = m + 1; else b = m; }
-      for (let k = a; k < xs.length && xs[k]! < hi; k++) at(P, Q, xs[k]!);
+      for (let k = a; k < xs.length && xs[k]! < hi; k++) {
+        at(P, Q, xs[k]!, k < lastIdx ? ys[k]! : undefined);
+      }
       // (c) mép mặt cắt qua cạnh
       if (T.x0 > lo && T.x0 < hi) at(P, Q, T.x0);
       if (T.x1 > lo && T.x1 < hi) at(P, Q, T.x1);
     }
   }
-  return best;
+  return { gap: bestGap, at: bestAt };
+}
+
+/** Xoay `rings` tại chỗ vào bộ đệm tái sử dụng (trùng từng bit với `rotate(o, phi)`) rồi đo `ringClearance`. */
+export function ringClearanceRotated(
+  T: Terrain,
+  rings: V2[][],
+  x: number,
+  y: number,
+  paper: number,
+  phi: number,
+): { gap: number; at: number } {
+  let work = workMemo.get(rings);
+  if (!work) {
+    work = rings.map((ring) => ring.map((): [number, number] => [0, 0]));
+    workMemo.set(rings, work);
+  }
+  const rad = (phi * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  for (let ri = 0; ri < rings.length; ri++) {
+    const src = rings[ri]!;
+    const dst = work[ri]!;
+    for (let vi = 0; vi < src.length; vi++) {
+      const o = src[vi]!;
+      const p = dst[vi]!;
+      p[0] = x + paper * cleanRot(o[0] * c - o[1] * s);
+      p[1] = y + cleanRot(o[0] * s + o[1] * c);
+    }
+  }
+  return ringClearance(T, work);
 }
 
 /**
@@ -61,17 +137,17 @@ export function footAngleOn(T: Terrain, rings: V2[][], key: string, paper: numbe
   const hit = m.get(k);
   if (hit) return hit;
   const y = T.height(x);
-  const gapAt = (phi: number) => ringClearance(T, rings.map((ring) => ring.map((o): V2 => { const r = rotate(o, phi); return [x + paper * r[0], y + r[1]]; })));
+  const gapAt = (phi: number) => ringClearanceRotated(T, rings, x, y, paper, phi);
   const c = base + T.segmentDeg(x);
   let best = { phi: c, ...gapAt(c) };
   for (let d = -45; d <= 45; d++) {
     const phi = c + d, g = gapAt(phi);
-    if (g.gap > best.gap) best = { phi, ...g };
+    if (Number.isFinite(g.gap) && (!Number.isFinite(best.gap) || g.gap > best.gap)) best = { phi, ...g };
   }
   const c2 = best.phi;
   for (let d = -50; d <= 50; d++) {
     const phi = c2 + d * 0.02, g = gapAt(phi);
-    if (g.gap > best.gap) best = { phi, ...g };
+    if (Number.isFinite(g.gap) && (!Number.isFinite(best.gap) || g.gap > best.gap)) best = { phi, ...g };
   }
   m.set(k, best);
   return best;
@@ -79,5 +155,9 @@ export function footAngleOn(T: Terrain, rings: V2[][], key: string, paper: numbe
 
 /** Khoảng hở NỀN của art: nét giày trên mặt phẳng ở góc phẳng `base` (đáy nét − anchor), px thế giới. */
 export function baseClearance(rings: V2[][], base: number): number {
-  return Math.min(...rings.flat().map((o) => rotate(o, base)[1]));
+  let m = baseMemo.get(rings);
+  if (!m) baseMemo.set(rings, (m = new Map()));
+  let v = m.get(base);
+  if (v === undefined) m.set(base, (v = Math.min(...rings.flat().map((o) => rotate(o, base)[1]))));
+  return v;
 }

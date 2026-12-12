@@ -474,6 +474,66 @@
           "phaseLag": 0.38
         }
       ]
+    },
+    "jump": {
+      "maxLaunchVyRatio": 1.45,
+      "maxLaunchVxRatio": 1.15,
+      "crouchRatio": 0.085,
+      "landCompressionRatio": 0.095,
+      "crouchSec": 0.6,
+      "recoverSec": 0.65,
+      "tuckRatio": 0.085,
+      "poseBones": [
+        { "bone": "pelvis", "crouchDeg": -4, "takeoffDeg": 2, "apexDeg": -3, "landDeg": -5 },
+        { "bone": "torso", "crouchDeg": -10, "takeoffDeg": 5, "apexDeg": -6, "landDeg": -10 },
+        { "bone": "head", "crouchDeg": 10, "takeoffDeg": -4, "apexDeg": 6, "landDeg": 10 },
+        { "bone": "upper-arm.l", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
+        { "bone": "upper-arm.r", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
+        { "bone": "forearm.l", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 },
+        { "bone": "forearm.r", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 }
+      ]
+    }
+  },
+  "carry": {
+    "maxOneHandKg": 6.0,
+    "maxTwoHandKg": 15.0,
+    "loadSquatRatio": 0.065,
+    "loadBlendSec": 0.35,
+    "speedPenaltyRatio": 0.3,
+    "counterbalanceBones": [
+      { "bone": "pelvis", "maxLoadDeg": 3.5 },
+      { "bone": "torso", "maxLoadDeg": 8.0 },
+      { "bone": "head", "maxLoadDeg": -7.0 }
+    ]
+  },
+  "balance": {
+    "bodyMassKg": 48,
+    "maxPushForceN": 260,
+    "braceImpulseNs": 38,
+    "recoverImpulseNs": 115,
+    "recoveryStepRatio": 0.72,
+    "pushBones": [
+      { "bone": "pelvis", "deg": -5 },
+      { "bone": "torso", "deg": -12 },
+      { "bone": "head", "deg": 8 }
+    ],
+    "recoilBones": [
+      { "bone": "pelvis", "deg": 5 },
+      { "bone": "torso", "deg": 14 },
+      { "bone": "head", "deg": -10 }
+    ],
+    "fall": {
+      "jointDampingPerKg": 3,
+      "linearDamping": 0.25,
+      "angularDamping": 1.15,
+      "friction": 0.85,
+      "restitution": 0.05,
+      "oneWayChains": ["leg.l", "leg.r"],
+      "hyperextensionDeg": 4
+    },
+    "pushReach": {
+      "squatRatios": [0.035, 0.1, 0.17, 0.24, 0.31, 0.38],
+      "leanScales": [0, 0.6, 1]
     }
   }
 }

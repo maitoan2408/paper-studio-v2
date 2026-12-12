@@ -1,0 +1,332 @@
+{
+  "schemaVersion": 1,
+  "id": "physics-opt-demo",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 240
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "xuong-giay",
+      "version": "0.1.0",
+      "manifestSha256": "0ef8e15bef43a97781d4557cae5316b0dce74e816837bfd8f17614a5612c6d16"
+    }
+  ],
+  "world": {
+    "gravity": 9.81,
+    "pxPerMeter": 140
+  },
+  "stage": {
+    "layers": [
+      {
+        "id": "sky",
+        "asset": "sky",
+        "x": 0,
+        "y": -260,
+        "scale": 1.18,
+        "rotation": 0,
+        "depth": 20
+      },
+      {
+        "id": "sun",
+        "asset": "sun",
+        "x": -360,
+        "y": 540,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 15
+      },
+      {
+        "id": "hills-far",
+        "asset": "hills-far",
+        "x": -100,
+        "y": -10,
+        "scale": 1.08,
+        "rotation": 0,
+        "depth": 8,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 10,
+          "opacity": 0.25
+        }
+      },
+      {
+        "id": "hills-mid",
+        "asset": "hills-mid",
+        "x": 150,
+        "y": -10,
+        "scale": 1.08,
+        "rotation": 0,
+        "depth": 4,
+        "shadow": {
+          "dx": 6,
+          "dy": -8,
+          "blur": 12,
+          "opacity": 0.3
+        }
+      },
+      {
+        "id": "hills-near",
+        "asset": "hills-near",
+        "x": -80,
+        "y": -10,
+        "scale": 1.08,
+        "rotation": 0,
+        "depth": 2,
+        "shadow": {
+          "dx": 7,
+          "dy": -9,
+          "blur": 12,
+          "opacity": 0.35
+        }
+      },
+      {
+        "id": "ground",
+        "asset": "ground",
+        "x": 0,
+        "y": 0,
+        "scale": 1.4,
+        "rotation": 0,
+        "depth": 1,
+        "shadow": {
+          "dx": 0,
+          "dy": -10,
+          "blur": 14,
+          "opacity": 0.3
+        }
+      }
+    ],
+    "contactShadows": {
+      "fill": "#1a1410",
+      "opacity": 0.32,
+      "radiusScale": 1
+    },
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1200,
+        "x1": 1200,
+        "friction": 0.85,
+        "plane": "main"
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "wall-plinth",
+        "x0": -85,
+        "x1": -55,
+        "y0": 0,
+        "y1": 24,
+        "plane": "main",
+        "look": {
+          "fill": "#7a5236",
+          "depth": 1
+        }
+      },
+      {
+        "id": "stop-wall",
+        "x0": -55,
+        "x1": -15,
+        "y0": 0,
+        "y1": 235,
+        "plane": "main",
+        "look": {
+          "fill": "#5b3b26",
+          "depth": 1
+        }
+      }
+    ]
+  },
+  "props": [
+    {
+      "id": "table-1",
+      "asset": "table",
+      "x": -355,
+      "y": 0,
+      "scale": 1,
+      "rotation": 0,
+      "depth": 1,
+      "on": "floor",
+      "massKg": 5,
+      "outlineCollider": true,
+      "bodyPaths": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "shadow": {
+        "dx": 7,
+        "dy": -5,
+        "blur": 8,
+        "opacity": 0.35
+      }
+    },
+    {
+      "id": "lantern-med",
+      "asset": "lantern",
+      "x": 960,
+      "y": 185,
+      "scale": 0.85,
+      "rotation": 0,
+      "depth": 1,
+      "massKg": 10.5,
+      "outlineCollider": true,
+      "shadow": {
+        "dx": 6,
+        "dy": -5,
+        "blur": 7,
+        "opacity": 0.32
+      }
+    },
+    {
+      "id": "lantern-heavy",
+      "asset": "lantern",
+      "x": -1080,
+      "y": 220,
+      "scale": 0.92,
+      "rotation": 0,
+      "depth": 1,
+      "massKg": 26,
+      "shadow": {
+        "dx": 7,
+        "dy": -5,
+        "blur": 8,
+        "opacity": 0.35
+      }
+    }
+  ],
+  "characters": [
+    {
+      "id": "tam",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "tam",
+      "x": -705,
+      "scale": 1.3,
+      "depth": 1,
+      "facing": "right",
+      "on": "floor"
+    },
+    {
+      "id": "lan",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "lan",
+      "x": 340,
+      "scale": 1.08,
+      "depth": 1,
+      "facing": "right",
+      "on": "floor"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": -40,
+        "y": 260,
+        "zoom": 0.98,
+        "ease": "inOutSine"
+      },
+      {
+        "frame": 120,
+        "x": -60,
+        "y": 260,
+        "zoom": 1.02,
+        "ease": "inOutSine"
+      },
+      {
+        "frame": 239,
+        "x": -90,
+        "y": 255,
+        "zoom": 1.04
+      }
+    ]
+  },
+  "timeline": [],
+  "walks": [
+    {
+      "character": "lan",
+      "start": 71,
+      "toX": 142.38635512886202,
+      "speed": 115
+    }
+  ],
+  "physics": [],
+  "turns": [
+    {
+      "character": "lan",
+      "start": 55,
+      "face": "left"
+    }
+  ],
+  "interactions": [
+    {
+      "type": "impact",
+      "id": "lan-medium-hit",
+      "prop": "lantern-med",
+      "target": "lan",
+      "launchFrame": 2,
+      "velocity": [
+        -1180,
+        215
+      ],
+      "angularVel": 45,
+      "onto": "floor",
+      "body": {
+        "massKg": 10.5,
+        "friction": 0.65,
+        "restitution": 0.2
+      },
+      "handover": {
+        "frame": 53,
+        "x": 218.51552976116074,
+        "facing": "right"
+      }
+    },
+    {
+      "type": "push",
+      "id": "tam-push-over-plinth",
+      "character": "tam",
+      "prop": "table-1",
+      "start": 8,
+      "durationFrames": 82,
+      "forceN": 155,
+      "direction": 1,
+      "hand": "l",
+      "propFriction": 0.42,
+      "handover": {
+        "x": -604.9953556060791,
+        "facing": "right"
+      }
+    },
+    {
+      "type": "impact",
+      "id": "tam-heavy-hit",
+      "prop": "lantern-heavy",
+      "target": "tam",
+      "launchFrame": 106,
+      "velocity": [
+        1320,
+        235
+      ],
+      "angularVel": -90,
+      "onto": "floor",
+      "body": {
+        "massKg": 26,
+        "friction": 0.65,
+        "restitution": 0.2
+      }
+    }
+  ]
+}

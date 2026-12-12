@@ -9,16 +9,20 @@ import { z } from 'zod';
 import { fail, parseWith, readJsonFile, StudioError } from '../core/errors.ts';
 import { EASING_NAMES } from '../motion/easing.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
-import { rigLegLength, walkSegments } from '../motion/walk.ts';
+import { groundOf, rigLegLength, walkSegments } from '../motion/walk.ts';
 import { usesActive } from '../motion/timeline.ts';
 import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps, propTimeline } from '../motion/props.ts';
+import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
 import { validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
+import { interactionBake, interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
 import { checkFallingProps } from '../physics/hits.ts';
+import { cameraAt, projectAt } from '../scene/sample.ts';
 import { AnchorName, loadArtPack, type ArtPack, type Asset } from './art-pack.ts';
 import { BoneId, validateRig, type Rig } from './rig.ts';
 import { Finite, Id, Semver, Sha256, firstDuplicate } from './common.ts';
 import { convexHull, polygonArea } from '../core/hull.ts';
+import { svgFilledElements } from '../core/outline.ts';
 
 export const MAX_FRAMES = 24 * 600;
 const Frame = z.number().int().min(0);
@@ -38,18 +42,52 @@ const Layer = z
  * bám cho bước chân: dốc tối đa đi được = atan(friction)). `look` (tùy chọn) vẽ mặt từ cùng đường gấp khúc: dải dày
  * `thickness` px thế giới, màu `fill`, ở `depth`.
  */
+const HexColor = z.string().regex(/^#[0-9a-f]{6}$/);
+
 const Surface = z
   .object({
     id: Id, y: Finite, x0: Finite, x1: Finite,
     arch: z.object({ from: Finite, to: Finite, rise: Finite }).strict().optional(),
     friction: z.number().finite().positive().max(10).optional(),
-    look: z.object({ fill: z.string().regex(/^#[0-9a-f]{6}$/), thickness: z.number().finite().positive().max(1000), depth: Depth }).strict().optional(),
+    /** Mặt phẳng tương tác vật lý (mặc định 'main'): hai đối tượng khác mặt phẳng không va chạm nhau. */
+    plane: Id.optional(),
+    look: z.object({ fill: HexColor, thickness: z.number().finite().positive().max(1000), depth: Depth }).strict().optional(),
   })
   .strict();
+
+/** Vật cản tĩnh (trần, tường, bục chắn) dùng chung cho quét nhảy (Đợt 3) và va chạm Rapier (Đợt 4–5). */
+const Obstacle = z
+  .object({
+    id: Id,
+    x0: Finite,
+    x1: Finite,
+    y0: Finite,
+    y1: Finite,
+    plane: Id.optional(),
+    look: z.object({ fill: HexColor, depth: Depth }).strict().optional(),
+  })
+  .strict();
+export type ObstacleSpec = z.output<typeof Obstacle>;
+
+/** Bóng tiếp xúc động dưới chân nhân vật / đạo cụ trên mặt đỡ, co và mờ theo độ cao bay. */
+const ContactShadows = z
+  .object({
+    fill: HexColor.optional(),
+    opacity: z.number().finite().min(0.02).max(0.9).optional(),
+    radiusScale: z.number().finite().positive().max(3).optional(),
+  })
+  .strict();
+
 const Prop = z
   .object({
     id: Id, asset: Id, x: Finite, y: Finite, scale: z.number().finite().positive(), rotation: Finite, depth: Depth,
     on: Id.optional(), shadow: Shadow.optional(),
+    /** Khối lượng đạo cụ (kg, tùy chọn): điều khiển đối trọng tư thế, giới hạn mang 1/2 tay (Đợt 4) và đẩy/kéo (Đợt 5). */
+    massKg: z.number().finite().positive().max(1000).optional(),
+    /** Dùng đường bao nét vẽ SVG thật thay khung hộp art (khử khoảng hở lề SVG khi đặt & rơi). */
+    outlineCollider: z.boolean().optional(),
+    /** Ghi đè danh sách chỉ số phần tử `<path>` tô kín chịu lực cho riêng đạo cụ này (mặc định: theo asset hoặc path lớn nhất). */
+    bodyPaths: z.array(z.number().int().min(0)).min(1).max(64).optional(),
   })
   .strict();
 /**
@@ -58,12 +96,13 @@ const Prop = z
  * không thứ nguyên (Rapier). Va chạm đợt 1: chỉ mặt đỡ `onto` (khối tĩnh trên [x0, x1], mặt trên tại y của mặt đỡ).
  */
 /**
- * Hình va chạm của đạo cụ khi rơi (M3). Mặc định (bỏ trống) = `box`: khung art × scale — giống mọi phim trước đó.
- * `hull`: bao lồi của các điểm trong TỌA ĐỘ ART (px, gốc trên-trái, y xuống — như anchors), × scale của đạo cụ; dùng khi
- * khung art lệch xa hình thật (vd. đèn lồng: đáy hẹp, dây treo phía trên). Rapier tính khối tâm/mô-men từ chính hình này.
+ * Hình va chạm của đạo cụ khi rơi (M3). Mặc định (bỏ trống) = `box`: khung art × scale (hoặc `outline` nếu prop.outlineCollider).
+ * `hull`: bao lồi của các điểm trong TỌA ĐỘ ART (px, gốc trên-trái, y xuống — như anchors), × scale của đạo cụ.
+ * `outline`: tự động lấy bao lồi từ nét vẽ SVG thật của asset (src/core/outline.ts).
  */
 const Collider = z.union([
   z.object({ type: z.literal('box') }).strict(),
+  z.object({ type: z.literal('outline') }).strict(),
   z.object({ type: z.literal('hull'), points: z.array(z.tuple([Finite, Finite])).min(3).max(64) }).strict(),
 ]);
 export type ColliderSpec = z.output<typeof Collider>;
@@ -80,7 +119,8 @@ const Drop = z
     world: z.object({ gravity: z.number().finite().positive().max(100), pxPerMeter: z.number().finite().positive().max(10000) }).strict(),
     body: z
       .object({
-        density: z.number().finite().positive(),
+        massKg: z.number().finite().positive().max(500).optional(),
+        density: z.number().finite().positive().optional(),
         friction: z.number().finite().min(0).max(2),
         restitution: z.number().finite().min(0).max(1),
         collider: Collider.optional(),
@@ -157,6 +197,79 @@ const Walk = z
   })
   .strict();
 
+/** Nhảy đạn đạo qua khe / bậc (M3 mở rộng đợt 3) — cùng chuỗi locomotion với walks & turns. */
+const Jump = z
+  .object({
+    character: Id,
+    start: Frame,
+    toSurface: Id,
+    toX: Finite,
+    /** Khoảng cao đỉnh bay trên max(y0, y1) (px thế giới, tùy chọn). */
+    apexClearance: z.number().finite().positive().max(2000).optional(),
+    /** strict (mặc định): đích bắt buộc phải đáp vững; allowEdgeFall: cho phép chạm mép mất trụ và rơi xuống fallOnto. */
+    mode: z.enum(['strict', 'allowEdgeFall']).optional(),
+    fallOnto: Id.optional(),
+  })
+  .strict();
+export type JumpSpec = z.output<typeof Jump>;
+
+/** Tương tác vật lý hai chiều: đẩy/kéo đạo cụ trên mặt đỡ có ma sát & tường chắn (M3 mở rộng đợt 5). */
+const PushPullInteraction = z
+  .object({
+    type: z.enum(['push', 'pull']),
+    id: Id,
+    character: Id,
+    prop: Id,
+    start: Frame,
+    durationFrames: z.number().int().min(4).max(MAX_FRAMES),
+    /** Lực tác dụng (N); phải ≤ rig.balance.maxPushForceN × strength (fail closed INTERACTION_OVERFORCE). */
+    forceN: z.number().finite().positive().max(10000),
+    direction: z.union([z.literal(1), z.literal(-1)]).optional(),
+    hand: z.enum(['l', 'r', 'both']).optional(),
+    propFriction: z.number().finite().min(0.01).max(2).optional(),
+    /** Anchor của asset đạo cụ làm điểm tay bám (tùy chọn). Mặc định: điểm trên đường bao nét SVG thật, phía đối diện nhân
+     * vật, ở độ cao với tới được gần tâm vật nhất (src/physics/interact.ts). */
+    contactAnchor: AnchorName.optional(),
+    /** Vị trí/hướng THẬT của nhân vật khi tương tác trả quyền điều khiển (controlEnd = hết lực + 12 frame nhả tay), làm
+     * điểm bắt đầu cho walks/turns/jumps sau đó. Compiler ghi từ mô phỏng; validator đối chiếu (INTERACTION_HANDOVER_*).
+     * Không có và không có di chuyển nào sau ⇒ nhân vật đứng yên ở vị trí đã dịch tới hết phim. */
+    handover: z.object({ x: Finite, facing: z.enum(['left', 'right']) }).strict().optional(),
+  })
+  .strict();
+
+/** Tương tác va chạm đạo cụ bay vào nhân vật: lướt qua lớp khác / trụ vững / bước bù / ngã đa đoạn Rapier (M3 mở rộng đợt 5). */
+const ImpactInteraction = z
+  .object({
+    type: z.literal('impact'),
+    id: Id,
+    prop: Id,
+    target: Id,
+    launchFrame: Frame,
+    velocity: z.tuple([Finite, Finite]),
+    angularVel: Finite.optional(),
+    plane: Id.optional(),
+    onto: Id,
+    body: z
+      .object({
+        massKg: z.number().finite().positive().max(500).optional(),
+        density: z.number().finite().positive().max(100).optional(),
+        friction: z.number().finite().min(0).max(2),
+        restitution: z.number().finite().min(0).max(1),
+        collider: Collider.optional(),
+      })
+      .strict(),
+    /** Chỉ khi khai báo true mới cho phép vật phóng trượt mục tiêu (hit=false); mặc định fail-closed với IMPACT_TARGET_MISSED. */
+    allowMiss: z.boolean().optional(),
+    /** Vị trí/hướng và frame trả quyền điều khiển sau phản ứng trụ vững / bước bù (brace/recover) cho chuỗi locomotion kế tiếp. */
+    handover: z.object({ frame: Frame, x: Finite, facing: z.enum(['left', 'right']) }).strict().optional(),
+  })
+  .strict();
+
+const Interaction = z.discriminatedUnion('type', [PushPullInteraction, ImpactInteraction]);
+export type PushPullSpec = z.output<typeof PushPullInteraction>;
+export type ImpactSpec = z.output<typeof ImpactInteraction>;
+export type InteractionSpec = z.output<typeof Interaction>;
+
 const FilmSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -164,13 +277,22 @@ const FilmSchema = z
     output: z.object({ width: z.literal(1920), height: z.literal(1080), fps: z.literal(24), durationFrames: z.number().int().min(1).max(MAX_FRAMES) }).strict(),
     packs: z.array(z.object({ id: Id, version: Semver, manifestSha256: Sha256 }).strict()).min(1),
     world: WorldSpec.optional(),
-    stage: z.object({ layers: z.array(Layer), surfaces: z.array(Surface) }).strict(),
+    stage: z
+      .object({
+        layers: z.array(Layer),
+        surfaces: z.array(Surface),
+        obstacles: z.array(Obstacle).optional(),
+        contactShadows: ContactShadows.optional(),
+      })
+      .strict(),
     props: z.array(Prop),
     characters: z.array(Character),
     camera: z.object({ keys: z.array(CameraKey).min(1) }).strict(),
     timeline: z.array(TimelineItem),
     walks: z.array(Walk),
     turns: z.array(Turn).optional(),
+    jumps: z.array(Jump).optional(),
+    interactions: z.array(Interaction).optional(),
     points: z.record(Id, PointSpec).optional(),
     physics: z.array(Drop),
   })
@@ -240,7 +362,11 @@ export function validateFilm(
   const N = f.output.durationFrames;
 
   const dup = firstDuplicate([
-    ...f.stage.layers.map((x) => x.id), ...f.stage.surfaces.map((x) => x.id), ...f.props.map((x) => x.id), ...f.characters.map((x) => x.id),
+    ...f.stage.layers.map((x) => x.id),
+    ...f.stage.surfaces.map((x) => x.id),
+    ...(f.stage.obstacles ?? []).map((x) => x.id),
+    ...f.props.map((x) => x.id),
+    ...f.characters.map((x) => x.id),
   ]);
   if (dup) fail('FILM_DUP_ID', 'film', `id "${dup}" is used more than once`);
   const dupPack = firstDuplicate(f.packs.map((p) => p.id));
@@ -277,7 +403,21 @@ export function validateFilm(
       if (s.friction === undefined) fail('FILM_SCHEMA', `film.stage.surfaces[${i}].friction`, 'a curved surface needs friction (walkable slope limit = atan(friction))');
     }
   });
+  (f.stage.obstacles ?? []).forEach((o, i) => {
+    if (!(o.x0 < o.x1)) fail('FILM_SCHEMA', `film.stage.obstacles[${i}]`, `x0 ${o.x0} must be < x1 ${o.x1}`);
+    if (!(o.y0 < o.y1)) fail('FILM_SCHEMA', `film.stage.obstacles[${i}]`, `y0 ${o.y0} must be < y1 ${o.y1}`);
+  });
   f.props.forEach((p, i) => {
+    if (p.bodyPaths) {
+      const dupIdx = firstDuplicate(p.bodyPaths.map(String));
+      if (dupIdx) fail('FILM_SCHEMA', `film.props[${i}].bodyPaths`, `duplicate path index ${dupIdx}`);
+      const a = assets.get(p.asset)!;
+      const filledCount = svgFilledElements(a.absPath).length;
+      const outIdx = p.bodyPaths.find((idx) => idx >= filledCount);
+      if (outIdx !== undefined) {
+        fail('PROP_BODY_PATH_RANGE', `film.props[${i}](${p.id}).bodyPaths`, `index ${outIdx} out of range for ${filledCount} filled <path> element(s) in asset "${a.id}" (${a.file})`);
+      }
+    }
     if (p.on === undefined) return;
     const s = surfaces.get(p.on);
     if (!s) fail('FILM_UNKNOWN_REF', `film.props[${i}].on`, `surface "${p.on}" does not exist`);
@@ -332,6 +472,7 @@ export function validateFilm(
 
   // Đi bộ / chạy: nhân vật có thật, trong thời lượng, không chồng nhau, điểm đến nằm trên mặt đỡ của nhân vật.
   const walkBy = new Map<string, { start: number; end: number; i: number }[]>();
+  const hasJumps = (f.jumps?.length ?? 0) > 0;
   f.walks.forEach((w, i) => {
     const where = `film.walks[${i}]`;
     const c = chars.get(w.character);
@@ -342,12 +483,33 @@ export function validateFilm(
     if (w.durationFrames !== undefined && w.start + w.durationFrames > N) {
       fail('FILM_FRAME_RANGE', where, `ends at ${w.start + w.durationFrames} > durationFrames ${N}`);
     }
-    const s = surfaces.get(c.on)!;
-    if (w.toX < s.x0 || w.toX > s.x1) fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w.toX} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    if (!hasJumps) {
+      const s = surfaces.get(c.on)!;
+      if (w.toX < s.x0 || w.toX > s.x1) fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w.toX} outside surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    }
     if (w.durationFrames !== undefined) {
       walkBy.set(w.character, [...(walkBy.get(w.character) ?? []), { start: w.start, end: w.start + w.durationFrames, i }]);
     }
   });
+
+  // Nhảy đạn đạo (M3 mở rộng đợt 3): tham chiếu hợp lệ; kiểm khả năng/vật cản/chồng lấn trong checkFilm qua walkSegments.
+  (f.jumps ?? []).forEach((j, k) => {
+    const where = `film.jumps[${k}]`;
+    if (!chars.has(j.character)) fail('FILM_UNKNOWN_REF', `${where}.character`, `character "${j.character}" does not exist`);
+    const s = surfaces.get(j.toSurface);
+    if (!s) fail('FILM_UNKNOWN_REF', `${where}.toSurface`, `surface "${j.toSurface}" does not exist`);
+    if (j.fallOnto !== undefined && !surfaces.has(j.fallOnto)) {
+      fail('FILM_UNKNOWN_REF', `${where}.fallOnto`, `surface "${j.fallOnto}" does not exist`);
+    }
+    if (j.mode === 'allowEdgeFall' && !j.fallOnto) {
+      fail('FILM_SCHEMA', `${where}.fallOnto`, 'mode "allowEdgeFall" requires fallOnto surface');
+    }
+    if ((j.mode ?? 'strict') === 'strict' && (j.toX < s.x0 || j.toX > s.x1)) {
+      fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${j.toX} outside target surface "${s.id}" [${s.x0}, ${s.x1}]`);
+    }
+    if (j.start >= N) fail('FILM_FRAME_RANGE', where, `start ${j.start} >= durationFrames ${N}`);
+  });
+
   // Quay tại chỗ: cùng chuỗi locomotion với đi bộ — không chồng nhau trên cùng nhân vật.
   (f.turns ?? []).forEach((t, k) => {
     const where = `film.turns[${k}]`;
@@ -439,6 +601,32 @@ export function validateFilm(
     }
   });
 
+  // Tương tác vật lý hai chiều (M3 mở rộng đợt 5): id duy nhất, tham chiếu nhân vật/đạo cụ/mặt đỡ tồn tại, khung frame hợp lệ.
+  const interList = f.interactions ?? [];
+  const dupInter = firstDuplicate(interList.map((x) => x.id));
+  if (dupInter) fail('FILM_DUP_ID', 'film.interactions', `interaction id "${dupInter}" is used more than once`);
+  interList.forEach((it, i) => {
+    const where = `film.interactions[${i}](${it.id})`;
+    if (!props.has(it.prop)) fail('FILM_UNKNOWN_REF', `${where}.prop`, `prop "${it.prop}" does not exist`);
+    const charId = it.type === 'impact' ? it.target : it.character;
+    if (!chars.has(charId)) fail('FILM_UNKNOWN_REF', `${where}.${it.type === 'impact' ? 'target' : 'character'}`, `character "${charId}" does not exist`);
+    if (it.type === 'impact' && !surfaces.has(it.onto)) fail('FILM_UNKNOWN_REF', `${where}.onto`, `surface "${it.onto}" does not exist`);
+    if (it.type === 'impact' && it.body.collider?.type === 'hull') {
+      const col = it.body.collider;
+      const a = assets.get(f.props.find((x) => x.id === it.prop)!.asset)!;
+      col.points.forEach(([x, y], k) => {
+        if (x < 0 || x > a.width || y < 0 || y > a.height) {
+          fail('PHYSICS_COLLIDER', `${where}.body.collider.points[${k}]`, `(${x}, ${y}) is outside the art frame ${a.width}×${a.height} of "${a.id}"`);
+        }
+      });
+      const area = convexHullArea(col.points);
+      if (area < 1) {
+        fail('PHYSICS_COLLIDER', `${where}.body.collider`, `hull of ${col.points.length} points has area ${area.toFixed(3)} px² (collinear or repeated points)`);
+      }
+    }
+    isInteractionSpecValid(it, f);
+  });
+
   const film: Film = { data: f, assets, packs, rigs, clips };
   try {
     return checkFilm(film, f, N);
@@ -452,16 +640,20 @@ export function validateFilm(
 /** Các kiểm tra cần film đã dựng (chuyển động, đạo cụ, vật lý) — tách ra để validateFilm thu hồi world khi có lỗi. */
 function checkFilm(film: Film, f: Film['data'], N: number): Film {
   propTimeline(film); // phát lại grip/release: HAND_BUSY, PROP_FLOATING, ACTION_EVENT_ORDER… báo sớm
-  // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`, thời lượng suy từ vật lý).
+  checkCarryLoads(film); // kiểm tải trọng 1/2 tay theo rig.carry & prop.massKg (LOAD_OVERWEIGHT)
+  if (f.interactions?.length) interactionWorld(film); // bake tương tác hai chiều & va chạm (fail closed INTERACTION_OVERFORCE…)
+  // Kiểm thời lượng & không chồng lấn của các đoạn đi/chạy động lực học (có `speed`) và nhảy (`jumps`).
   f.characters.forEach((c, ci) => {
-    if (!f.walks.some((w) => w.character === c.id && w.speed !== undefined)) return;
+    const hasDyn = f.walks.some((w) => w.character === c.id && w.speed !== undefined);
+    const hasJump = (f.jumps ?? []).some((j) => j.character === c.id);
+    if (!hasDyn && !hasJump) return;
     const segs = walkSegments(film, ci, rigLegLength(film, ci));
     segs.forEach((seg) => {
-      if (seg.end > N) fail('FILM_FRAME_RANGE', `film.walks(${c.id}@${seg.start})`, `ends at ${seg.end} > durationFrames ${N}`);
+      if (seg.end > N) fail('FILM_FRAME_RANGE', `film.locomotion(${c.id}@${seg.start})`, `ends at ${seg.end} > durationFrames ${N}`);
     });
     for (let j = 1; j < segs.length; j++) {
       if (segs[j]!.start < segs[j - 1]!.end) {
-        fail('FILM_TIMELINE_OVERLAP', `film.walks(${c.id}@${segs[j]!.start})`, `overlaps previous locomotion ending at ${segs[j - 1]!.end}`);
+        fail('FILM_TIMELINE_OVERLAP', `film.locomotion(${c.id}@${segs[j]!.start})`, `overlaps previous locomotion ending at ${segs[j - 1]!.end}`);
       }
     }
   });
@@ -487,14 +679,121 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
     }
     fail(bad.code, bad.path, bad.detail);
   });
-  for (let fr = 0; fr < N; fr++) checkHeldAboveSurface(film, fr, (ci, contact) => contactWorld(film, ci, fr, contact));
+  checkInteractionHandovers(film);
+  checkParallaxFootSlip(film, N);
+  for (let fr = 0; fr < N; fr++) {
+    checkHeldAboveSurface(
+      film,
+      fr,
+      (ci, contact) => contactWorld(film, ci, fr, contact),
+      (ci) => characterState(film, ci, fr).walk.surfaceId ?? film.data.characters[ci]!.on,
+    );
+  }
   checkLiftClearance(film, (ci, contact, f) => contactWorld(film, ci, f, contact));
   checkProps(film, (ci, contact, fr) => contactWorld(film, ci, fr, contact));
+  checkCarryObstacles(
+    film,
+    (ci, contact, fr) => contactWorld(film, ci, fr, contact),
+    (ci, fr) => characterState(film, ci, fr).walk.surfaceId ?? film.data.characters[ci]!.on,
+  );
   // Thả tự do: bake ngay khi dựng film (fail closed: PHYSICS_NOT_AT_REST, PHYSICS_NO_LANDING, PHYSICS_RELEASE_TOO_EARLY…).
   for (const d of f.physics) dropBake(film, d.id);
   // Vật đang rơi trúng nhân vật (M3 việc 5) — theo collider + quỹ đạo bake và vùng cơ thể theo pose rig.
   checkFallingProps(film);
   return film;
+}
+
+/**
+ * Bàn giao đẩy/kéo → chuỗi di chuyển (A1): trong cửa sổ điều khiển [start, controlEnd) không được có walk/turn/jump của
+ * cùng nhân vật; `handover` phải trùng vị trí/hướng mô phỏng để lại; có di chuyển sau mà thiếu `handover` ⇒ lỗi kèm giá
+ * trị đúng (không để nhân vật bật về vị trí trước khi đẩy hay bị override đè im lặng).
+ */
+function checkInteractionHandovers(film: Film): void {
+  for (const spec of film.data.interactions ?? []) {
+    const at = `film.interactions(${spec.id})`;
+    if (spec.type !== 'impact') {
+      const info = interactionBake(film, spec.id).push!;
+      const expected = `handover: { "x": ${info.finalRootX}, "facing": "${info.facing}" }`;
+      const later = [
+        ...film.data.walks.filter((w) => w.character === spec.character).map((w) => ({ kind: 'walk', start: w.start })),
+        ...(film.data.turns ?? []).filter((t) => t.character === spec.character).map((t) => ({ kind: 'turn', start: t.start })),
+        ...(film.data.jumps ?? []).filter((j) => j.character === spec.character).map((j) => ({ kind: 'jump', start: j.start })),
+      ];
+      const inside = later.find((e) => e.start >= spec.start && e.start < info.controlEnd);
+      if (inside) fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.character} ${inside.kind}@${inside.start} starts while the ${spec.type} still controls the character [${spec.start}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
+      if (spec.handover) {
+        if (Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
+          fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: ${expected.replace('handover: ', '').replace(/"x": /, 'x=')}`);
+        }
+      } else if (later.some((e) => e.start >= info.controlEnd)) {
+        fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.character} moves again after the ${spec.type}; declare where it hands over (frame ${info.controlEnd}): ${expected.replace(/"x": /, 'x=')}`);
+      }
+      continue;
+    }
+
+    const info = interactionBake(film, spec.id).impact!;
+    const later = [
+      ...film.data.walks.filter((w) => w.character === spec.target).map((w) => ({ kind: 'walk', start: w.start })),
+      ...(film.data.turns ?? []).filter((t) => t.character === spec.target).map((t) => ({ kind: 'turn', start: t.start })),
+      ...(film.data.jumps ?? []).filter((j) => j.character === spec.target).map((j) => ({ kind: 'jump', start: j.start })),
+    ];
+    if (info.reaction === 'fall') {
+      if (spec.handover) {
+        fail('INTERACTION_AFTER_FALL', `${at}.handover`, `${spec.target} fell into an articulated ragdoll at frame ${info.impactFrame} and cannot hand over to standing locomotion without a stand-up action`);
+      }
+      const afterFall = later.find((e) => e.start >= spec.launchFrame);
+      if (afterFall) {
+        fail('INTERACTION_AFTER_FALL', at, `${spec.target} fell at frame ${info.impactFrame} and cannot start ${afterFall.kind}@${afterFall.start} while lying on the surface (no stand-up action)`);
+      }
+    } else if (info.hit) {
+      const inside = later.find((e) => e.start >= spec.launchFrame && e.start < info.controlEnd);
+      if (inside) {
+        fail('INTERACTION_LOCOMOTION_OVERLAP', at, `${spec.target} ${inside.kind}@${inside.start} starts while impact (${info.reaction}) still controls the character [${spec.launchFrame}, ${info.controlEnd}); start it at ≥ ${info.controlEnd}`);
+      }
+      if (spec.handover) {
+        if (spec.handover.frame !== info.controlEnd || Math.abs(spec.handover.x - info.finalRootX) > 1e-6 || spec.handover.facing !== info.facing) {
+          fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, `{ frame: ${spec.handover.frame}, x: ${spec.handover.x}, facing: ${spec.handover.facing} } ≠ simulation at frame ${info.controlEnd}: frame=${info.controlEnd}, x=${info.finalRootX}, facing=${info.facing}`);
+        }
+      } else if (later.some((e) => e.start >= info.controlEnd)) {
+        fail('INTERACTION_HANDOVER_REQUIRED', at, `${spec.target} moves again after impact (${info.reaction}); declare where it hands over: { frame: ${info.controlEnd}, x: ${info.finalRootX}, facing: "${info.facing}" }`);
+      }
+    } else if (spec.handover) {
+      fail('INTERACTION_HANDOVER_MISMATCH', `${at}.handover`, 'impact did not hit the target character; omit handover');
+    }
+  }
+}
+
+/** Ngưỡng trượt chân nhìn thấy trên màn hình (px khung xuất) — cùng ngưỡng trượt chân trụ của Đợt 1 (PLAN §6 M3). */
+const PARALLAX_SLIP_PX = 0.5;
+
+/**
+ * Chân khóa đúng trong thế giới vẫn TRƯỢT TRÊN MÀN HÌNH nếu nhân vật vẽ ở depth khác mặt đỡ đang đứng (multiplane: lớp
+ * depth d dịch theo camera với hệ số 1/(1+d)). Với mọi frame nhân vật đứng trên mặt có `look`, chiếu cùng điểm chân
+ * (x gốc, mặt đất) ở depth nhân vật và depth mặt bằng chính hàm chiếu của renderer; lệch > 0,5 px ⇒ fail closed.
+ * Bỏ qua frame bay (nhảy) và ngã ragdoll (không đứng trên mặt), mặt không vẽ (không có gì để trượt so với).
+ */
+function checkParallaxFootSlip(film: Film, N: number): void {
+  const surfaces = new Map(film.data.stage.surfaces.map((s) => [s.id, s]));
+  film.data.characters.forEach((c, ci) => {
+    if (film.data.stage.surfaces.every((s) => s.look === undefined || s.look.depth === c.depth)) return;
+    for (let fr = 0; fr < N; fr++) {
+      if (isRagdollFrame(film, ci, fr)) continue;
+      const st = characterState(film, ci, fr);
+      if (st.walk.jump?.airborne) continue;
+      const sid = st.walk.surfaceId ?? c.on;
+      const s = surfaces.get(sid);
+      if (!s?.look || s.look.depth === c.depth) continue;
+      const x = st.root[0];
+      const y = groundOf(film, ci, sid).height(x);
+      const cam = cameraAt(film, fr);
+      const a = projectAt(film, cam, x, y, c.depth);
+      const b = projectAt(film, cam, x, y, s.look.depth);
+      const slip = Math.hypot(a.sx - b.sx, a.sy - b.sy);
+      if (slip > PARALLAX_SLIP_PX) {
+        fail('PARALLAX_FOOT_SLIP', `film.characters[${ci}](${c.id}) frame ${fr}`, `drawn at depth ${c.depth} but stands on surface "${sid}" drawn at look.depth ${s.look.depth}: feet slide ${slip.toFixed(2)} px on screen (> ${PARALLAX_SLIP_PX}) as the camera moves — give the character the depth of its surface, or a surface drawn at its own depth`);
+      }
+    }
+  });
 }
 
 interface MotionFault { code: string; path: string; detail: string; frame: number }
@@ -512,14 +811,17 @@ function motionFault(film: Film, ci: number, from: number, to: number): MotionFa
       if (e instanceof StudioError) return { code: e.code, path: e.path, detail: e.detail, frame: fr };
       throw e;
     }
+    const passiveFall = isRagdollFrame(film, ci, fr);
     const at = `film.characters[${ci}](${c.id}) frame ${fr}`;
     for (const b of rig.order) {
       const a = angles.get(b.id)!;
-      if (a < b.limits.min - 1e-9 || a > b.limits.max + 1e-9) {
+      if (!(passiveFall && b.parent === null) && (a < b.limits.min - 1e-9 || a > b.limits.max + 1e-9)) {
         return { code: 'ACTION_LIMIT_EXCEEDED', path: at, detail: `${b.id} = ${a.toFixed(2)}° outside [${b.limits.min}, ${b.limits.max}]`, frame: fr };
       }
-      const d = prev ? Math.abs(a - prev.get(b.id)!) : 0;
-      if (d > b.maxDegPerFrame + 1e-9) return { code: 'ACTION_SPEED_EXCEEDED', path: at, detail: `${b.id} turns ${d.toFixed(2)}°/frame > ${b.maxDegPerFrame}`, frame: fr };
+      if (!passiveFall) {
+        const d = prev ? Math.abs(a - prev.get(b.id)!) : 0;
+        if (d > b.maxDegPerFrame + 1e-9) return { code: 'ACTION_SPEED_EXCEEDED', path: at, detail: `${b.id} turns ${d.toFixed(2)}°/frame > ${b.maxDegPerFrame}`, frame: fr };
+      }
     }
     prev = angles;
   }

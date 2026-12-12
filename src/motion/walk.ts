@@ -15,16 +15,19 @@
  *    - Khi Fr > runFroude: tỷ lệ chống σ_i < 1 mở ra CỬA SỔ BAY [t_off, t_on] nơi cả hai chân cùng rời mặt đất và
  *      hông đi theo đúng parabol trọng trường ÿ = −g_px nối liền chiều cao lúc cất/chạm đất.
  */
+import { handoverEvents } from './handover.ts';
 import { fail } from '../core/errors.ts';
 import { ease } from './easing.ts';
 import type { Film } from '../schema/film.ts';
 import { restPivot, segmentAt } from './props.ts';
 import { terrainOf, type Terrain } from '../core/terrain.ts';
+import { characterBodyBox, planSingleJump, sampleJump, type JumpPlan, type JumpSample } from './jump.ts';
 
-/** Mặt đỡ (hình học) mà nhân vật ci đứng/đi trên đó. */
-export function groundOf(film: Film, ci: number): Terrain {
+/** Mặt đỡ (hình học) mà nhân vật ci đứng/đi trên đó (mặc định c.on; sau cú nhảy dùng mặt mới). */
+export function groundOf(film: Film, ci: number, surfaceId?: string): Terrain {
   const c = film.data.characters[ci]!;
-  return terrainOf(film.data.stage.surfaces.find((s) => s.id === c.on)!);
+  const id = surfaceId ?? c.on;
+  return terrainOf(film.data.stage.surfaces.find((s) => s.id === id)!);
 }
 
 export interface LegSwing {
@@ -97,6 +100,8 @@ interface DynamicPlan {
   Ddec: number;
   vc: number;
   aPeak: number;
+  aAcc: number;
+  aDec: number;
   alpha: number;
   gPx: number;
   vScale: number;
@@ -123,7 +128,10 @@ export interface WalkSegment {
   steps: number;
   brakeDistance?: number;
   brakeFrames?: number;
+  /** Mặt đỡ áp dụng cho đoạn này (sau nhảy = mặt đáp cuối). */
+  surfaceId?: string;
   dynamic?: DynamicPlan;
+  jump?: JumpPlan;
 }
 
 export interface WalkState {
@@ -144,8 +152,12 @@ export interface WalkState {
   };
   /** Tiến độ bước liên tục (số bước đã đi, có phần lẻ) — cho đung đưa tay. */
   stepPhase: number;
+  /** Mặt đỡ hiện hành (khi khác c.on, vd. sau khi nhảy qua khe lên bậc mới). */
+  surfaceId?: string;
   /** Trạng thái động lực học tức thời (chỉ có ở chế độ có `speed`). */
   dynamic?: DynamicSample;
+  /** Trạng thái nhảy đạn đạo tức thời (M3 mở rộng đợt 3). */
+  jump?: JumpSample;
 }
 
 /** Đường cong vung chân C² (tăng tốc êm r đầu, tốc độ ổn định giữa kỳ như con lắc đạn đạo, hãm êm r cuối; đạo hàm 0 ở 0 và 1). */
@@ -182,7 +194,7 @@ function evalProfile(p: DynamicPlan, t: number): { arc: number; v: number; a: nu
   let arc: number, vRaw: number, aRaw: number;
   if (th <= p.Tacc && p.Tacc > 0) {
     const u = th / p.Tacc;
-    aRaw = p.aPeak * Math.sin(Math.PI * u) ** 2;
+    aRaw = p.aAcc * Math.sin(Math.PI * u) ** 2;
     vRaw = p.vc * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI));
     arc = p.Dacc * (u * u - (1 - Math.cos(2 * Math.PI * u)) / (2 * Math.PI * Math.PI));
   } else if (th <= p.Tacc + p.Tcruise) {
@@ -191,7 +203,7 @@ function evalProfile(p: DynamicPlan, t: number): { arc: number; v: number; a: nu
     arc = p.Dacc + p.vc * (th - p.Tacc);
   } else {
     const w = p.Tdec > 0 ? Math.max(0, (p.Traw - th) / p.Tdec) : 0;
-    aRaw = -p.aPeak * Math.sin(Math.PI * w) ** 2;
+    aRaw = -p.aDec * Math.sin(Math.PI * w) ** 2;
     vRaw = p.vc * (w - Math.sin(2 * Math.PI * w) / (2 * Math.PI));
     arc = p.D - p.Ddec * (w * w - (1 - Math.cos(2 * Math.PI * w)) / (2 * Math.PI * Math.PI));
   }
@@ -202,10 +214,12 @@ function buildDynamicPlan(
   film: Film,
   ci: number,
   w: Film['data']['walks'][number] & { speed: number },
+  fromX: number,
   D: number,
   turnFrames: number,
   legLength: number,
   where: string,
+  surfaceId?: string,
 ): { plan: DynamicPlan; totalFrames: number } {
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
@@ -214,7 +228,8 @@ function buildDynamicPlan(
   if (!dyn) return fail('ACTION_PRECONDITION', where, `rig "${rig.data.id}" has no gait.dynamics for speed-driven locomotion`);
   const world = film.data.world ?? film.data.physics[0]?.world;
   if (!world) return fail('ACTION_PRECONDITION', where, 'speed-driven locomotion requires film.world {gravity, pxPerMeter}');
-  const surface = film.data.stage.surfaces.find((s) => s.id === c.on)!;
+  const activeSurfaceId = surfaceId ?? c.on;
+  const surface = film.data.stage.surfaces.find((s) => s.id === activeSurfaceId)!;
   if (surface.friction === undefined) {
     return fail('ACTION_PRECONDITION', where, `speed-driven locomotion on "${surface.id}" requires surface.friction`);
   }
@@ -232,13 +247,45 @@ function buildDynamicPlan(
 
   const muGrip = Math.min(dyn.maxAccelG, surface.friction);
   const aPeak = muGrip * gPx;
-  const Tacc = (2 * vc) / aPeak;
-  const Tdec = (2 * vc) / aPeak;
-  const Dacc = (vc * vc) / aPeak;
-  const Ddec = (vc * vc) / aPeak;
+  const T = terrainOf(surface);
+  let aAcc = aPeak;
+  let aDec = aPeak;
+  if (!T.flat) {
+    const s0 = T.arc(fromX);
+    const s1 = T.arc(w.toX);
+    const dir = w.toX >= fromX ? 1 : -1;
+    const Lzone = Math.max(1e-3, Math.min(0.5 * D, (vc * vc) / aPeak));
+    const sAccEnd = s0 + dir * Lzone;
+    const sDecStart = s1 - dir * Lzone;
+    const aCap = dyn.maxAccelG * gPx;
+    const aMin = 0.08 * gPx;
+    const NS = 16;
+    let cosAccSum = 0;
+    let cosDecSum = 0;
+    for (let i = 0; i <= NS; i++) {
+      const u = i / NS;
+      const radAcc = (T.segmentDeg(T.xAt(s0 + (sAccEnd - s0) * u)) * Math.PI) / 180;
+      cosAccSum += Math.cos(radAcc);
+      const radDec = (T.segmentDeg(T.xAt(sDecStart + (s1 - sDecStart) * u)) * Math.PI) / 180;
+      cosDecSum += Math.cos(radDec);
+    }
+    const meanCosAcc = cosAccSum / (NS + 1);
+    const meanCosDec = cosDecSum / (NS + 1);
+    const meanSinAcc = (T.height(T.xAt(sAccEnd)) - T.height(fromX)) / Lzone;
+    const meanSinDec = (T.height(w.toX) - T.height(T.xAt(sDecStart))) / Lzone;
+    const slipAccG = surface.friction * meanCosAcc - meanSinAcc;
+    const muscleAccG = dyn.maxAccelG - Math.max(0, meanSinAcc);
+    const slipDecG = surface.friction * meanCosDec + meanSinDec;
+    aAcc = Math.min(aCap, Math.max(aMin, Math.min(slipAccG, muscleAccG) * gPx));
+    aDec = Math.min(aCap, Math.max(aMin, Math.min(dyn.maxAccelG, slipDecG) * gPx));
+  }
+  const Tacc = (2 * vc) / aAcc;
+  const Tdec = (2 * vc) / aDec;
+  const Dacc = (vc * vc) / aAcc;
+  const Ddec = (vc * vc) / aDec;
   const Dmin = Dacc + Ddec;
   if (D < Dmin - 1e-6) {
-    const vSafe = Math.sqrt((aPeak * D) / 2);
+    const vSafe = T.flat ? Math.sqrt((aPeak * D) / 2) : Math.sqrt(D / (1 / aAcc + 1 / aDec));
     fail(
       'WALK_BRAKE_SHORT',
       where,
@@ -264,7 +311,7 @@ function buildDynamicPlan(
   const alpha = Traw / Tmove;
 
   const basePlan: DynamicPlan = {
-    moveFrames, settleFrames, Tmove, Traw, Tacc, Tcruise, Tdec, D, Dacc, Ddec, vc, aPeak, alpha, gPx, vScale,
+    moveFrames, settleFrames, Tmove, Traw, Tacc, Tcruise, Tdec, D, Dacc, Ddec, vc, aPeak, aAcc, aDec, alpha, gPx, vScale,
     maxFroude: dyn.maxFroude, runFroude: dyn.runFroude, compressionRatio: dyn.compressionRatio,
     liftRatio: gait.liftRatio, runLiftRatio: dyn.runLiftRatio,
     steps: 2, stepTimes: [], swings: [], stances: [], flights: [],
@@ -400,21 +447,46 @@ function buildDynamicPlan(
 
 const segCache = new WeakMap<Film, Map<number, WalkSegment[]>>();
 
-/** Vị trí x của nhân vật chỉ theo các lần đi — đủ để biết hướng tương đối khi quay mặt, không đệ quy qua lần quay. */
+/** Vị trí x của nhân vật theo các lần đi, nhảy và mốc bàn giao sau đẩy/kéo — vị trí thật để quay mặt tương đối, không đệ quy qua lần quay. */
 function walkOnlyX(film: Film, ci: number, frame: number): number {
   const c = film.data.characters[ci]!;
   const L = rigLegLength(film, ci);
   const gait = film.rigs.get(c.pack)?.data.gait;
-  const T = groundOf(film, ci);
+  let curSurfaceId = c.on;
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
-  for (const w of film.data.walks.filter((v) => v.character === c.id).sort((a, b) => a.start - b.start)) {
+  const items = [
+    ...handoverEvents(film.data.interactions, c.id, film.data.output.durationFrames).map((h) => ({ start: h.start, walk: undefined, jump: undefined, handover: h })),
+    ...film.data.walks.filter((v) => v.character === c.id).map((w) => ({ start: w.start, walk: w, jump: undefined, handover: undefined })),
+    ...(film.data.jumps ?? []).filter((v) => v.character === c.id).map((j) => ({ start: j.start, walk: undefined, jump: j, handover: undefined })),
+  ].sort((a, b) => a.start - b.start);
+  for (const it of items) {
+    if (it.handover) {
+      if (frame >= it.handover.start) {
+        x = it.handover.x;
+        sign = it.handover.sign;
+      }
+      continue;
+    }
+    if (it.jump) {
+      const jp = planSingleJump(film, ci, it.jump, curSurfaceId, x, sign, L, `film.jumps(${c.id}@${it.jump.start})`);
+      if (frame >= jp.end) {
+        x = jp.finalX;
+        sign = jp.dir;
+        curSurfaceId = jp.finalSurfaceId;
+      } else if (frame >= jp.start) {
+        return sampleJump(film, ci, jp, Math.max(jp.crouchStart, frame)).rootX;
+      }
+      continue;
+    }
+    const w = it.walk!;
+    const T = groundOf(film, ci, curSurfaceId);
     const dir: 1 | -1 = w.toX > x ? 1 : -1;
     const turnFrames = gait && dir !== sign ? gait.turnFrames : 0;
     const D = Math.abs(T.arc(w.toX) - T.arc(x));
     const dur =
       'speed' in w && w.speed !== undefined
-        ? buildDynamicPlan(film, ci, w as Film['data']['walks'][number] & { speed: number }, D, turnFrames, L, `film.walks(${c.id}@${w.start})`).totalFrames
+        ? buildDynamicPlan(film, ci, w as Film['data']['walks'][number] & { speed: number }, x, D, turnFrames, L, `film.walks(${c.id}@${w.start})`, curSurfaceId).totalFrames
         : w.durationFrames!;
     if (frame >= w.start + dur) {
       x = w.toX;
@@ -446,7 +518,7 @@ function faceSign(film: Film, ci: number, face: NonNullable<Film['data']['turns'
 }
 
 /**
- * Chuỗi locomotion của nhân vật: các lần đi (`film.walks`) và quay tại chỗ (`film.turns`) theo thời gian.
+ * Chuỗi locomotion của nhân vật: các lần đi (`film.walks`), nhảy (`film.jumps`) và quay tại chỗ (`film.turns`) theo thời gian.
  * Quay: không đổi x; lật như tờ giấy trong durationFrames (mặc định gait.turnFrames) nếu đổi hướng, không thì giữ nguyên.
  * `upTo`: chỉ dựng các sự kiện bắt đầu ≤ upTo (mỗi đoạn chỉ phụ thuộc các đoạn TRƯỚC nó ⇒ các đoạn trả về y hệt bản đầy
  * đủ). Cần cho quay mặt về một đạo cụ đã thả (face.prop): tư thế ở frame f không được đòi pose đạo cụ ở frame > f
@@ -462,33 +534,93 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
   const gait = rig.data.gait;
   const walks = film.data.walks.filter((w) => w.character === c.id);
   const turns = (film.data.turns ?? []).filter((t) => t.character === c.id);
-  if ((walks.length > 0 || turns.some((t) => t.durationFrames === undefined)) && !gait) {
+  const jumps = (film.data.jumps ?? []).filter((j) => j.character === c.id);
+  if ((walks.length > 0 || jumps.length > 0 || turns.some((t) => t.durationFrames === undefined)) && !gait) {
     fail('ACTION_PRECONDITION', `film.walks/turns(${c.id})`, `rig ${rig.data.id} has no gait`);
   }
+  // Mốc bàn giao từ đẩy/kéo (A1): xếp TRƯỚC sự kiện cùng frame (sort ổn định) — bước kế bắt đầu từ vị trí sau đẩy.
+  const handovers = handoverEvents(film.data.interactions, c.id, film.data.output.durationFrames);
   const events = [
-    ...walks.map((w) => ({ start: w.start, walk: w, turn: undefined })),
-    ...turns.map((t) => ({ start: t.start, walk: undefined, turn: t })),
+    ...handovers.map((h) => ({ start: h.start, walk: undefined, turn: undefined, jump: undefined, handover: h })),
+    ...walks.map((w) => ({ start: w.start, walk: w, turn: undefined, jump: undefined, handover: undefined })),
+    ...turns.map((t) => ({ start: t.start, walk: undefined, turn: t, jump: undefined, handover: undefined })),
+    ...jumps.map((j) => ({ start: j.start, walk: undefined, turn: undefined, jump: j, handover: undefined })),
   ].sort((a, b) => a.start - b.start).filter((e) => e.start <= upTo);
   let x = c.x;
   let sign: 1 | -1 = c.facing === 'right' ? 1 : -1;
-  const T = groundOf(film, ci);
-  const out = events.map(({ walk: w, turn: t }) => {
+  let curSurfaceId = c.on;
+  const out = events.map(({ walk: w, turn: t, jump: j, handover: h }) => {
+    if (h) {
+      const seg: WalkSegment = { start: h.start, end: h.start, fromX: x, toX: h.x, fromSign: sign, dir: h.sign, turnFrames: 0, steps: 0, surfaceId: curSurfaceId };
+      x = h.x;
+      sign = h.sign;
+      return seg;
+    }
     if (t) {
       const dir = faceSign(film, ci, t.face, x, t.start, sign);
       const dur = t.durationFrames ?? gait!.turnFrames;
-      const seg: WalkSegment = { start: t.start, end: t.start + dur, fromX: x, toX: x, fromSign: sign, dir, turnFrames: dir !== sign ? dur : 0, steps: 0 };
+      const seg: WalkSegment = { start: t.start, end: t.start + dur, fromX: x, toX: x, fromSign: sign, dir, turnFrames: dir !== sign ? dur : 0, steps: 0, surfaceId: curSurfaceId };
       sign = dir;
       return seg;
     }
+    if (j) {
+      const where = `film.jumps(${c.id}@${j.start})`;
+      const jp = planSingleJump(film, ci, j, curSurfaceId, x, sign, legLength, where);
+      const seg: WalkSegment = {
+        start: jp.start,
+        end: jp.end,
+        fromX: x,
+        toX: jp.finalX,
+        fromSign: sign,
+        dir: jp.dir,
+        turnFrames: jp.turnFrames,
+        steps: 0,
+        surfaceId: jp.finalSurfaceId,
+        jump: jp,
+      };
+      x = jp.finalX;
+      sign = jp.dir;
+      curSurfaceId = jp.finalSurfaceId;
+      return seg;
+    }
     const where = `film.walks(${c.id}@${w!.start})`;
+    const surf = film.data.stage.surfaces.find((s) => s.id === curSurfaceId)!;
+    if (w!.toX < surf.x0 || w!.toX > surf.x1) {
+      fail('FILM_NOT_ON_SURFACE', `${where}.toX`, `${w!.toX} outside surface "${surf.id}" [${surf.x0}, ${surf.x1}]`);
+    }
+    const T = terrainOf(surf);
     const D = Math.abs(T.arc(w!.toX) - T.arc(x)); // quãng đường dọc mặt đỡ (phẳng: |toX − x|)
     if (D === 0) fail('FILM_SCHEMA', where, 'toX equals the current position');
     const dir: 1 | -1 = w!.toX > x ? 1 : -1;
     const turnFrames = dir !== sign ? gait!.turnFrames : 0;
 
+    const plane = surf.plane ?? 'main';
+    const samePlaneObs = (film.data.stage.obstacles ?? []).filter((o) => (o.plane ?? 'main') === plane);
+    if (samePlaneObs.length > 0) {
+      const box = characterBodyBox(film, ci);
+      const samples = Math.max(1, Math.ceil(Math.abs(w!.toX - x) / 4));
+      for (let sIdx = 1; sIdx <= samples; sIdx++) {
+        const sx = x + (w!.toX - x) * (sIdx / samples);
+        const gy = T.height(sx);
+        const leftX = sx - box.halfWidth;
+        const rightX = sx + box.halfWidth;
+        const botY = gy + 2;
+        const topY = gy + box.footBelowHip + box.headAboveHip;
+        for (const o of samePlaneObs) {
+          if (rightX > o.x0 && leftX < o.x1 && topY > o.y0 && botY < o.y1) {
+            const safeX = dir > 0 ? o.x0 - box.halfWidth - 2 : o.x1 + box.halfWidth + 2;
+            fail(
+              'WALK_OBSTRUCTED',
+              where,
+              `${c.id} walking from x=${x.toFixed(1)} to x=${w!.toX.toFixed(1)} on "${surf.id}" hits obstacle "${o.id}" [${o.x0}..${o.x1}, ${o.y0}..${o.y1}]; stop at x ${dir > 0 ? '≤' : '≥'} ${safeX.toFixed(1)} or jump over it`,
+            );
+          }
+        }
+      }
+    }
+
     if ('speed' in w! && w!.speed !== undefined) {
-      const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, D, turnFrames, legLength, where);
-      const fps = film.data.output.fps;
+      const { plan, totalFrames } = buildDynamicPlan(film, ci, w! as Film['data']['walks'][number] & { speed: number }, x, D, turnFrames, legLength, where, curSurfaceId);
       const brakeFrames = Math.max(1, Math.round((plan.Tdec / plan.Traw) * (plan.moveFrames - 1)));
       const seg: WalkSegment = {
         start: w!.start,
@@ -501,6 +633,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
         steps: plan.steps,
         brakeDistance: plan.Ddec,
         brakeFrames,
+        surfaceId: curSurfaceId,
         dynamic: plan,
       };
       x = w!.toX;
@@ -513,7 +646,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
     if (dur - turnFrames < steps * 2) {
       fail('WALK_TOO_SHORT', where, `${dur} frames for ${turnFrames} turn + ${steps} steps (structural floor ${turnFrames + steps * 2}: ≥ 2 frames/step)`);
     }
-    const seg: WalkSegment = { start: w!.start, end: w!.start + dur, fromX: x, toX: w!.toX, fromSign: sign, dir, turnFrames, steps };
+    const seg: WalkSegment = { start: w!.start, end: w!.start + dur, fromX: x, toX: w!.toX, fromSign: sign, dir, turnFrames, steps, surfaceId: curSurfaceId };
     x = w!.toX;
     sign = dir;
     return seg;
@@ -529,7 +662,7 @@ export function walkSegments(film: Film, ci: number, legLength: number, upTo = I
 function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number, legLength: number): WalkState {
   const p = s.dynamic!;
   const fps = film.data.output.fps;
-  const T = groundOf(film, ci);
+  const T = groundOf(film, ci, s.surfaceId);
   const u0 = T.arc(s.fromX);
 
   // Sau khi đã chạm đích toX: pha settle hấp thụ quán tính hãm trên hai chân khóa cứng tại toX.
@@ -544,6 +677,7 @@ function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number
     return {
       rootX: s.toX,
       fx: s.dir,
+      ...(s.surfaceId ? { surfaceId: s.surfaceId } : {}),
       step: { lead: 0, shift, lift: [0, 0], seg: s, swing, swings: [null, null] },
       stepPhase: p.steps,
       dynamic: { speed: 0, froude: 0, speedNorm: 0, runBlend: 0, accelG: 0, carriageDrop, compression: comp },
@@ -573,8 +707,9 @@ function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number
       const u = (t - activeSw.tOff) / (activeSw.tOn - activeSw.tOff);
       const e = smoothSwing(u);
       shift[leg] = s.dir * (activeSw.fromShift + (activeSw.toShift - activeSw.fromShift) * e);
-      const walkWave = Math.sin(Math.PI * u) ** 2;
-      const runWave = Math.sin(Math.PI * u) ** 1.5;
+      const sRun = Math.sin(Math.PI * u);
+      const walkWave = sRun * sRun;
+      const runWave = sRun * Math.sqrt(sRun);
       const amp = p.liftRatio * (1 - activeSw.runBlend) * walkWave + p.runLiftRatio * activeSw.runBlend * runWave;
       lift[leg] = legLength * amp;
       swings[leg] = { leg, e, u, from: s.dir * activeSw.fromShift, to: s.dir * activeSw.toShift };
@@ -610,6 +745,7 @@ function sampleDynamicWalk(film: Film, ci: number, s: WalkSegment, kMove: number
   return {
     rootX: rx,
     fx: s.dir,
+    ...(s.surfaceId ? { surfaceId: s.surfaceId } : {}),
     step: { lead: 0, shift, lift, seg: s, swing: primarySwing, swings },
     stepPhase,
     dynamic: {
@@ -630,18 +766,26 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
   const segs = walkSegments(film, ci, legLength, frame); // chỉ các đoạn đã bắt đầu — đoạn sau không ảnh hưởng frame này
   let rootX = c.x;
   let fx: number = c.facing === 'right' ? 1 : -1;
+  let surfaceId = c.on;
   for (const s of segs) {
     if (frame < s.start) break;
     if (frame >= s.end) {
       rootX = s.toX;
       fx = s.dir;
+      if (s.surfaceId) surfaceId = s.surfaceId;
       continue;
     }
     const k = frame - s.start;
-    if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0 };
-    if (s.steps === 0) return { rootX: s.fromX, fx: s.dir, stepPhase: 0 }; // quay tại chỗ đã xong / không cần lật
+    if (s.jump) {
+      if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0, surfaceId: s.jump.fromSurfaceId };
+      const js = sampleJump(film, ci, s.jump, frame);
+      return { rootX: js.rootX, fx: s.dir, stepPhase: 0, surfaceId: js.surfaceId, jump: js };
+    }
+    const activeSurf = s.surfaceId ?? surfaceId;
+    if (k < s.turnFrames) return { rootX: s.fromX, fx: flipFx(s.fromSign, k, s.turnFrames), stepPhase: 0, surfaceId: activeSurf };
+    if (s.steps === 0) return { rootX: s.fromX, fx: s.dir, stepPhase: 0, surfaceId: activeSurf }; // quay tại chỗ đã xong / không cần lật
     if (s.dynamic) return sampleDynamicWalk(film, ci, s, k - s.turnFrames, legLength);
-    const T = groundOf(film, ci);
+    const T = groundOf(film, ci, activeSurf);
     const u0 = T.arc(s.fromX);
     const D = Math.abs(T.arc(s.toX) - u0);
     const stride = (2 * D) / s.steps;
@@ -660,9 +804,9 @@ export function walkState(film: Film, ci: number, frame: number, legLength: numb
     shift[0] *= s.dir;
     shift[1] *= s.dir;
     const rx = T.xAt(u0 + s.dir * D * ease('inOutSine', tau / s.steps));
-    return { rootX: rx, fx: s.dir, step: { lead, shift, lift, seg: s, swing }, stepPhase: tau };
+    return { rootX: rx, fx: s.dir, surfaceId: activeSurf, step: { lead, shift, lift, seg: s, swing }, stepPhase: tau };
   }
-  return { rootX, fx, stepPhase: 0 };
+  return { rootX, fx, stepPhase: 0, ...(surfaceId !== c.on ? { surfaceId } : {}) };
 }
 
 /**

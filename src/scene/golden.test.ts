@@ -34,6 +34,89 @@ const GOLDEN: Record<string, string> = {
   // M3 mở rộng đợt 2: Đi → Chạy → Phanh (pha bay, nghiêng thân theo v/a, tay vung đối bên + trễ pha, quãng hãm ma sát) — phim mới, không đổi golden cũ.
   'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
   'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
+  // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
+  // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p;
+  // kéo mép NGOÀI hai bờ và sàn hố ±900 → ±1400 (camera thấy tới x≈−1101…+1070: hai góc dưới khung từng đen). Pose nhân vật 0 frame khác.
+  // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (mặt đỡ vẽ ở depth 1), đáy hố vẽ ở depth 1 và xếp đầu danh sách (vẫn nằm sau hai
+  // bờ) — chân không còn trượt trên màn hình khi camera dịch (trước: 10,6 px trên bờ, 9,5 px dưới đáy hố). Pose thế giới 0 frame khác.
+  // U3: kẹp bóng tiếp xúc gọn theo mép mặt đỡ [x0, x1] (không thò ra khoảng không miệng hố) + bóng tiếp xúc động dưới đạo cụ (plant-1, lantern-1).
+  'm3-jump-gap': '60c2a5ede517260a8bfe1e331caf194fa4810925bcc238eaef9e5f0d78ebbd8c',
+  // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
+  // U2–U3: đường cong tải nhân quả Hann (0 nghiêng/nhún trước frame grip) + tuân thủ prop.massKg trong drop.ts + bóng tiếp xúc động dưới đạo cụ.
+  'm3-heavy-carry': '0ddaed36fd85199015e73c5321be3504bda96773ca48c989557457e6cfbcb60a',
+  // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
+  // Sửa ngã: rapier2d 0.21 bỏ qua JointData.limits → đặt setLimits trên khớp; collider = bao lồi nét SVG thật; ma sát khớp +
+  // gối gập một chiều từ rig.balance.fall. Trước: lộn ~280°, root nâng bù tới 82 px/frame; sau: ngã ngửa ngồi tựa cọc, nâng bù ≤ 1 px.
+  // A0 (phiếu 02-12): tay phải bám điểm THẬT trước khi có lực; chậu cây thấp hơn tầm tay thấp nhất của rig khi đứng ⇒
+  // INTERACTION_UNREACHABLE. Biến thể trong tầm: Tam (x −470 → −735) đẩy bàn (x −385) tới đúng cọc cũ; khác từ f0 (crate-1, tam).
+  // Phần va/ngã của Lan: 0 frame khác.
+  // A1: bước khép chân về thế đứng nghỉ trong pha nhả (không có di chuyển sau ⇒ giữ nguyên vị trí tới hết phim).
+  // Khác bản A0 từ f98 (tam, bóng tam).
+  // Lượt 1: lọc tầm với tính cả độ chùng 0,035·chân mà pose vẫn áp ⇒ điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05).
+  // Khác bản A1 ở f10–f108, chỉ tam/upper-arm.l, forearm.l, hand.l; vật, gốc, chân, bóng không đổi.
+  // P1: bật outlineCollider (ColliderDesc.convexHull từ nét SVG thật) cho crate-1 ⇒ mặt bàn chạm sát cọc stop-wall (xóa khe 10 px lề art).
+  // P4: hợp nhất thế giới Rapier giữa đạo cụ va (`lantern-hit`) và ragdoll 15 đốt của Lan (bảo toàn động lượng ngang
+  // lúc bàn giao + contact_natural_frequency theo lịch bước) ⇒ xóa xuyên lồng 35,8 px qua đùi/bắp chân Lan khi nằm nghỉ.
+  // U2–U3: chặn tường theo hướng pháp tuyến sau attachFrame + bóng ragdoll trải dưới toàn thân nằm + bóng tiếp xúc động dưới đạo cụ.
+  'm3-push-impact': '788825dc51dd248499764ac75393217ec82198d1d9481721c8c13e2092762587',
+  // M3 mở rộng đợt 6: Phim biên dịch trực tiếp từ chuỗi ý định vật lý (chạy cầu cong → nhảy khe → đẩy thùng chạm tường + Lan bê/đặt đèn nặng).
+  // Khung hình: mép ngoài cầu/bậc/sàn hố ±1500 (từng lộ khoảng đen/cát dưới góc trái) và key camera đầu x −240 → −120
+  // (dải đen 17 px mép trái + Lan bị cắt nửa người). Pose nhân vật chỉ khác ở mức làm tròn ≤ 1e-13 px (tham số hóa từ x0).
+  // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (trước: chân trượt 24 px so với bậc trên màn hình). Pose thế giới không đổi.
+  // Bóng tiếp xúc: chọn mặt đỡ theo đường nối hai đế tại footX (trước: so với đế thấp nhất ⇒ f35 bóng rơi xuống đáy hố).
+  // A0: Tam đẩy chậu ở đây là đẩy giả (tay lơ lửng) và không có cấu hình trong tầm vừa bậc phải ⇒ bỏ bước đẩy (chậu + cọc
+  // giữ làm cảnh). Khác từ f222 (tam, crate-1).
+  // U2–U3: đường cong tải nhân quả Hann cho Lan + bóng tiếp xúc nghiêng tiếp tuyến theo mặt cầu cong & kẹp mép + bóng động đạo cụ;
+  // thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754 trên mọi bản Node/CPU.
+  'm3-workflow-demo': '412b30e11674d026d23b679db34fe5f25383d1ada0117dedf6a9400977691e23',
+  // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
+  // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
+  // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
+  // examples/intents/m3-chase/setup-out-of-reach.json (đối chứng âm). Khác từ f0 (crate-1, stump, lan); Tam không đổi.
+  // A1: đẩy trả quyền điều khiển ở f336 (handover x 700,00095, phải) ⇒ lan-look-back quay TRÁI thật; chân khép về thế
+  // đứng trong pha nhả. Khác bản A0 từ f324 (lan, bóng lan).
+  // Lượt 1: điểm tì giữa thân bàn (y cục bộ 199,05 thay 207,05). Dữ liệu cảnh: Lan chạy tới x=530 (thay 560) — ở 560
+  // hông/thân chồng mặt bàn f268–335 và đùi/cẳng chân/bàn chân chồng chân bàn f281–302 (bodyPropOverlaps); ở 530 sạch.
+  // Đẩy bắt đầu f263 (thay f268), handover x 670,00095. Khác bản trước ở f187–459 (lan), f263–322 (bàn).
+  // P1: bật outlineCollider cho crate-1 ⇒ bàn trượt 150 px chạm khít gốc cây x=1150 (xóa khe 10 px), handover x 680.
+  // P4: hợp nhất thế giới Rapier cho lantern-fall (outlineCollider) & ragdoll 15 đốt của Tam ⇒ xóa xuyên lồng 73,4 px qua thân/cẳng chân Tam.
+  // U3–U4: thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754, nghiêng tiếp tuyến bóng cầu cong, bóng ragdoll toàn thân & đạo cụ
+  // (chọn mặt đỡ theo độ cao trung bình khớp xương để mũ/tay chìa qua mép bậc không kéo bóng xuống đáy hố),
+  // vận tốc động năng sqrt(2K/M) chuẩn thứ nguyên px/s ⇒ Tam đạt nghỉ vật lý tại f478 (phim 502 frame).
+  // L1 (khép lỗ hổng impact xuyên nhân vật phụ & đạo cụ cùng mặt phẳng): quỹ đạo cũ [560, 620], v=[-260, -120] nảy văng qua Lan (f354–369)
+  // và chân bàn crate-1 (f369–378) ⇒ bị chặn bởi IMPACT_PATH_HITS_CHARACTER. Cập nhật dữ liệu lantern-fall sang [390, 650],
+  // v=[160, -300], angularVel=-45: đèn va trúng Tam (IMPACT_FALL f346, nghỉ f413 trên ledge) rồi nảy qua mép bậc đáp yên dưới hố pit-floor
+  // (x=-20,1, y=-80,8 tại f384), 0 px chồng lấn với Lan và crate-1; phim về đúng 480 frame.
+  // Đồng bộ toàn bộ mặt đỡ cùng plane vào Stage 1 + cắt lát nhân quả firstTouchFrame cho đạo cụ thứ cấp:
+  // SHA cũ 014ebea87b286d6aef00e4971ed27ad26c4d1a68aacc85c486d321d5890ebe03 → 4375e0b5e22d34021002e6f016ebe8e93d2fd420e8aa191b20378f329b20a0bc.
+  // Chủ dự án chọn PA A (dàn cảnh, không đổi rig/engine): dời cả cụm va +130 px (crate-1 800→930, stump 1150..1190→1280..1320,
+  // lantern-fall x 390→520, lan-run-ledge 530→660, tam-run-ledge 420→550) để Tam ngã nằm trọn trên bậc, đầu không thòng qua mép
+  // (f479: đầu chìa 117,49 px → nằm trong mép 44,15 px thế giới); va f372, nghỉ f444.
+  // SHA 4375e0b5… → 87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c.
+  'm3-chase': '87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c',
+  // Đợt tối ưu vật lý P1–P4 (dữ liệu GỐC khôi phục nguyên bản byte-for-byte từ scratch/physics-opt-demo/{setup,intents}.json,
+  // setup sha256=806ff19a…, intents sha256=bc364f6e… → biên dịch lại bằng compile-intents trên HEAD):
+  // P1/P2 đẩy bàn table-1 (outlineCollider + bodyPaths [0..3]) chìa mặt bàn qua bệ thấp wall-plinth (y1=24) tới sát cọc stop-wall (WALL_BLOCKED f40);
+  // P3 đèn 10,5 kg va Lan (88,01 N·s, recover -121,5 px) → bàn giao mượt sang turnTo('left') → moveTo(140);
+  // P4 đèn 26 kg va Tam (155,35 N·s, IMPACT_FALL f112) trong thế giới Rapier hợp nhất đạo cụ + ragdoll 15 đốt.
+  // SHA đổi so với @1859c03 (SceneFrame 118bd562… → 93cec6a8…, bake 0b8b000e… → 8c5caf20…) do T4 (WALK_BLOCKED) tự hãm
+  // lan-walk-forward dừng an toàn ở x=142,39 (f97) trước vùng cản obstacle:stop-wall thay vì đi tiếp tới x=140 (+ L1/U3/việc A).
+  'physics-opt-demo': '93cec6a8ba166cdfb6b612ff69ae19a64073594a13b6f30f9ea42741b0aaef36',
+  // Workflow vật lý thống nhất U1–U4 (khôi phục từ dữ liệu GỐC scratch/unified-workflow/{setup,intents}.json,
+  // setup gốc sha256=a0bb33aa…, intents gốc sha256=effc1287… + 3 chỉnh sửa tọa độ dữ liệu tối thiểu để qua L1 overlap-oracle 0 vi phạm:
+  // gap-hurdle.y1 68→60 tránh CHAR_OBSTACLE tam/foot.l 2,985 px tại f150; crate-a.x 465→480 & tam-approach-crate.toX 255→235
+  // tăng khoảng cách tì tay đẩy bàn thấp scale 0,68 tránh PUSH_BODY_PROP f228–270 và BYSTANDER_CHAR_PROP f280–281):
+  // Tam chạy cầu cong bridge → nhảy vượt gap-hurdle qua plaza (lướt trước bg-pillar) → đẩy dây chuyền crate-a húc pot-b lật rơi xuống
+  // lower-floor nghỉ tại [740,69; -91,66] → bàn giao quay mặt nhìn Lan; song song Lan nhặt đèn 4,2 kg → quay trái → đặt tiếp tuyến lên arch-pedestal.
+  // SHA đổi so với @cc5f6e0 (SceneFrame 16afbd18… → 132403f6…, bake 360b6646… → 25419e62…, 320 → 316 frame).
+  'unified-workflow-demo': '132403f6c75b6678045297095e79b2deb0a80d5b5fe1698e704d4af2cdbccf06',
+  // Cảnh nghiệm thu tổng hợp T1–T6 (DỰNG LẠI — file tạm /tmp/ps-t1t6-verify2/t1-t6-demo.json @a8e54c6 không còn trên đĩa;
+  // dựng lại trung thực 132 frame theo đúng 4 bước ghi trong log task-2221, mô tả STATE @a8e54c6 và t1_t6_acceptance_contact_sheet.png):
+  // Lan chạy gặp bàn crate-1 trên đường → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f29 tại x=-438,6, 0 px chồng hình) → quay trái;
+  // Tam đi gặp cột stop-post → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f36 tại x=247,6) → đèn orb-1 6,5 kg va Tam (41,77 N·s,
+  // recover bước bù +52,4 px) rồi đáp nghỉ yên trên sàn floor trước cuối phim (0 vi phạm auditFilmOverlaps).
+  // SHA khác @a8e54c6 (SceneFrame cũ ffe8674c…, bake cũ c13f01fb… → mới a7fe23e0…, bake 5a421237…) do dữ liệu DỰNG LẠI + engine L1/F1–F5/việc A.
+  't1-t6-acceptance-demo': 'a7fe23e0c34ffdd62f18332995225974d8eef4eebded172bcd0f03ea1836dd9c',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

@@ -33,6 +33,8 @@ import { artToLocal, rotate, type V2 } from '../core/space.ts';
 import type { DropSpec, Film } from '../schema/film.ts';
 import { contactWorld } from '../motion/character.ts';
 import { propAngle, propPivot, propTimeline } from '../motion/props.ts';
+import { propOutlineArt } from '../motion/load.ts';
+import { interactionPropPose } from './interact.ts';
 import { RAPIER, RAPIER_VERSION } from './rapier.ts';
 import { terrainOf, type SurfaceData } from '../core/terrain.ts';
 
@@ -221,6 +223,8 @@ interface Actor {
   hw: number;
   hh: number;
   surface: SurfaceData;
+  plane: string;
+  explicitMassKg?: number;
   body?: Body;
   shape?: Shape;
   rCom: number;
@@ -269,6 +273,7 @@ class WorldSim {
   private readonly N: number;
   private readonly actors: Actor[];
   private readonly byId = new Map<string, Actor>();
+  private readonly planeGroups = new Map<string, number>();
   private world: World | null = null;
   private readonly owner = new Map<number, { key: string; actor?: Actor }>();
   private readonly active: Actor[] = [];
@@ -283,17 +288,29 @@ class WorldSim {
 
   constructor(film: Film) {
     this.film = film;
+    this.groupForPlane('main');
     const drops = film.data.physics;
     this.N = film.data.output.durationFrames;
     this.actors = drops.map((d) => actorOf(film, d)).sort((a, b) => a.R - b.R || (a.d.prop < b.d.prop ? -1 : a.d.prop > b.d.prop ? 1 : 0));
     for (const a of this.actors) this.byId.set(a.d.id, a);
     const surfaceCount = new Set(drops.map((d) => d.onto)).size;
-    for (const a of this.actors) a.energyBound = this.actors.length > 1 || surfaceCount > 1;
+    const obsCount = (film.data.stage.obstacles ?? []).length;
+    for (const a of this.actors) a.energyBound = this.actors.length > 1 || surfaceCount > 1 || obsCount > 0;
     this.next = this.actors[0]?.R ?? this.N;
     const w0 = drops[0]?.world ?? { gravity: 9.81, pxPerMeter: 400 };
     this.ppm = w0.pxPerMeter;
     this.g = w0.gravity * this.ppm; // px/s²
     this.sepMax = this.g / (film.data.output.fps * SUBSTEPS); // dung sai vₙ của "đỡ" (xem contactsOf)
+  }
+
+  private groupForPlane(plane: string): number {
+    let g = this.planeGroups.get(plane);
+    if (g === undefined) {
+      const bit = 1 << Math.min(15, this.planeGroups.size);
+      g = (bit << 16) | bit;
+      this.planeGroups.set(plane, g);
+    }
+    return g;
   }
 
   pose(id: string, frame: number): DropPose {
@@ -356,10 +373,44 @@ class WorldSim {
     const w0 = this.film.data.physics[0]!.world;
     const world = new RAPIER.World({ x: 0, y: -w0.gravity });
     this.world = world;
-    world.timestep = 1 / (fps * SUBSTEPS);
+    const dtSub = 1 / (fps * SUBSTEPS);
+    world.timestep = dtSub;
     world.numSolverIterations = SOLVER_ITERATIONS;
     const ppm = this.ppm;
-    const surfaces = [...new Set(this.film.data.physics.map((d) => d.onto))].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
+    const surfIds = new Set(this.film.data.physics.map((d) => d.onto));
+    for (const d of this.film.data.physics) {
+      const pr = this.film.data.props.find((x) => x.id === d.prop);
+      if (pr?.on && (pr.outlineCollider || d.body.collider?.type === 'outline')) surfIds.add(pr.on);
+    }
+    const surfaces = [...surfIds].sort().map((id) => this.film.data.stage.surfaces.find((s) => s.id === id)!);
+    // Mở rộng khoảng dự báo tiếp xúc TRƯỚC khi tạo collider (Rapier lưu biên dự báo lúc dựng collider) khi độ cao rơi tiềm năng
+    // tạo vận tốc chạm vượt cửa sổ bước con mặc định 0,02 m; giữ nguyên mặc định cho các cú thả thấp để khớp SHA lịch sử.
+    const minSurfY = Math.min(...surfaces.map((s) => terrainOf(s).minY));
+    let maxSpanY = minSurfY;
+    const dropPropIds = new Set(this.film.data.physics.map((d) => d.prop));
+    for (const pr of this.film.data.props) {
+      if (!dropPropIds.has(pr.id)) continue;
+      const as = this.film.assets.get(pr.asset);
+      maxSpanY = Math.max(maxSpanY, pr.y + (as ? as.height * pr.scale : 0));
+    }
+    for (const it of this.film.data.timeline) {
+      const heldId = it.bind.roles?.item;
+      if (heldId && !dropPropIds.has(heldId)) continue;
+      const ch = this.film.data.characters.find((c) => c.id === it.character);
+      const chSurf = ch ? this.film.data.stage.surfaces.find((s) => s.id === ch.on) : undefined;
+      if (ch && chSurf) {
+        maxSpanY = Math.max(maxSpanY, chSurf.y + Math.max(0, chSurf.arch?.rise ?? 0) + 260 * ch.scale);
+      }
+      for (const pt of Object.values(it.bind.points ?? {})) {
+        if ('y' in pt) maxSpanY = Math.max(maxSpanY, pt.y);
+      }
+    }
+    const maxDropM = Math.max(0, (maxSpanY - minSurfY) / ppm);
+    const dispEstM = Math.sqrt(2 * w0.gravity * maxDropM) * dtSub;
+    if (dispEstM > 0.038) {
+      world.integrationParameters.normalizedPredictionDistance = Math.max(0.08, dispEstM * 2.0);
+      world.integrationParameters.normalizedAllowedLinearError = Math.min(0.005, 0.2 / ppm);
+    }
     for (const surface of surfaces) {
       // Mặt phẳng: khối tĩnh dày SLAB_PX như trước. Mặt cong: ĐƯỜNG GẤP KHÚC của chính mặt đó (src/core/terrain.ts — cùng
       // hình học với bàn chân và hình vẽ), trên một thân tĩnh ở gốc tọa độ.
@@ -373,10 +424,24 @@ class WorldSim {
       const c = world.createCollider(
         shape
           .setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
-          .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max),
+          .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+          .setCollisionGroups(this.groupForPlane(surface.plane ?? 'main')),
         slab,
       );
       this.owner.set(c.handle, { key: `surface:${surface.id}` });
+    }
+    for (const o of [...(this.film.data.stage.obstacles ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      const obBody = world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(((o.x0 + o.x1) / 2) / ppm, ((o.y0 + o.y1) / 2) / ppm),
+      );
+      const obCol = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(((o.x1 - o.x0) / 2) / ppm, ((o.y1 - o.y0) / 2) / ppm)
+          .setFriction(0.5)
+          .setRestitution(0.05)
+          .setCollisionGroups(this.groupForPlane(o.plane ?? 'main')),
+        obBody,
+      );
+      this.owner.set(obCol.handle, { key: `obstacle:${o.id}` });
     }
   }
 
@@ -400,7 +465,7 @@ class WorldSim {
     for (const a of this.actors) {
       if (a.R !== fr) continue;
       release(this.film, a);
-      spawn(world, a, ppm);
+      spawn(world, a, ppm, this.groupForPlane(a.plane));
       this.owner.set(a.shape!.handle, { key: a.key, actor: a });
       this.active.push(a);
     }
@@ -441,7 +506,7 @@ class WorldSim {
 }
 
 export interface ContactEvent {
-  /** `surface:<id>` hoặc `prop:<id>`. */
+  /** `surface:<id>`, `obstacle:<id>` hoặc `prop:<id>`. */
   other: string;
   frame: number;
   substep: number;
@@ -467,7 +532,12 @@ function actorOf(film: Film, d: DropSpec): Actor {
   if (!seg) return fail('PHYSICS_NO_RELEASE', where, `"${d.prop}" is never let go by timeline[${d.release}]`);
   const R = seg.from;
   const list = propTimeline(film).get(d.prop)!;
-  const end = list[list.indexOf(seg) + 1]?.from ?? film.data.output.durationFrames; // đoạn sau đoạn rơi = grip nhặt lại
+  const nextGrip = list[list.indexOf(seg) + 1]?.from ?? film.data.output.durationFrames; // đoạn sau đoạn rơi = grip nhặt lại
+  const nextInter = (film.data.interactions ?? [])
+    .filter((it) => it.prop === d.prop)
+    .map((it) => (it.type === 'impact' ? it.launchFrame : it.start))
+    .filter((st) => st > R && st < nextGrip);
+  const end = Math.min(nextGrip, ...nextInter);
   const heldAt = (fr: number) => fr >= 0 && list.filter((s) => s.from <= fr).at(-1)!.holders.length > 0;
   if (!heldAt(R - 1) || !heldAt(R - 2)) fail('PHYSICS_RELEASE_TOO_EARLY', where, `release at frame ${R} needs the prop held at frames ${R - 2} and ${R - 1} (hand velocity)`);
   const prop = film.data.props.find((x) => x.id === d.prop)!;
@@ -478,14 +548,22 @@ function actorOf(film: Film, d: DropSpec): Actor {
   const hw = (asset.width * prop.scale) / 2, hh = (asset.height * prop.scale) / 2;
   const cLocal = artToLocal([asset.width / 2, asset.height / 2], asset.pivot);
   const c0: V2 = [cLocal[0] * prop.scale, cLocal[1] * prop.scale];
-  const collider = d.body.collider ?? { type: 'box' as const };
+  const rawCol = d.body.collider ?? (prop.outlineCollider ? { type: 'outline' as const } : { type: 'box' as const });
+  const collider: { type: 'box' } | { type: 'hull'; points: [number, number][] } =
+    rawCol.type === 'outline'
+      ? { type: 'hull', points: propOutlineArt(film, d.prop).map((p): [number, number] => [p[0], p[1]]) }
+      : rawCol;
   /** Đỉnh hình trong khung thân (px, quanh gốc thân). */
   const verts: V2[] = collider.type === 'box'
     ? [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
     : collider.points.map((a) => { const l = artToLocal(a, asset.pivot); return [l[0] * prop.scale - c0[0], l[1] * prop.scale - c0[1]] as V2; });
   const surface = film.data.stage.surfaces.find((s) => s.id === d.onto)!;
+  const plane = surface.plane ?? 'main';
+  const explicitMassKg = d.body.massKg ?? prop.massKg;
   return {
-    d, key: `prop:${d.prop}`, path, where, R, end, c0, verts, collider, hw, hh, surface, rCom: 0, mass: 0, inertia: 0, energyBound: false,
+    d, key: `prop:${d.prop}`, path, where, R, end, c0, verts, collider, hw, hh, surface, plane,
+    ...(explicitMassKg !== undefined ? { explicitMassKg } : {}),
+    rCom: 0, mass: 0, inertia: 0, energyBound: false,
     poses: [], firstContact: null, firstContactPoints: [], contacts: [], wakes: [], calm: 0, lock: null, restFrame: -1, missCond: [], pushedByPropFrames: [],
   };
 }
@@ -499,7 +577,7 @@ function release(film: Film, a: Actor): void {
   a.v0 = [(p1[0] - p2[0]) * fps, (p1[1] - p2[1]) * fps];
 }
 
-function spawn(world: World, a: Actor, ppm: number): void {
+function spawn(world: World, a: Actor, ppm: number, planeGroup: number): void {
   const { d, c0, verts, collider, hw, hh } = a;
   const angle0 = a.angle0!;
   const p1 = a.p1!, v0 = a.v0!;
@@ -520,7 +598,10 @@ function spawn(world: World, a: Actor, ppm: number): void {
   const desc = collider.type === 'box' ? RAPIER.ColliderDesc.cuboid(hw / ppm, hh / ppm) : RAPIER.ColliderDesc.convexHull(new Float32Array(verts.flatMap((v) => [v[0] / ppm, v[1] / ppm])));
   try {
     if (!desc) throw new Error('convexHull returned null');
-    a.shape = world.createCollider(desc.setDensity(d.body.density).setFriction(d.body.friction).setRestitution(d.body.restitution), a.body);
+    desc.setFriction(d.body.friction).setRestitution(d.body.restitution).setCollisionGroups(planeGroup);
+    if (a.explicitMassKg !== undefined) desc.setMass(a.explicitMassKg);
+    else desc.setDensity(d.body.density ?? 1.5);
+    a.shape = world.createCollider(desc, a.body);
   } catch (e) {
     fail('PHYSICS_COLLIDER', `${a.path}.body.collider`, `Rapier could not build the ${collider.type} collider of "${d.prop}" (${verts.length} points; ${(e as Error).message}) — the shape is too thin or degenerate`);
   }
@@ -689,6 +770,20 @@ function verdicts(film: Film, traces: Map<string, DropTrace>): Map<string, DropB
 export function checkPickups(film: Film): void {
   for (const [propId, list] of propTimeline(film)) {
     for (const seg of list) {
+      if (seg.pickedAt && seg.from === seg.pickedAt.frame) {
+        const G = seg.pickedAt.frame;
+        const ip = interactionPropPose(film, propId, G - 1);
+        if (ip) {
+          const speed = Math.hypot(ip.vx, ip.vy);
+          if (speed <= REST_SPEED_PX && ip.supported !== false) continue;
+          const where = `film.timeline[${seg.pickedAt.item}] frame ${G}`;
+          fail(
+            'PHYSICS_PICKUP_NOT_AT_REST',
+            where,
+            `"${propId}" can only be picked up while it rests and is supported: at frame ${G - 1} it has speed ${speed.toFixed(1)} px/s${ip.supported === false ? ', unsupported' : ''} at (${ip.x.toFixed(1)}, ${ip.y.toFixed(1)}); grip later or move the pickup`,
+          );
+        }
+      }
       const pk = seg.picked;
       if (!pk || seg.from !== pk.frame) continue;
       const G = pk.frame;

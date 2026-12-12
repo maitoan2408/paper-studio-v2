@@ -11,7 +11,17 @@ export function shadowBlurArt(s: Sprite): number {
 export function expectedState(f: SceneFrame): DrawnFrame {
   return {
     frame: f.frame,
-    ...(f.shapes ? { shapes: f.shapes.map((h) => ({ id: h.id, before: h.before, fill: h.fill, points: h.points.map((p) => [p[0], p[1]] as [number, number]) })) } : {}),
+    ...(f.shapes
+      ? {
+          shapes: f.shapes.map((h) => ({
+            id: h.id,
+            before: h.before,
+            fill: h.fill,
+            ...(h.opacity !== undefined && h.opacity < 1 ? { opacity: h.opacity } : {}),
+            points: h.points.map((p) => [p[0], p[1]] as [number, number]),
+          })),
+        }
+      : {}),
     sprites: f.sprites.map(
       (s): DrawnSprite => ({
         id: s.id,
@@ -46,6 +56,7 @@ export function compareState(expected: DrawnFrame, drawn: DrawnFrame): void {
     const d = ds[i]!;
     const where = `${at} shape[${i}](${e.id})`;
     if (d.id !== e.id || d.before !== e.before || d.fill !== e.fill || d.points.length !== e.points.length) fail('RENDER_STATE_MISMATCH', where, `drew ${d.id} before ${d.before} ${d.fill} with ${d.points.length} points`);
+    if (!(Math.abs((d.opacity ?? 1) - (e.opacity ?? 1)) <= EPS)) fail('RENDER_STATE_MISMATCH', `${where}.opacity`, `drew ${d.opacity ?? 1}, expected ${e.opacity ?? 1}`);
     e.points.forEach((p, k) => {
       const q = d.points[k]!;
       if (!(Math.abs(q[0] - p[0]) <= SHAPE_EPS && Math.abs(q[1] - p[1]) <= SHAPE_EPS)) fail('RENDER_STATE_MISMATCH', `${where}.points[${k}]`, `drew (${q[0]}, ${q[1]}), expected (${p[0]}, ${p[1]})`);
