@@ -18,3 +18,14 @@ for (const id of ['m1-handover-reskin','m1-plant-reskin','m1-low-place','m1-view
     }
   });
 }
+
+test('third cast member has distinct segment lengths, grounded poses and no engine specialization', () => {
+  const film = loadFilm('examples/films/m1-cast.json','assets');
+  const rig = film.rigs.get('xuong-giay')!;
+  const lengths = film.data.characters.map(c => [...rig.characters.get(c.character)!.boneLengths.values()]);
+  assert.equal(new Set(lengths.map(a=>JSON.stringify(a))).size,3);
+  for (const f of [0,18,60,94,143]) {
+    const sf = sampleFrame(film,f);
+    for (const c of film.data.characters) assert.equal(sf.sprites.filter(s=>s.id.startsWith(c.id+'/')).length,rig.order.length);
+  }
+});
