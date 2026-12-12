@@ -140,13 +140,18 @@ export function propTimeline(film: Film): Map<string, Segment[]> {
       pickedAt = undefined;
       placed = undefined;
     }
+    const actor = film.data.characters[e.ci]!;
+    const rig = film.rigs.get(actor.pack)!.data;
+    // A legacy placement remains in the stage pass until the actor opts into depth changes.
+    const layered = rig.views && (actor.view || rig.gait?.view || Object.keys(rig.views.list[rig.views.default]!.z).length ||
+      film.data.timeline.some(t => t.character === actor.id && film.clips.get(actor.pack)?.get(t.clip)?.channels.some(k => k.prop === 'view' || k.prop === 'layer')));
     const seg: Segment = {
       from: e.frame,
       holders,
       rest,
       ...(placed ? { placed } : {}),
       ...(drop ? {drop} : {}),
-      ...(drop || (!holders.length && last.holders.length && film.rigs.get(film.data.characters[e.ci]!.pack)?.data.views)
+      ...(drop || (!holders.length && last.holders.length && layered)
         ? {releasedBy: last.holders[last.holders.length-1]!} : {}),
       ...(picked ? { picked } : {}),
       ...(pickedAt ? { pickedAt } : {}),
