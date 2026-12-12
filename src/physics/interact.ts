@@ -1,3 +1,4 @@
+import { postureCandidates, type Posture } from '../motion/posture.ts';
 /**
  * Tương tác vật lý hai chiều: Đẩy/Kéo, Va chạm, Giữ thăng bằng & Ngã đa đoạn Rapier (M3 mở rộng — Đợt 5).
  *
@@ -1001,7 +1002,6 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
 
   // Tư thế với tay (Lượt 1, dữ liệu rig.balance.pushReach): chùng gối = tỷ lệ × chiều dài chân (hạ hông, chân giải IK),
   // nghiêng thân = bội số pushBones giữ suốt pha vươn + lực. Thử theo thứ tự ít gắng sức trước; tư thế đầu = hành vi cũ.
-  type Posture = { squatRatio: number; leanScale: number };
   const buildOverrides = (locals: V2[], posture: Posture, plan: Plan): (CharFrameOverride | undefined)[] => {
     const { propPoses, charXs, steps, attachFrame, detachFrame, reachRampF, overrideEnd } = plan;
     const ov: (CharFrameOverride | undefined)[] = new Array(N);
@@ -1066,7 +1066,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
 
   // Tầm với hình học (vai, cánh tay từ anchor art) — chỉ để xếp/lọc ứng viên; quyết định là phép thử pose thật.
   const pushReach = balance.pushReach ?? { squatRatios: [0.035], leanScales: [0] };
-  const postures: Posture[] = pushReach.squatRatios.flatMap((squatRatio) => pushReach.leanScales.map((leanScale) => ({ squatRatio, leanScale })));
+  const postures = postureCandidates(pushReach);
   const leanOf = (posture: Posture, bn: string): number => posture.leanScale * (balance.pushBones.find((pb) => pb.bone === bn)?.deg ?? 0);
   const postureInput = (posture: Posture): PoseInput => ({ angle: (bn) => preChar.angles.get(bn)! + leanOf(posture, bn), variant: (bn) => preChar.variants.get(bn) ?? 'default' });
   // Gốc (hông) khi chùng: hạ squatRatio·L chân (đơn vị art) so với tư thế đứng trước tương tác.
