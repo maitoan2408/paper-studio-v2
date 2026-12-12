@@ -66,3 +66,64 @@ for (const facing of ['left','right']) for (const durationFrames of [8,9]) test(
   });
   assert.equal(near.filter((v,i) => i && near[i-1] !== v).length,1);
 });
+
+import { checkViewSwitch } from '../audit/view-switch.ts';
+import { characterState } from '../motion/character.ts';
+import { segmentAt } from '../motion/props.ts';
+import { canonicalSha256 } from '../core/hash.ts';
+
+test('view switches enforce support and held grip continuity independently', () => {
+  const f = loadFilm('examples/films/m1-view-carry.json','assets');
+  const state = characterState(f,0,318);
+  const stopped = {...state,fx:1};
+  assert.throws(()=>checkViewSwitch(f,0,318,stopped,{...stopped,root:[state.root[0]+1,state.root[1]]}),
+    {code:'VIEW_SWITCH_FOOT_SLIP'});
+  const angles = new Map(stopped.angles);
+  angles.set('forearm.l',angles.get('forearm.l')!+8);
+  assert.throws(()=>checkViewSwitch(f,0,318,stopped,{...stopped,angles}),{code:'VIEW_SWITCH_GRIP_JUMP'});
+});
+
+test('carry follows receiver, frontmost grip, flip and released depth in random seek order', () => {
+  const film = loadFilm('examples/films/m1-view-carry.json','assets');
+  const id = 'lantern-1';
+  const kinds = new Set<string>();
+  const hashes = new Map<number,string>();
+  for (let f=0; f<film.data.output.durationFrames; f++) {
+    const seg = segmentAt(film,id,f);
+    const owner = seg.holders.at(-1) ?? seg.releasedBy;
+    if (!owner) continue;
+    const sf = sampleFrame(film,f);
+    hashes.set(f,canonicalSha256(sf));
+    const ix = (key:string) => sf.sprites.findIndex(s=>s.id===key);
+    const actor = film.data.characters[owner.ci]!;
+    const rig = film.rigs.get(actor.pack)!;
+    const hands = seg.holders.filter(h=>h.ci===owner.ci).map(h=>ix(actor.id+'/'+rig.data.contacts[h.contact]!.bone));
+    const prop = ix(id);
+    if (hands.length) {
+      assert.equal(prop,Math.max(...hands)-1,'frame '+f);
+      kinds.add(hands.length===2?'both':seg.holders.length===2?'handover':'single');
+      if (hands.length===2 && sf.sprites[ix(actor.id+'/torso')]!.paperX) kinds.add('flip');
+      if (prop < ix(actor.id+'/torso')) kinds.add('far');
+    } else {
+      const prev = sampleFrame(film,seg.from-1).sprites.map(s=>s.id);
+      const torso = actor.id+'/torso';
+      assert.equal(prop < ix(torso),prev.indexOf(id)<prev.indexOf(torso));
+      kinds.add('released');
+    }
+  }
+  for (const f of [325,323,330,285,492,318,268,321,323]) assert.equal(canonicalSha256(sampleFrame(film,f)),hashes.get(f));
+  assert.deepEqual([...kinds].sort(),['both','far','flip','handover','released','single']);
+});
+
+test('view precedence uses blend threshold, repeat and timeline layers', () => {
+  const build = setup();
+  const item = {character:'tam',clip:'change',start:0,durationFrames:21,bind:{},repeat:2};
+  const f = build({timeline:[item,{...item,repeat:1,start:6,layer:2,blendIn:3,blendOut:3}]});
+  const at = (n:number)=>characterPose(f,0,n).view;
+  assert.equal(at(5),'side');
+  assert.equal(at(6),'side');
+  assert.equal(at(7),'front');
+  assert.equal(at(15),'front');
+  assert.equal(at(16),'side');
+  assert.equal(at(27),'side');
+});
