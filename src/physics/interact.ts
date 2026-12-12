@@ -1096,7 +1096,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   // Nghiêng thân đỉnh (nghiêng tư thế + nghiêng lực tối đa) phải nằm trong bone.limits, nếu không tư thế bị loại (có lý do).
   const leanViolation = (posture: Posture): string => {
     for (const pb of balance.pushBones) {
-      const L = rig.order.find((x) => x.id === pb.bone)!.limits;
+      const L = balance.jointLimits?.[pb.bone] ?? rig.order.find((x) => x.id === pb.bone)!.limits;
       for (const f of [0, leanSign * forceNorm]) {
         const v = preChar.angles.get(pb.bone)! + pb.deg * (posture.leanScale + f);
         if (v < L.min - 1e-9 || v > L.max + 1e-9) return `${pb.bone} ${v.toFixed(1)}° ∉ [${L.min}, ${L.max}]`;
@@ -2230,7 +2230,7 @@ function simulateArticulatedFall(
   // xương `lower` gập về phía −bend (cùng quy ước IK), duỗi ngược tối đa hyperextensionDeg. Luôn chứa góc tại frame va
   // (không giật khớp lúc chuyển điều khiển).
   const fallLimits = new Map<string, { min: number; max: number }>();
-  for (const b of rig.order) fallLimits.set(b.id, { min: b.limits.min, max: b.limits.max });
+  for (const b of rig.order) fallLimits.set(b.id, { ...(rig.data.balance?.jointLimits?.[b.id] ?? b.limits) });
   for (const chName of mat.oneWayChains) {
     const ch = rig.data.ik![chName]!;
     const lim = fallLimits.get(ch.lower)!;

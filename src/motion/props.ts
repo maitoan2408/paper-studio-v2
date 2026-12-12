@@ -325,8 +325,10 @@ export function checkHeldAboveSurface(
   frame: number,
   hand: (ci: number, contact: string) => V2,
   surfaceFor?: (ci: number) => string,
+  onlyProp?: string,
 ): void {
   for (const p of film.data.props) {
+    if (onlyProp && onlyProp !== p.id) continue;
     const s = segmentAt(film, p.id, frame);
     if (s.holders.length === 0) continue;
     const owner = s.holders[s.holders.length - 1]!;

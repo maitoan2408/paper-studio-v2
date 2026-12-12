@@ -928,10 +928,19 @@ function selectPostures(film: Film) {
       const trial = {...film,postures:new Map(choices)};
       try {
         const bad = motionFault(trial,ci,item.start-1,item.start+item.durationFrames);
-        if (!bad) { found=true; break; }
+        if (!bad) {
+          for (let f=item.start; f<item.start+item.durationFrames; f++) {
+            checkHeldAboveSurface(trial,f,(i,k)=>contactWorld(trial,i,f,k),undefined,p.id);
+          }
+          found=true;
+          break;
+        }
         if (!['IK_UNREACHABLE','ACTION_LIMIT_EXCEEDED','ACTION_SPEED_EXCEEDED'].includes(bad.code))
           fail(bad.code,bad.path,bad.detail);
         last = bad.path+' '+bad.detail;
+      } catch (e) {
+        if (!(e instanceof StudioError && e.code === 'PROP_BELOW_SURFACE')) throw e;
+        last=e.message;
       } finally { disposeWorld(trial); }
     }
     if (!found) fail('REACH_INFEASIBLE','film.timeline['+index+']',

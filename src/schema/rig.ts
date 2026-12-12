@@ -193,6 +193,7 @@ const BalanceSpecSchema = z
     /** Chiều dài bước bù tối đa theo tỷ lệ chiều dài chân L. */
     recoveryStepRatio: z.number().finite().min(0.2).max(1.2),
     /** Xương nghiêng theo chiều đẩy/kéo (dữ liệu, không hardcode tên xương). */
+    jointLimits: z.record(BoneId,z.object({min:Angle,max:Angle}).strict()).optional(),
     pushBones: z.array(BalanceBoneSchema),
     /** Xương giật lùi theo chiều xung lực khi chịu va chạm. */
     recoilBones: z.array(BalanceBoneSchema),
@@ -355,6 +356,11 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
   if (data.balance) {
     if (!(data.balance.recoverImpulseNs > data.balance.braceImpulseNs)) {
       fail('RIG_SCHEMA', 'rig.balance.recoverImpulseNs', `recoverImpulseNs ${data.balance.recoverImpulseNs} must exceed braceImpulseNs ${data.balance.braceImpulseNs}`);
+    }
+    for (const [bone,limit] of Object.entries(data.balance.jointLimits ?? {})) {
+      const b = bones.get(bone);
+      if (!b || limit.min >= limit.max || limit.min < b.limits.min || limit.max > b.limits.max)
+        fail('RIG_SCHEMA','balance.jointLimits',bone+' must stay inside joint bounds');
     }
     for (const pb of data.balance.pushBones) {
       if (!bones.has(pb.bone)) fail('RIG_UNKNOWN_PARENT', 'rig.balance.pushBones', `bone "${pb.bone}" does not exist`);
