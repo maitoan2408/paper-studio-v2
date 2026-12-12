@@ -205,6 +205,17 @@ export function characterState(
   }
 
   // Đối trọng tư thế & tải trọng khi bê vật có khối lượng (Đợt 4 — hàm thuần, chỉ chạy khi rig có carry & film có massKg).
+  let squat = 0;
+  if (film.postures?.size && rig.data.reachPosture) {
+    for (const {index,t,w} of activeItems(film,ci,frame)) {
+      const choice = film.postures.get(index);
+      if (!choice) continue;
+      const weight = w * Math.min(1,choice.keys.reduce((sum,keys) => sum+keyValue(keys,t),0));
+      squat += weight * choice.squatRatio * legs[0]!.L;
+      for (const {bone,deg} of rig.data.reachPosture.leanBones)
+        angles.set(bone,angles.get(bone)! + weight * deg * choice.leanScale * choice.direction);
+    }
+  }
   const load = characterLoadAt(film, ci, frame, legs[0]!.L);
   if (load.loadRatio > 0) {
     for (const [b, deg] of load.boneOffsets) {
@@ -456,6 +467,7 @@ export function characterState(
       }
     });
   }
+  if (squat > 0) h -= squat;
   if (load.squatArt > 0) h -= load.squatArt;
   if (inter?.squatArt && inter.squatArt > 0) h -= inter.squatArt;
   const hFinal = h + clip.root[1];

@@ -1,3 +1,6 @@
+import { postureCandidates, type Posture } from '../motion/posture.ts';
+import { svgOutlinePoints } from '../core/outline.ts';
+import { segmentAt } from '../motion/props.ts';
 import { checkViewSwitch } from '../audit/view-switch.ts';
 /**
  * Film — tọa độ thế giới: px tại 1080p, y hướng LÊN, gốc ở giữa sàn; góc độ, dương = ngược chiều kim đồng hồ.
@@ -300,7 +303,10 @@ export const FilmSchema = z
   .strict();
 
 export type FilmData = z.output<typeof FilmSchema>;
+type ReachKey = Extract<ActionClip['channels'][number],{prop:'reach'}>['keys'];
+type ReachChoice = Posture & { direction: number; keys: ReachKey[] };
 export interface Film {
+  postures?: ReadonlyMap<number, ReachChoice>;
   data: FilmData;
   /** Asset đã phân giải (id → asset) cho layers và props. */
   assets: ReadonlyMap<string, Asset & { packId: string }>;
@@ -635,7 +641,8 @@ export function validateFilm(
 
   const film: Film = { data: f, assets, packs, rigs, clips };
   try {
-    return checkFilm(film, f, N);
+    const choices = selectPostures(film);
+    return checkFilm(choices.size ? {...film,postures:choices} : film, f, N);
   } catch (e) {
     // Film bị từ chối: thu hồi world vật lý đang mô phỏng dở (nếu có) trước khi ném lỗi.
     disposeWorld(film);
@@ -874,4 +881,59 @@ function hint(film: Film, ci: number, kind: 'walks' | 'timeline', index: number)
   }
   const what = kind === 'walks' ? `film.walks[${index}]` : `film.timeline[${index}] (${(item as { clip: string }).clip})`;
   return `; ${what} minimum ${hi} frames (now ${cur}) at gait + bone limits`;
+}
+
+/** Resolve the whole reach interval once. Sampling never depends on previous seeks. */
+function selectPostures(film: Film) {
+  const choices = new Map<number,ReachChoice>();
+  const data = film.data;
+  for (const [index,item] of data.timeline.entries()) {
+    const ci = data.characters.findIndex(c => c.id === item.character);
+    const c = data.characters[ci]!, rig = film.rigs.get(c.pack)!;
+    const spec = rig.data.reachPosture;
+    if (!spec) continue;
+    const clip = film.clips.get(c.pack)!.get(item.clip)!;
+    const reach = clip.channels.find(ch => ch.prop === 'reach' && 'role' in ch.target && !ch.target.offset && !ch.target.clear);
+    if (reach?.prop !== 'reach' || !('role' in reach.target)) continue;
+    const role = reach.target.role;
+    const p = data.props.find(p => p.id === item.bind.roles?.[role]);
+    if (!p) continue;
+    const place = reach.target.at === 'place' ? item.bind.place : undefined;
+    const surface = place?.surface ?? p.on;
+    if (surface !== c.on) continue;
+    const frame = item.start + Math.round((clip.events.find(e => e.type === 'grip' || e.type === 'release')?.t ?? 0.5)*(item.durationFrames-1));
+    const seg = segmentAt(film,p.id,Math.max(0,frame-1));
+    if (!place && (seg.drop || seg.placed || seg.holders.length)) continue;
+    const targetX = place?.x ?? p.x;
+    const state = characterState(film,ci,Math.max(0,item.start-1));
+    const dx = targetX-state.root[0];
+    const direction = Math.sign(dx * state.fx) || 1;
+    const asset = film.assets.get(p.asset)!;
+    const edge = (side:number,points:number[]) => Math.max(...points.map(v=>v*side));
+    const propHalf = edge(-Math.sign(dx)||1,svgOutlinePoints(asset.absPath).map(([x])=>(x-asset.pivot[0])*p.scale));
+    const minDx = propHalf + Math.max(...rig.data.ground.map(g=>{
+      const bone = rig.data.contacts[g]!.bone;
+      const skin = rig.data.characters.find(a=>a.id===c.character)!.skin[bone]!;
+      const foot = film.packs.get(c.pack)!.assets.get(skin.default)!;
+      const anchor = foot.anchors[rig.data.contacts[g]!.anchor]!;
+      return (contactWorld(film,ci,item.start,g,state)[0]-state.root[0])*direction*state.fx +
+        edge(direction,svgOutlinePoints(foot.absPath).map(([x])=>(x-anchor[0])*c.scale));
+    }));
+    let last = 'shoe clearance';
+    let found = false;
+    if (Math.abs(dx)>minDx) for (const posture of postureCandidates(spec)) {
+      choices.set(index,{...posture,direction,keys:clip.channels.flatMap(ch => ch.prop==='reach' && 'role' in ch.target && ch.target.role===role ? [ch.keys] : [])});
+      const trial = {...film,postures:new Map(choices)};
+      try {
+        const bad = motionFault(trial,ci,item.start-1,item.start+item.durationFrames);
+        if (!bad) { found=true; break; }
+        if (!['IK_UNREACHABLE','ACTION_LIMIT_EXCEEDED','ACTION_SPEED_EXCEEDED'].includes(bad.code))
+          fail(bad.code,bad.path,bad.detail);
+        last = bad.path+' '+bad.detail;
+      } finally { disposeWorld(trial); }
+    }
+    if (!found) fail('REACH_INFEASIBLE','film.timeline['+index+']',
+      `dx=${Math.abs(dx).toFixed(2)} px needs >${minDx.toFixed(2)} px clearance, lean tried up to ${Math.max(...spec.leanScales)*Math.abs(spec.leanBones[0]!.deg)}°, squat up to ${Math.max(...spec.squatRatios)} leg lengths. ${last}`);
+  }
+  return choices;
 }

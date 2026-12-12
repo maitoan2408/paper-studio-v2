@@ -254,6 +254,11 @@ const RigSchema = z
     handTransition: HandTransitionSchema.optional(),
     followThrough: FollowThroughSchema.optional(),
     gait: GaitSchema.optional(),
+    reachPosture: z.object({
+      squatRatios: z.array(z.number().min(0).max(0.6)).min(1).max(12),
+      leanScales: z.array(z.number().min(0).max(2)).min(1).max(6),
+      leanBones: z.array(BalanceBoneSchema).min(1),
+    }).strict().optional(),
     /** Hợp đồng mang tải & đối trọng tư thế (M3 mở rộng đợt 4, tùy chọn). */
     carry: CarrySpecSchema.optional(),
     /** Hợp đồng đẩy/kéo, va chạm & thăng bằng đa đoạn (M3 mở rộng đợt 5, tùy chọn). */
@@ -375,6 +380,8 @@ export function validateRig(raw: unknown, pack: ArtPack): Rig {
   const characters = new Map<string, CharacterInfo>();
   for (const ch of data.characters) characters.set(ch.id, validateCharacter(ch, data, bones, order, pack));
   const rig = { data, order, characters };
+  if (data.reachPosture && !data.gait) fail('RIG_SCHEMA','reachPosture','requires leg gait');
+  for (const b of data.reachPosture?.leanBones ?? []) if (!bones.has(b.bone)) fail('RIG_SCHEMA','reachPosture.leanBones',b.bone);
   validateViews(rig, pack);
   return rig;
 }
