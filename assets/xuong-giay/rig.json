@@ -382,6 +382,100 @@
         "three-quarter",
         "side"
       ]
+    },
+    {
+      "id": "minh",
+      "skin": {
+        "pelvis": {
+          "default": "tam-pelvis",
+          "variants": {
+            "three-quarter": "tam-pelvis-tq",
+            "side": "tam-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "tam-torso",
+          "variants": {
+            "three-quarter": "tam-torso-tq",
+            "side": "tam-torso-side"
+          }
+        },
+        "head": {
+          "default": "minh-head",
+          "variants": {
+            "side": "minh-head-side",
+            "three-quarter": "minh-head-tq"
+          }
+        },
+        "upper-arm.l": {
+          "default": "tam-uarm"
+        },
+        "forearm.l": {
+          "default": "tam-farm"
+        },
+        "hand.l": {
+          "default": "tam-hand",
+          "variants": {
+            "relaxed": "tam-hand-relaxed",
+            "open": "tam-hand-open",
+            "point": "tam-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "tam-uarm"
+        },
+        "forearm.r": {
+          "default": "tam-farm"
+        },
+        "hand.r": {
+          "default": "tam-hand",
+          "variants": {
+            "relaxed": "tam-hand-relaxed",
+            "open": "tam-hand-open",
+            "point": "tam-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "minh-thigh"
+        },
+        "shin.l": {
+          "default": "tam-shin"
+        },
+        "foot.l": {
+          "default": "tam-foot"
+        },
+        "thigh.r": {
+          "default": "minh-thigh"
+        },
+        "shin.r": {
+          "default": "tam-shin"
+        },
+        "foot.r": {
+          "default": "tam-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
     }
   ],
   "ik": {

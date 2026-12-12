@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "id": "m1-cast",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 144
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "xuong-giay",
+      "version": "0.1.0",
+      "manifestSha256": "0299e6fdbecd3373217f1cfc70d4d649fad2f390777fde89059ceaba4b321f33"
+    }
+  ],
+  "world": {
+    "gravity": 9.81,
+    "pxPerMeter": 140
+  },
+  "stage": {
+    "layers": [
+      {
+        "id": "sky",
+        "asset": "sky",
+        "x": 0,
+        "y": -260,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 20
+      },
+      {
+        "id": "sun",
+        "asset": "sun",
+        "x": -400,
+        "y": 560,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 15
+      },
+      {
+        "id": "hills-far",
+        "asset": "hills-far",
+        "x": -100,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 8,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 10,
+          "opacity": 0.25
+        }
+      },
+      {
+        "id": "hills-mid",
+        "asset": "hills-mid",
+        "x": 150,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 4,
+        "shadow": {
+          "dx": 6,
+          "dy": -8,
+          "blur": 12,
+          "opacity": 0.3
+        }
+      },
+      {
+        "id": "hills-near",
+        "asset": "hills-near",
+        "x": -80,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 2,
+        "shadow": {
+          "dx": 7,
+          "dy": -9,
+          "blur": 12,
+          "opacity": 0.35
+        }
+      },
+      {
+        "id": "ground",
+        "asset": "ground",
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 1,
+        "shadow": {
+          "dx": 0,
+          "dy": -10,
+          "blur": 14,
+          "opacity": 0.3
+        }
+      }
+    ],
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1300,
+        "x1": 1300,
+        "friction": 0.85
+      }
+    ],
+    "contactShadows": {
+      "fill": "#1a1410",
+      "opacity": 0.32,
+      "radiusScale": 1
+    }
+  },
+  "props": [],
+  "characters": [
+    {
+      "character": "tam",
+      "pack": "xuong-giay",
+      "id": "tam",
+      "rig": "biped-demo",
+      "scale": 1.15,
+      "x": -465,
+      "facing": "right",
+      "depth": 1,
+      "on": "floor"
+    },
+    {
+      "character": "lan",
+      "pack": "xuong-giay",
+      "id": "lan",
+      "rig": "biped-demo",
+      "scale": 1.15,
+      "x": 0,
+      "facing": "right",
+      "depth": 1,
+      "on": "floor"
+    },
+    {
+      "character": "minh",
+      "pack": "xuong-giay",
+      "id": "minh",
+      "rig": "biped-demo",
+      "scale": 1.15,
+      "x": 465,
+      "facing": "left",
+      "depth": 1,
+      "on": "floor"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": 0,
+        "y": 235,
+        "zoom": 1.3
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "clip": "idle-breath",
+      "character": "tam",
+      "start": 0,
+      "durationFrames": 144,
+      "bind": {}
+    },
+    {
+      "clip": "wave",
+      "character": "tam",
+      "start": 62,
+      "durationFrames": 80,
+      "bind": {
+        "active": "l"
+      },
+      "layer": 1
+    },
+    {
+      "clip": "idle-breath",
+      "character": "lan",
+      "start": 0,
+      "durationFrames": 144,
+      "bind": {}
+    },
+    {
+      "clip": "wave",
+      "character": "lan",
+      "start": 62,
+      "durationFrames": 80,
+      "bind": {
+        "active": "r"
+      },
+      "layer": 1
+    },
+    {
+      "clip": "idle-breath",
+      "character": "minh",
+      "start": 0,
+      "durationFrames": 144,
+      "bind": {}
+    },
+    {
+      "clip": "wave",
+      "character": "minh",
+      "start": 62,
+      "durationFrames": 80,
+      "bind": {
+        "active": "l"
+      },
+      "layer": 1
+    }
+  ],
+  "walks": [
+    {
+      "character": "tam",
+      "start": 12,
+      "toX": -369,
+      "durationFrames": 48
+    },
+    {
+      "character": "lan",
+      "start": 12,
+      "toX": 96,
+      "durationFrames": 48
+    },
+    {
+      "character": "minh",
+      "start": 12,
+      "toX": 369,
+      "durationFrames": 48
+    }
+  ],
+  "turns": [],
+  "physics": []
+}

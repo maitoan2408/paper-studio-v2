@@ -505,6 +505,62 @@
       "modifications": null,
       "attribution": null,
       "licenseFile": null
+    },
+    {
+      "assetId": "minh-head",
+      "assetSha256": "482c5a3912e825266f0b03bb76f0ee61406c65ad9d88f7c41b189b26271e4fd2",
+      "source": null,
+      "creator": null,
+      "license": null,
+      "reviewStatus": "pending",
+      "sourceUrl": null,
+      "sourceCommit": null,
+      "originalSha256": null,
+      "modifications": null,
+      "attribution": null,
+      "licenseFile": null
+    },
+    {
+      "assetId": "minh-head-tq",
+      "assetSha256": "672455bcc8226e64263c73b5663726d7398b9c90854edb53c5119e9915ade6b1",
+      "source": null,
+      "creator": null,
+      "license": null,
+      "reviewStatus": "pending",
+      "sourceUrl": null,
+      "sourceCommit": null,
+      "originalSha256": null,
+      "modifications": null,
+      "attribution": null,
+      "licenseFile": null
+    },
+    {
+      "assetId": "minh-head-side",
+      "assetSha256": "8864344c7597f1ee1f52afed7b99bf82f786dc7c2d79c96b27a00f5ac470d448",
+      "source": null,
+      "creator": null,
+      "license": null,
+      "reviewStatus": "pending",
+      "sourceUrl": null,
+      "sourceCommit": null,
+      "originalSha256": null,
+      "modifications": null,
+      "attribution": null,
+      "licenseFile": null
+    },
+    {
+      "assetId": "minh-thigh",
+      "assetSha256": "78afbc396ebf2f52105b31ccbdff4184510fcabbf9df1a312629fd4dcc59c9fc",
+      "source": null,
+      "creator": null,
+      "license": null,
+      "reviewStatus": "pending",
+      "sourceUrl": null,
+      "sourceCommit": null,
+      "originalSha256": null,
+      "modifications": null,
+      "attribution": null,
+      "licenseFile": null
     }
   ]
 }

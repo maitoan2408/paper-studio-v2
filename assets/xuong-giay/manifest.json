@@ -764,6 +764,63 @@
       },
       "category": "hand",
       "sha256": "c9a6639c5a21d22c3e3b2d1297408f73cf29b8198c9f07421c1a8d8607dade65"
+    },
+    {
+      "id": "minh-head",
+      "file": "head/minh-head.svg",
+      "width": 128,
+      "height": 136,
+      "pivot": [
+        64,
+        130
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "482c5a3912e825266f0b03bb76f0ee61406c65ad9d88f7c41b189b26271e4fd2"
+    },
+    {
+      "id": "minh-head-tq",
+      "file": "head/minh-head-tq.svg",
+      "width": 128,
+      "height": 136,
+      "pivot": [
+        64,
+        130
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "672455bcc8226e64263c73b5663726d7398b9c90854edb53c5119e9915ade6b1"
+    },
+    {
+      "id": "minh-head-side",
+      "file": "head/minh-head-side.svg",
+      "width": 128,
+      "height": 136,
+      "pivot": [
+        64,
+        130
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "8864344c7597f1ee1f52afed7b99bf82f786dc7c2d79c96b27a00f5ac470d448"
+    },
+    {
+      "id": "minh-thigh",
+      "file": "body/minh-thigh.svg",
+      "width": 44,
+      "height": 124,
+      "pivot": [
+        22,
+        22
+      ],
+      "anchors": {
+        "knee": [
+          22,
+          101
+        ]
+      },
+      "category": "body",
+      "sha256": "78afbc396ebf2f52105b31ccbdff4184510fcabbf9df1a312629fd4dcc59c9fc"
     }
   ]
 }
