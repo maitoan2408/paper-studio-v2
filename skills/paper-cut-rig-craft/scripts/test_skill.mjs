@@ -1748,14 +1748,17 @@ try {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path d="M8 32 C12 12 48 12 52 32 Z" fill="#8b5a2b"/><path d="M4 32 Q30 26 56 32 Q30 37 4 32 Z" fill="#5c3a1e"/><path d="M14 24 Q30 18 46 24" stroke="#f5deb3" stroke-width="1.5" fill="none"/></svg>',
     );
     const userLibOut = join(workDir, 'imported-lib');
-    const imp = runNode(LIB_CLI, ['import', '--svg', rawSvgPath, '--id', 'artist-hat', '--family', 'garments', '--category', 'head', '--out-dir', userLibOut]);
+    const origin = ['--creator','Test artist','--source-url','https://example.org/hat','--license','CC0-1.0'];
+    const missing = runNode(LIB_CLI, ['import','--svg',rawSvgPath,'--id','unknown','--family','props','--out-dir',userLibOut]);
+    assert.match(missing.stderr, /PROVENANCE_FIELD_MISSING/);
+    const imp = runNode(LIB_CLI, ['import', ...origin, '--svg', rawSvgPath, '--id', 'artist-hat', '--family', 'garments', '--category', 'head', '--out-dir', userLibOut]);
     assert.equal(imp.status, 0, `library_cli import failed: ${imp.stderr}\n${imp.stdout}`);
     assert.ok(existsSync(join(userLibOut, 'garments', 'artist-hat.json')), 'imported component JSON must be written');
 
     // Unsafe SVG import must fail closed
     const evilSvgPath = join(workDir, 'evil.svg');
     writeFileSync(evilSvgPath, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><script>alert(1)</script><circle cx="20" cy="20" r="10" fill="#f00"/></svg>');
-    const impBad = runNode(LIB_CLI, ['import', '--svg', evilSvgPath, '--id', 'evil-prop', '--family', 'props', '--out-dir', userLibOut]);
+    const impBad = runNode(LIB_CLI, ['import', ...origin, '--svg', evilSvgPath, '--id', 'evil-prop', '--family', 'props', '--out-dir', userLibOut]);
     assert.equal(impBad.status, 1, 'unsafe SVG import must fail closed');
     assert.equal(existsSync(join(userLibOut, 'props', 'evil-prop.json')), false, 'must not write unsafe imported asset');
   });

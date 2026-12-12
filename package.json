@@ -10,13 +10,15 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/render/page/tsconfig.json",
     "test": "node --test \"src/**/*.test.ts\"",
     "validate": "node src/cli/validate.ts",
-    "verify": "npm run typecheck && npm test && npm run validate",
+    "verify": "npm run typecheck && npm test && npm run validate && npm run check:provenance",
     "render": "node src/cli/render.ts",
     "audit": "node src/cli/audit.ts",
     "check:renderer": "node src/cli/check-renderer.ts",
     "sheet": "node src/cli/sheet.ts",
     "check:bake": "node src/cli/check-bake.ts",
-    "shard:films": "node src/cli/shard-films.ts"
+    "shard:films": "node src/cli/shard-films.ts",
+    "check:provenance": "node src/cli/check-provenance.ts",
+    "credits": "node src/cli/credits.ts"
   },
   "dependencies": {
     "@dimforge/rapier2d-deterministic-compat": "0.21.0",
