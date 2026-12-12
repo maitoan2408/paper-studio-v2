@@ -556,7 +556,8 @@
           "landDeg": 24
         }
       ]
-    }
+    },
+    "view": "side"
   },
   "carry": {
     "maxOneHandKg": 6.0,
@@ -639,6 +640,12 @@
         0.6,
         1
       ]
+    },
+    "jointLimits": {
+      "torso": {
+        "min": -15,
+        "max": 15
+      }
     }
   },
   "nearSide": "r",

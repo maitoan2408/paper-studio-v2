@@ -23,6 +23,16 @@
         }
       ],
       "bend": "flip"
+    },
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "front"
+        }
+      ]
     }
   ],
   "events": [],

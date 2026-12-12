@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "assist-grip",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "prop": "reach",
+      "contact": "grip.@active",
+      "target": {
+        "bone": "pelvis",
+        "anchor": "carry.l"
+      },
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": 0,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.35,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 0.6,
+          "v": 1,
+          "ease": "inOutSine"
+        },
+        {
+          "t": 1,
+          "v": 0,
+          "ease": "inOutSine"
+        }
+      ],
+      "bend": "rig"
+    },
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "side"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "grip",
+      "contact": "grip.@active",
+      "target": "item",
+      "t": 0.37
+    },
+    {
+      "type": "release",
+      "contact": "grip.@active",
+      "t": 0.55
+    }
+  ],
+  "requires": {
+    "hands": [
+      "hand.@active"
+    ],
+    "props": [
+      {
+        "role": "item",
+        "anchors": [
+          "grip"
+        ]
+      }
+    ]
+  }
+}

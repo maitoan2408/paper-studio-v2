@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "carry-profile",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "prop": "reach",
+      "contact": "grip.@active",
+      "target": {
+        "bone": "pelvis",
+        "anchor": "carry.@active"
+      },
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": 1,
+          "ease": "linear"
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ],
+      "bend": "flip"
+    },
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "side"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {
+    "hands": [
+      "hand.@active"
+    ]
+  }
+}
