@@ -10,7 +10,7 @@ import { fail } from '../core/errors.ts';
 import { loadArtPack, type ArtPack } from '../schema/art-pack.ts';
 import { loadPackMotion, validateFilm, type Film } from '../schema/film.ts';
 import { validateAction, type ActionClip } from '../schema/action.ts';
-import { validateRig, type Rig } from '../schema/rig.ts';
+import type { Rig } from '../schema/rig.ts';
 import { activeItems } from '../motion/timeline.ts';
 import { characterState } from '../motion/character.ts';
 import { sampleFrame, spriteToScreen, type SceneFrame } from '../scene/sample.ts';
@@ -53,24 +53,6 @@ export function splitVariants(rig: Rig, character: string, variants: Record<stri
     else missing.push(`${bone}:${v}`);
   }
   return { used, missing };
-}
-
-/**
- * validateAction đòi MỌI nhân vật của rig có variant mà clip dùng. Variant mẫu M1a mới có cho một nhân vật (Tam),
- * nên riêng cho sheet: bản rig tạm trong bộ nhớ, nhân vật khác trỏ variant còn thiếu về asset default của CHÍNH họ.
- * Clip sheet chỉ gắn vào nhân vật được chụp, nên alias không bao giờ hiện ra. Engine/validator thật không đổi.
- */
-function sheetRig(rig: Rig, pack: ArtPack, character: string, variants: Record<string, string>): Rig {
-  const raw = structuredClone(rig.data) as { characters: { id: string; skin: Record<string, { default: string; variants?: Record<string, string> }> }[] };
-  for (const c of raw.characters) {
-    if (c.id === character) continue;
-    for (const [bone, v] of Object.entries(variants)) {
-      const skin = c.skin[bone];
-      if (!skin || v === 'default' || skin.variants?.[v]) continue;
-      skin.variants = { ...(skin.variants ?? {}), [v]: skin.default };
-    }
-  }
-  return validateRig(raw, pack);
 }
 
 function sheetClip(rig: Rig, angles: Record<string, number>, variants: Record<string, string>): ActionClip {
@@ -116,8 +98,7 @@ export function buildPanel(panel: SheetPanel, overrides: ReadonlyMap<string, str
     if (src.frame >= raw.output.durationFrames) fail('SHEET_FRAME', src.film, `frame ${src.frame} >= ${raw.output.durationFrames}`);
     const { used, missing } = splitVariants(set.rigs.get(ch.pack)!, ch.character, panel.variants);
     if (Object.keys(used).length > 0) {
-      const rig = sheetRig(set.rigs.get(ch.pack)!, set.packs.get(ch.pack)!, ch.character, used);
-      set.rigs.set(ch.pack, rig);
+      const rig = set.rigs.get(ch.pack)!;
       set.clips.get(ch.pack)!.set(SHEET_CLIP, sheetClip(rig, {}, used));
       // Variant áp SUỐT phim (không có frame chuyển): đổi variant thân/hông giữa chừng làm anchor vai/hông nhảy → IK
       // nhảy góc (ACTION_SPEED_EXCEEDED) — chuyển variant mượt là việc của M1b. Validator vì vậy kiểm luôn anchor mới
@@ -132,8 +113,7 @@ export function buildPanel(panel: SheetPanel, overrides: ReadonlyMap<string, str
   const base = set.rigs.get(pose.pack);
   if (!base) return fail('SHEET_PACK', pose.pack, 'pack has no rig');
   const { used, missing } = splitVariants(base, panel.character, panel.variants);
-  const rig = sheetRig(base, set.packs.get(pose.pack)!, panel.character, used);
-  set.rigs.set(pose.pack, rig);
+  const rig = base;
   set.clips.get(pose.pack)!.set(SHEET_CLIP, sheetClip(rig, pose.angles, used));
   const raw = {
     schemaVersion: 1,

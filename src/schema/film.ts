@@ -10,10 +10,10 @@ import { fail, parseWith, readJsonFile, StudioError } from '../core/errors.ts';
 import { EASING_NAMES } from '../motion/easing.ts';
 import { characterState, contactWorld } from '../motion/character.ts';
 import { groundOf, rigLegLength, walkSegments } from '../motion/walk.ts';
-import { usesActive } from '../motion/timeline.ts';
+
 import { checkHeldAboveSurface, checkPlacements, checkLiftClearance, checkProps, propTimeline } from '../motion/props.ts';
 import { checkCarryLoads, checkCarryObstacles } from '../motion/load.ts';
-import { validateAction, type ActionClip } from './action.ts';
+import { usesActive, capabilityGaps, validateAction, type ActionClip } from './action.ts';
 import { checkPickups, dropBake, disposeWorld } from '../physics/drop.ts';
 import { interactionBake, interactionWorld, isInteractionSpecValid, isRagdollFrame } from '../physics/interact.ts';
 import { checkFallingProps } from '../physics/hits.ts';
@@ -270,7 +270,7 @@ export type PushPullSpec = z.output<typeof PushPullInteraction>;
 export type ImpactSpec = z.output<typeof ImpactInteraction>;
 export type InteractionSpec = z.output<typeof Interaction>;
 
-const FilmSchema = z
+export const FilmSchema = z
   .object({
     schemaVersion: z.literal(1),
     id: Id,
@@ -459,6 +459,8 @@ export function validateFilm(
     if (clip.rig !== c.rig) fail('FILM_UNKNOWN_REF', `${where}.clip`, `clip rig "${clip.rig}" != character rig "${c.rig}"`);
     const needsSide = usesActive(clip);
     if (needsSide && !t.bind.active) fail('ACTION_PRECONDITION', `${where}.bind.active`, `clip "${t.clip}" needs a hand (l|r)`);
+    const gaps = capabilityGaps(rigs.get(c.pack)!, c.character, clip, t.bind.active);
+    if (gaps.length) fail('ACTION_CAPABILITY_MISSING', where + ' (' + t.clip + ')', gaps.join(', '));
     for (const need of clip.requires.props ?? []) {
       const propId = t.bind.roles?.[need.role];
       const p = propId === undefined ? undefined : props.get(propId);

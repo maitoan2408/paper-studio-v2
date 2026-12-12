@@ -114,7 +114,7 @@ export function validateAction(raw: unknown, rig: Rig): ActionClip {
       if ((ch.prop === 'rootX' || ch.prop === 'rootY') && bone !== root) {
         fail('ACTION_UNKNOWN_BONE', `${where}.bone`, `${ch.prop} only applies to root bone "${root}"`);
       }
-      if (ch.prop === 'variant') for (const k of ch.keys) requireVariant(rig, bone, k.v, `${where}.keys`);
+
     }
   });
 
@@ -146,15 +146,36 @@ export function validateAction(raw: unknown, rig: Rig): ActionClip {
       }
     }
   }
-  return a;
-}
-
-/** Variant phải có ở MỌI nhân vật dùng rig này (`default` luôn có). */
-function requireVariant(rig: Rig, bone: string, variant: string, where: string): void {
-  if (variant === 'default') return;
-  for (const ch of rig.data.characters) {
-    if (!ch.skin[bone]?.variants?.[variant]) {
-      fail('ACTION_UNKNOWN_VARIANT', where, `character "${ch.id}" has no variant "${variant}" for bone "${bone}"`);
+  const reasons: string[] = [];
+  for (const c of rig.data.characters) {
+    for (const side of usesActive(a) ? rig.data.sides : [undefined]) {
+      const missing = capabilityGaps(rig, c.id, a, side);
+      if (!missing.length) return a;
+      reasons.push(c.id + '/' + (side ?? 'none') + ': ' + missing.join(', '));
     }
   }
+  return fail('ACTION_UNSATISFIABLE', a.id, reasons.join(' | '));
+}
+
+export function usesActive(clip: ActionClip): boolean {
+  return JSON.stringify(clip).includes('.@active');
+}
+
+/** All requirements must hold for this exact binding. Environment checks belong to validateFilm. */
+export function capabilityGaps(rig: Rig, id: string, clip: ActionClip, side?: 'l' | 'r'): string[] {
+  const c = rig.data.characters.find(x => x.id === id)!;
+  const gaps = new Set<string>();
+  if (!side && usesActive(clip)) return ['bind.active required'];
+  const ref = (name: string) => side ? resolve(name, side) : name;
+  for (const hand of clip.requires.hands ?? []) if (!c.skin[ref(hand)]) gaps.add('missing hand ' + ref(hand));
+  for (const contact of clip.requires.contacts ?? []) if (!rig.data.contacts[ref(contact)]) gaps.add('missing contact ' + ref(contact));
+  for (const ch of clip.channels) {
+    if (ch.prop !== 'variant') continue;
+    const bone = ref(ch.bone);
+    const variants = ['default', ...Object.keys(c.skin[bone]?.variants ?? {}).sort()];
+    for (const k of ch.keys) if (!variants.includes(k.v)) {
+      gaps.add(`character "${id}" has no variant "${k.v}" for bone "${bone}", available: ${variants.join(', ')}`);
+    }
+  }
+  return [...gaps];
 }

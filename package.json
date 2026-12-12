@@ -18,7 +18,8 @@
     "check:bake": "node src/cli/check-bake.ts",
     "shard:films": "node src/cli/shard-films.ts",
     "check:provenance": "node src/cli/check-provenance.ts",
-    "credits": "node src/cli/credits.ts"
+    "credits": "node src/cli/credits.ts",
+    "capabilities": "node src/cli/capabilities.ts"
   },
   "dependencies": {
     "@dimforge/rapier2d-deterministic-compat": "0.21.0",

@@ -8,7 +8,7 @@
  */
 import { fail } from '../core/errors.ts';
 import type { V2 } from '../core/space.ts';
-import type { ActionClip } from '../schema/action.ts';
+import { usesActive, type ActionClip } from '../schema/action.ts';
 import type { Film } from '../schema/film.ts';
 import { ease, type EasingName } from './easing.ts';
 
@@ -40,10 +40,6 @@ export function keyStep(keys: readonly Key<string>[], t: number): string {
   let i = 0;
   while (i + 1 < keys.length && keys[i + 1]!.t <= t) i++;
   return keys[i]!.v;
-}
-
-export function usesActive(clip: ActionClip): boolean {
-  return JSON.stringify([clip.channels.map((c) => (c.prop === 'reach' ? c.contact : c.bone)), clip.events.map((e) => e.contact), clip.requires]).includes('@active');
 }
 
 export function clipFor(film: Film, packId: string, clipId: string): ActionClip {

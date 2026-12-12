@@ -201,7 +201,7 @@ test('a clip can be used by one character on one side only', () => {
     channels:[{bone:'hand.@active',prop:'variant',mode:'absolute',keys:[{t:0,v:'test'}]}]},rig);
   const clips = new Map(f.clips);
   clips.set('xuong-giay',new Map([[clip.id,clip]]));
-  const bind = (id: string, active: string) => validateFilm({...f.data, walks:[], turns:[], physics:undefined,
+  const bind = (id: string, active: string) => validateFilm({...f.data, walks:[], turns:[], physics:[],
     timeline:[{character:id,clip:clip.id,bind:{active},start:0,durationFrames:10}]},f.packs,f.rigs,clips);
   bind(a!.id,'l');
   assert.throws(() => bind(a!.id,'r'),code('ACTION_CAPABILITY_MISSING'));
