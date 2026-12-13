@@ -222,6 +222,16 @@
           "v": 0
         }
       ]
+    },
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "front"
+        }
+      ]
     }
   ],
   "events": [

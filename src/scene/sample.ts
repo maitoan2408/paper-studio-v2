@@ -163,20 +163,38 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
     const paper = Math.abs(st.fx);
     // Đồ đang cầm: vẽ trong lượt của người cầm, ngay TRƯỚC sprite xương chứa contact đang nắm
     // (đồ đè lên thân/cánh tay nhưng nằm dưới bàn tay), chiếu ở depth của người cầm để bám tay khi parallax.
-    const held = new Map<string, Sprite[]>();
+    const zAt = (bone:string, state:typeof st, base:number) => {
+      if (!state.view) return base;
+      const z = rig.data.views!.list[state.view]!.z;
+      const side = bone.match(/^(.+)\.([lr])$/);
+      if (!side) return z[bone] ?? base;
+      const near = (side[2] === rig.data.nearSide) === (state.fx > 0);
+      const override = state.layers?.get(bone);
+      if (override && override !== 'default') return z[side[1]+'@'+override] ?? base;
+      return z[bone] ?? z[side[1]+'@'+(near ? 'near' : 'far')] ?? base;
+    };
+    const layers = parts.map(part => ({z:zAt(part.bone,st,part.z), order:part.order, part}));
+    const held: {z:number; order:number; sprite:Sprite}[] = [];
     for (const p of film.data.props) {
-      // Đang cầm → trong lượt của người cầm. Đang/đã rơi tự do → giữ đúng chỗ đó trong lượt của người vừa buông
-      // (vật rơi từ mặt phẳng trước thân, không "nhảy" ra sau chân lúc buông).
       const seg = segmentAt(film, p.id, frame);
       const h = heldBy(p.id) ?? seg.releasedBy;
       if (!h || h.ci !== ci) continue;
-      const bone = rig.data.contacts[h.contact]!.bone;
-      held.set(bone, [...(held.get(bone) ?? []), ...flat(p, true, c.depth)]);
+      const released = st.view && !seg.holders.length && seg.from > 0;
+      const state = released ? characterState(film,ci,seg.from-1) : st;
+      const grips = released ? segmentAt(film,p.id,seg.from-1).holders : seg.holders;
+      const candidates = st.view && grips.length ? grips.filter(g => g.ci === ci) : [h];
+      const best = candidates.map(g => {
+        const part = parts.find(b => b.bone === rig.data.contacts[g.contact]!.bone)!;
+        return {z:zAt(part.bone,state,part.z),order:part.order-0.5};
+      }).sort((a,b) => b.z-a.z || b.order-a.order)[0]!;
+      // Freeze draw order only. A placed prop belongs to its own parallax plane.
+      held.push({...best,sprite:flat(p,true,released && seg.placed ? p.depth : c.depth)[0]!});
     }
-    return parts
-      .slice()
-      .sort((a, b) => a.z - b.z || a.order - b.order)
-      .flatMap((part): Sprite[] => {
+    return [...layers,...held]
+      .sort((a,b) => a.z-b.z || a.order-b.order)
+      .map((entry): Sprite => {
+        if ('sprite' in entry) return entry.sprite;
+        const {part} = entry;
         const { sx, sy, zoomL } = project(st.root[0] + st.fx * part.pos[0] * c.scale, st.root[1] + part.pos[1] * c.scale, c.depth);
         const worldAngle = sign * part.angle; // lật gương: góc đổi dấu, art lật ngang
         const own: Sprite = {
@@ -188,7 +206,7 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
           scaleX: sign * c.scale * zoomL * (st.squash.get(part.bone) ?? 1),
           ...(paper < 1 ? { paperX: paper } : {}),
         };
-        return [...(held.get(part.bone) ?? []), own];
+        return own;
       });
   };
 

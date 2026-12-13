@@ -20,7 +20,7 @@
     "id": "lan-walk-forward",
     "type": "moveTo",
     "character": "lan",
-    "toX": 140,
+    "toX": -40,
     "speed": 115
   },
   {

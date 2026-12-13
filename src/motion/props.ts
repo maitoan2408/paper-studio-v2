@@ -140,12 +140,19 @@ export function propTimeline(film: Film): Map<string, Segment[]> {
       pickedAt = undefined;
       placed = undefined;
     }
+    const actor = film.data.characters[e.ci]!;
+    const rig = film.rigs.get(actor.pack)!.data;
+    // A legacy placement remains in the stage pass until the actor opts into depth changes.
+    const layered = rig.views && (actor.view || rig.gait?.view || Object.keys(rig.views.list[rig.views.default]!.z).length ||
+      film.data.timeline.some(t => t.character === actor.id && film.clips.get(actor.pack)?.get(t.clip)?.channels.some(k => k.prop === 'view' || k.prop === 'layer')));
     const seg: Segment = {
       from: e.frame,
       holders,
       rest,
       ...(placed ? { placed } : {}),
-      ...(drop ? { drop, releasedBy: last.holders[last.holders.length - 1]! } : {}),
+      ...(drop ? {drop} : {}),
+      ...(drop || (!holders.length && last.holders.length && layered)
+        ? {releasedBy: last.holders[last.holders.length-1]!} : {}),
       ...(picked ? { picked } : {}),
       ...(pickedAt ? { pickedAt } : {}),
     };
@@ -318,8 +325,10 @@ export function checkHeldAboveSurface(
   frame: number,
   hand: (ci: number, contact: string) => V2,
   surfaceFor?: (ci: number) => string,
+  onlyProp?: string,
 ): void {
   for (const p of film.data.props) {
+    if (onlyProp && onlyProp !== p.id) continue;
     const s = segmentAt(film, p.id, frame);
     if (s.holders.length === 0) continue;
     const owner = s.holders[s.holders.length - 1]!;

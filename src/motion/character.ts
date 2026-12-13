@@ -61,6 +61,8 @@ function activeFootActionLabel(
 }
 
 export interface CharacterState {
+  view?: string;
+  layers?: Map<string,string>;
   angles: Map<string, number>;
   variants: Map<string, string>;
   squash: Map<string, number>;
@@ -124,7 +126,14 @@ export function characterState(
   const c = film.data.characters[ci]!;
   const rig = film.rigs.get(c.pack)!;
   const pack = film.packs.get(c.pack)!;
-  const clip = characterPose(film, ci, frame);
+  let viewFrame = frame;
+  if (rig.data.views && !skipInteractions && interactionCharState(film,ci,frame)?.mode === 'fall') {
+    if (activeItems(film,ci,frame).some(a => a.clip.channels.some(k => k.prop === 'view')))
+      fail('VIEW_LOCKED_RAGDOLL',c.id,'move view change outside fall at frame '+frame);
+    while (viewFrame > 0 && interactionCharState(film,ci,viewFrame-1)?.mode === 'fall') viewFrame--;
+  }
+  const clip = characterPose(film, ci, frame, viewFrame);
+  const display = clip.view ? {view:clip.view, layers:clip.layers} : {};
   const angles = new Map(clip.angles);
 
   if (!rig.data.gait) {
@@ -133,7 +142,7 @@ export function characterState(
     const walk: WalkState = { rootX: c.x, fx: sign, stepPhase: 0 };
     const root: V2 = [c.x + sign * clip.root[0] * c.scale, T0.height(c.x) + (standingHeight(rig, pack, c.character) + clip.root[1]) * c.scale];
     applyReach(film, ci, frame, angles, clip.variants, root, sign, c.scale, ignorePoints);
-    return { angles, variants: clip.variants, squash: clip.squash, root, fx: sign, scale: c.scale, walk };
+    return { angles, ...display, variants: clip.variants, squash: clip.squash, root, fx: sign, scale: c.scale, walk };
   }
 
   const gait = rig.data.gait;
@@ -146,7 +155,7 @@ export function characterState(
     const fx = inter.fx ?? walk.fx;
     return {
       angles: new Map(inter.ragdoll.angles),
-      variants: clip.variants,
+      ...display, variants: clip.variants,
       squash: clip.squash,
       root: [inter.ragdoll.root[0], inter.ragdoll.root[1]],
       fx,
@@ -196,6 +205,17 @@ export function characterState(
   }
 
   // Đối trọng tư thế & tải trọng khi bê vật có khối lượng (Đợt 4 — hàm thuần, chỉ chạy khi rig có carry & film có massKg).
+  let squat = 0;
+  if (film.postures?.size && rig.data.reachPosture) {
+    for (const {index,t,w} of activeItems(film,ci,frame)) {
+      const choice = film.postures.get(index);
+      if (!choice) continue;
+      const weight = w * Math.min(1,choice.keys.reduce((sum,keys) => sum+keyValue(keys,t),0));
+      squat += weight * choice.squatRatio * legs[0]!.L;
+      for (const {bone,deg} of rig.data.reachPosture.leanBones)
+        angles.set(bone,angles.get(bone)! + weight * deg * choice.leanScale * choice.direction);
+    }
+  }
   const load = characterLoadAt(film, ci, frame, legs[0]!.L);
   if (load.loadRatio > 0) {
     for (const [b, deg] of load.boneOffsets) {
@@ -243,7 +263,7 @@ export function characterState(
     });
     const root: V2 = [jp.rootX + walk.fx * clip.root[0] * c.scale, jp.hipWorldY! + clip.root[1] * c.scale];
     applyReach(film, ci, frame, angles, clip.variants, root, walk.fx, c.scale, ignorePoints);
-    return { angles, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
+    return { angles, ...display, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
   }
 
   // Vị trí sole mục tiêu (local x), độ nhấc (local y trên mặt đỡ) và mặt đỡ dưới bàn chân (src/core/terrain.ts):
@@ -447,6 +467,7 @@ export function characterState(
       }
     });
   }
+  if (squat > 0) h -= squat;
   if (load.squatArt > 0) h -= load.squatArt;
   if (inter?.squatArt && inter.squatArt > 0) h -= inter.squatArt;
   const hFinal = h + clip.root[1];
@@ -541,7 +562,7 @@ export function characterState(
       }
     }
   }
-  return { angles, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
+  return { angles, ...display, variants: clip.variants, squash: clip.squash, root, fx: walk.fx, scale: c.scale, walk };
 }
 
 /**

@@ -1252,7 +1252,7 @@
         "legLowerR",
         "footR"
       ],
-      "sha256": "bf0d08f6bc8b575b3ca50e021a4829f3ac6ef248239bd0cc0404a5200d5f819f",
+      "sha256": "0e3d82a9ae79412648fb13c878d547591ad0f71bb7e8738dd3c9497b67d92a01",
       "description": "Modular 17-bone Biped storybook archetype aligned with paper-studio-v2 src/schema/rig.ts: overlap-cap joints, 3 torso/head angles, 4 hand states (open/grip/point/relaxed), facial expressions, canonical boneMapping, IK legs/arms with contacts, ground contacts, and cascading followThrough."
     },
     {

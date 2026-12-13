@@ -9,6 +9,12 @@ import { loadFilm } from '../schema/film.ts';
 import { sampleAll, sceneFramesSha256 } from '../render/render.ts';
 
 const GOLDEN: Record<string, string> = {
+  'm1-view-transition': '4da9a17a9d1f0e4891e4903e145ef0e8588e2b9718bbebd5ae512d5d390af4f4',
+  'm1-view-carry': 'ec8ed04a103664e0ca753dd50f9c7fa4c440d60fd50916ad524ed22a91acc08a',
+  'm1-plant-reskin': '7f8d1268d66e93beb6a2334b2162a2560c33f7d7ff35a37bdf386cdb7335e291',
+  'm1-low-place': '2b8b806292403e5223fcc9b2e56d6fdc757d508bf2e167a9edd6142610624aaa',
+  'm1-handover-reskin': '1551f7e6d648708f4a4ca10c0b0a25260af4cf222355cf3ea440a4d9a8c0c26e',
+  'm1-cast': '08cabf83f6c8ca8da8c2519ed405f6212b599ece64675b83656948e4554a6d66',
   'demo-greeting': 'f271276faff5bf91562cc930f93f1fa47054d1b884a23e2615b8ed2cd997ab9b',
   'm0-static': '3b7409d39b98b66755065448cadb7c929378b97b003beaff0da12fdc5c8edeb9',
   'm2-handover': '8fcb912a95b0e74b51c5f78a900a53caa594d242e518d2f314a83ae4441d4c1e',
@@ -32,18 +38,18 @@ const GOLDEN: Record<string, string> = {
   'm3-bridge-low': '51ea8a4a87c79974f6e6d486f80a285fe4885a03effbfa9bb686c695b9134229',
   'm3-bridge-high': '3dd2a1d5e00fb343e019daa7972308e22eedae410f3219350bc723825ddddbc4',
   // M3 mở rộng đợt 2: Đi → Chạy → Phanh (pha bay, nghiêng thân theo v/a, tay vung đối bên + trễ pha, quãng hãm ma sát) — phim mới, không đổi golden cũ.
-  'm3-run-stop': '47a4fb8c18688cc0d156e3f9b411ed5e604e1a18845de5fd91799c52c92a3816',
-  'm3-walk-vs-run': 'f1e855c6ed132a01071a071eb20fb080002038135a9c24b0a579bbe28f97f686',
+  'm3-run-stop': '9c68b9187c7fbfd62c7ecc534062b635df91f344d77719c3d448d684cbc01fe6',
+  'm3-walk-vs-run': '25b55deb66af93b9ceffbc0737250740f531fb8178bc00bd4ab1357f1824aed8',
   // M3 mở rộng đợt 3: Nhảy đạn đạo qua khe lên bậc + trượt mép mất trụ rơi xuống sàn dưới + bóng tiếp xúc động — phim mới, không đổi golden cũ.
   // Tinh chỉnh thị giác: tăng thickness hình mặt sàn hố (140→340) & hai bờ để kín mép dưới khung hình 1080p;
   // kéo mép NGOÀI hai bờ và sàn hố ±900 → ±1400 (camera thấy tới x≈−1101…+1070: hai góc dưới khung từng đen). Pose nhân vật 0 frame khác.
   // PARALLAX_FOOT_SLIP: Lan depth 1,25 → 1 (mặt đỡ vẽ ở depth 1), đáy hố vẽ ở depth 1 và xếp đầu danh sách (vẫn nằm sau hai
   // bờ) — chân không còn trượt trên màn hình khi camera dịch (trước: 10,6 px trên bờ, 9,5 px dưới đáy hố). Pose thế giới 0 frame khác.
   // U3: kẹp bóng tiếp xúc gọn theo mép mặt đỡ [x0, x1] (không thò ra khoảng không miệng hố) + bóng tiếp xúc động dưới đạo cụ (plant-1, lantern-1).
-  'm3-jump-gap': '60c2a5ede517260a8bfe1e331caf194fa4810925bcc238eaef9e5f0d78ebbd8c',
+  'm3-jump-gap': 'beb567acab756d4e4453bd075493990b3315027ad23dc7f5a9145c1bae9c42fa',
   // M3 mở rộng đợt 4: Cầm/bê có khối lượng (nghiêng đối trọng + nhún gối, trao tay Lan↔Tam) + đường bao thực SVG lật lệch mép trong Rapier.
   // U2–U3: đường cong tải nhân quả Hann (0 nghiêng/nhún trước frame grip) + tuân thủ prop.massKg trong drop.ts + bóng tiếp xúc động dưới đạo cụ.
-  'm3-heavy-carry': '0ddaed36fd85199015e73c5321be3504bda96773ca48c989557457e6cfbcb60a',
+  'm3-heavy-carry': '2e7a35268aca2abe411f98513094f26e3244004ad45837002c91d9f012679861',
   // M3 mở rộng đợt 5: Đẩy thùng chạm tường dừng cả người lẫn thùng + lướt qua mặt phẳng khác + va chạm mạnh ngã đa đoạn Rapier chống xuyên sàn.
   // Sửa ngã: rapier2d 0.21 bỏ qua JointData.limits → đặt setLimits trên khớp; collider = bao lồi nét SVG thật; ma sát khớp +
   // gối gập một chiều từ rig.balance.fall. Trước: lộn ~280°, root nâng bù tới 82 px/frame; sau: ngã ngửa ngồi tựa cọc, nâng bù ≤ 1 px.
@@ -68,7 +74,7 @@ const GOLDEN: Record<string, string> = {
   // giữ làm cảnh). Khác từ f222 (tam, crate-1).
   // U2–U3: đường cong tải nhân quả Hann cho Lan + bóng tiếp xúc nghiêng tiếp tuyến theo mặt cầu cong & kẹp mép + bóng động đạo cụ;
   // thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754 trên mọi bản Node/CPU.
-  'm3-workflow-demo': '412b30e11674d026d23b679db34fe5f25383d1ada0117dedf6a9400977691e23',
+  'm3-workflow-demo': '1f5665582f4e78ec53842b339f35e9b8c2626150a64f392dcaa5087c67b8ce56',
   // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
   // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
   // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
@@ -92,8 +98,8 @@ const GOLDEN: Record<string, string> = {
   // Chủ dự án chọn PA A (dàn cảnh, không đổi rig/engine): dời cả cụm va +130 px (crate-1 800→930, stump 1150..1190→1280..1320,
   // lantern-fall x 390→520, lan-run-ledge 530→660, tam-run-ledge 420→550) để Tam ngã nằm trọn trên bậc, đầu không thòng qua mép
   // (f479: đầu chìa 117,49 px → nằm trong mép 44,15 px thế giới); va f372, nghỉ f444.
-  // SHA 4375e0b5… → 87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c.
-  'm3-chase': '87c601db3be8b21d9a4fa86d843ccd95901bf98d4da51bcdcb71a57caff8448c',
+  // SHA 4375e0b5… → 5254ca4fb5dc42d15db7a4e4382d9520cfb1e38e5043c640197ae23b736beabd.
+  'm3-chase': '5254ca4fb5dc42d15db7a4e4382d9520cfb1e38e5043c640197ae23b736beabd',
   // Đợt tối ưu vật lý P1–P4 (dữ liệu GỐC khôi phục nguyên bản byte-for-byte từ scratch/physics-opt-demo/{setup,intents}.json,
   // setup sha256=806ff19a…, intents sha256=bc364f6e… → biên dịch lại bằng compile-intents trên HEAD):
   // P1/P2 đẩy bàn table-1 (outlineCollider + bodyPaths [0..3]) chìa mặt bàn qua bệ thấp wall-plinth (y1=24) tới sát cọc stop-wall (WALL_BLOCKED f40);
@@ -101,7 +107,7 @@ const GOLDEN: Record<string, string> = {
   // P4 đèn 26 kg va Tam (155,35 N·s, IMPACT_FALL f112) trong thế giới Rapier hợp nhất đạo cụ + ragdoll 15 đốt.
   // SHA đổi so với @1859c03 (SceneFrame 118bd562… → 93cec6a8…, bake 0b8b000e… → 8c5caf20…) do T4 (WALK_BLOCKED) tự hãm
   // lan-walk-forward dừng an toàn ở x=142,39 (f97) trước vùng cản obstacle:stop-wall thay vì đi tiếp tới x=140 (+ L1/U3/việc A).
-  'physics-opt-demo': '93cec6a8ba166cdfb6b612ff69ae19a64073594a13b6f30f9ea42741b0aaef36',
+  'physics-opt-demo': 'e8f58054988e6511555ebdd5940a284914d96d6bb3f29bb6494a8b08ffdfbb90',
   // Workflow vật lý thống nhất U1–U4 (khôi phục từ dữ liệu GỐC scratch/unified-workflow/{setup,intents}.json,
   // setup gốc sha256=a0bb33aa…, intents gốc sha256=effc1287… + 3 chỉnh sửa tọa độ dữ liệu tối thiểu để qua L1 overlap-oracle 0 vi phạm:
   // gap-hurdle.y1 68→60 tránh CHAR_OBSTACLE tam/foot.l 2,985 px tại f150; crate-a.x 465→480 & tam-approach-crate.toX 255→235
@@ -109,14 +115,14 @@ const GOLDEN: Record<string, string> = {
   // Tam chạy cầu cong bridge → nhảy vượt gap-hurdle qua plaza (lướt trước bg-pillar) → đẩy dây chuyền crate-a húc pot-b lật rơi xuống
   // lower-floor nghỉ tại [740,69; -91,66] → bàn giao quay mặt nhìn Lan; song song Lan nhặt đèn 4,2 kg → quay trái → đặt tiếp tuyến lên arch-pedestal.
   // SHA đổi so với @cc5f6e0 (SceneFrame 16afbd18… → 132403f6…, bake 360b6646… → 25419e62…, 320 → 316 frame).
-  'unified-workflow-demo': '132403f6c75b6678045297095e79b2deb0a80d5b5fe1698e704d4af2cdbccf06',
+  'unified-workflow-demo': '8e09da9b9793ba8d62a83519b0e35a721a7073f1945136e2219a54a5e82e4854',
   // Cảnh nghiệm thu tổng hợp T1–T6 (DỰNG LẠI — file tạm /tmp/ps-t1t6-verify2/t1-t6-demo.json @a8e54c6 không còn trên đĩa;
   // dựng lại trung thực 132 frame theo đúng 4 bước ghi trong log task-2221, mô tả STATE @a8e54c6 và t1_t6_acceptance_contact_sheet.png):
   // Lan chạy gặp bàn crate-1 trên đường → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f29 tại x=-438,6, 0 px chồng hình) → quay trái;
   // Tam đi gặp cột stop-post → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f36 tại x=247,6) → đèn orb-1 6,5 kg va Tam (41,77 N·s,
   // recover bước bù +52,4 px) rồi đáp nghỉ yên trên sàn floor trước cuối phim (0 vi phạm auditFilmOverlaps).
   // SHA khác @a8e54c6 (SceneFrame cũ ffe8674c…, bake cũ c13f01fb… → mới a7fe23e0…, bake 5a421237…) do dữ liệu DỰNG LẠI + engine L1/F1–F5/việc A.
-  't1-t6-acceptance-demo': 'a7fe23e0c34ffdd62f18332995225974d8eef4eebded172bcd0f03ea1836dd9c',
+  't1-t6-acceptance-demo': 'eda48e2d9cc2ac544897c3858c1d502268c9eeaa7f9159f1976676e4e3fbb8f3',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

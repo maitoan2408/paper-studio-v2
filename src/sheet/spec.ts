@@ -45,6 +45,7 @@ const Panel = z
     label: z.string().min(1).max(120),
     /** id nhân vật trong phim (với film) hoặc trong rig (với pose). */
     character: Id,
+    characterView: Id.optional(),
     source: z.union([z.object({ film: FilmSource }).strict(), z.object({ pose: PoseSource }).strict()]),
     /** Variant theo xương của nhân vật này ở frame được chụp, vd { "torso": "three-quarter", "hand.r": "relaxed" }. */
     variants: z.record(Bone, z.string().regex(/^[a-z][a-z0-9-]*$/)).default({}),

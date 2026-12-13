@@ -66,6 +66,11 @@ jobs:
         with:
           chrome-version: 153.0.8010.12
       - run: npm ci
+      - name: Render and audit Rig Craft with the engine
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          BRIDGE_RENDER: out/bridge-play
+        run: node --test src/schema/skill-bridge.test.ts
       - name: check:renderer
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
@@ -87,6 +92,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: checks-${{ github.sha }}
-          path: out/check-bake.log
+          path: |
+            out/check-bake.log
+            out/bridge-play/
           retention-days: 14
           if-no-files-found: warn

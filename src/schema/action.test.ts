@@ -62,7 +62,7 @@ const cases: [string, () => unknown][] = [
   ['ACTION_UNKNOWN_BONE', () => { const p: any = pickPlace(); p.channels[0].bone = 'torso'; return p; }],
   ['ACTION_UNKNOWN_BONE', () => { const p: any = pickPlace(); p.events[0].contact = 'sole.@active'; p.events[1].contact = 'sole.@active'; return p; }],
   ['ACTION_UNKNOWN_BONE', () => { const p: any = pickPlace(); p.requires.contacts = ['pinch.@active']; return p; }],
-  ['ACTION_UNKNOWN_VARIANT', () => { const w: any = wave(); w.channels[1].keys[1].v = 'point'; return w; }],
+  ['ACTION_UNSATISFIABLE', () => { const w: any = wave(); w.channels[1].keys[1].v = 'point'; return w; }],
   ['ACTION_SCHEMA', () => { const p: any = pickPlace(); p.events[0].release = { maxDegPerFrame: 22.5 }; return p; }],
   ['ACTION_SCHEMA', () => { const w: any = wave(); w.channels.push({ bone: 'head', prop: 'squashX', mode: 'absolute', keys: [{ t: 0, v: 0 }] }); return w; }],
   ['ACTION_EVENT_ORDER', () => { const p: any = pickPlace(); p.events.push({ t: 0.7, type: 'release', contact: 'grip.@active' }); return p; }],
@@ -74,3 +74,14 @@ for (const [c, make] of cases) {
     assert.throws(() => validateAction(make(), rig()), code(c));
   });
 }
+
+test('one character and one side must satisfy every key together', () => {
+  const r = rig();
+  const [a,b] = r.data.characters;
+  delete a!.skin['hand.r']!.variants;
+  delete b!.skin['hand.l']!.variants;
+  const w = wave();
+  assert.equal(validateAction(w,r).id, 'wave');
+  w.channels.push({...w.channels[1]!,bone:'hand.l'}, {...w.channels[1]!,bone:'hand.r'});
+  assert.throws(() => validateAction(w,r),code('ACTION_UNSATISFIABLE'));
+});

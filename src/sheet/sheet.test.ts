@@ -50,9 +50,9 @@ test('film panel: reskin demo-cast → xuong-giay keeps the motion; the sheet cl
 });
 
 test('variants missing from a skin are reported, not silently swapped', () => {
-  const b = buildPanel(panel({ label: 'x', character: 'lan', source: { pose: { pack: 'xuong-giay', scale: 1.1 } }, variants: { 'hand.r': 'point', head: 'side' } }), new Map());
+  const b = buildPanel(panel({ label: 'x', character: 'lan', source: { pose: { pack: 'xuong-giay', scale: 1.1 } }, variants: { 'hand.r': 'absent', head: 'side' } }), new Map());
   assert.deepEqual(b.variants, { head: 'side' });
-  assert.deepEqual(b.missing, ['hand.r:point']);
+  assert.deepEqual(b.missing, ['hand.r:absent']);
   const rig = b.film.rigs.get('xuong-giay')!;
   assert.deepEqual(splitVariants(rig, 'lan', { torso: 'nope' }).missing, ['torso:nope']);
 });

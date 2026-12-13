@@ -16,7 +16,7 @@
     {
       "id": "xuong-giay",
       "version": "0.1.0",
-      "manifestSha256": "0ef8e15bef43a97781d4557cae5316b0dce74e816837bfd8f17614a5612c6d16"
+      "manifestSha256": "0299e6fdbecd3373217f1cfc70d4d649fad2f390777fde89059ceaba4b321f33"
     }
   ],
   "world": {
@@ -173,13 +173,21 @@
       }
     ]
   },
-  "timeline": [],
+  "timeline": [
+    {
+      "character": "tam",
+      "clip": "face-front",
+      "start": 0,
+      "durationFrames": 132,
+      "bind": {}
+    }
+  ],
   "walks": [
     {
       "character": "lan",
       "start": 2,
-      "toX": -438.636355128862,
-      "speed": 123.25
+      "toX": -406.386355128862,
+      "speed": 145
     },
     {
       "character": "tam",
@@ -192,7 +200,7 @@
   "turns": [
     {
       "character": "lan",
-      "start": 38,
+      "start": 42,
       "face": "left"
     }
   ],

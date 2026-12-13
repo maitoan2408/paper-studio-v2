@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 1,
+  "id": "m1-low-place",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24,
+    "durationFrames": 384
+  },
+  "packs": [
+    {
+      "id": "sample-m0",
+      "version": "0.1.0",
+      "manifestSha256": "6c42177cfbc6d882cc3485f830a286557e5cdcb21de03f2c6f27c89d44acaa76"
+    },
+    {
+      "id": "xuong-giay",
+      "version": "0.1.0",
+      "manifestSha256": "0299e6fdbecd3373217f1cfc70d4d649fad2f390777fde89059ceaba4b321f33"
+    }
+  ],
+  "world": {
+    "gravity": 9.81,
+    "pxPerMeter": 140
+  },
+  "stage": {
+    "layers": [
+      {
+        "id": "sky",
+        "asset": "sky",
+        "x": 0,
+        "y": -260,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 20
+      },
+      {
+        "id": "sun",
+        "asset": "sun",
+        "x": -400,
+        "y": 560,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 15
+      },
+      {
+        "id": "hills-far",
+        "asset": "hills-far",
+        "x": -100,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 8,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 10,
+          "opacity": 0.25
+        }
+      },
+      {
+        "id": "hills-mid",
+        "asset": "hills-mid",
+        "x": 150,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 4,
+        "shadow": {
+          "dx": 6,
+          "dy": -8,
+          "blur": 12,
+          "opacity": 0.3
+        }
+      },
+      {
+        "id": "hills-near",
+        "asset": "hills-near",
+        "x": -80,
+        "y": -10,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 2,
+        "shadow": {
+          "dx": 7,
+          "dy": -9,
+          "blur": 12,
+          "opacity": 0.35
+        }
+      },
+      {
+        "id": "ground",
+        "asset": "ground",
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "depth": 1,
+        "shadow": {
+          "dx": 0,
+          "dy": -10,
+          "blur": 14,
+          "opacity": 0.3
+        }
+      }
+    ],
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1300,
+        "x1": 1300,
+        "friction": 0.85
+      }
+    ],
+    "contactShadows": {
+      "fill": "#1a1410",
+      "opacity": 0.32,
+      "radiusScale": 1
+    }
+  },
+  "props": [
+    {
+      "id": "lantern-tam",
+      "asset": "lantern",
+      "x": -128,
+      "y": 0,
+      "rotation": 0,
+      "scale": 0.8,
+      "depth": 1,
+      "on": "floor"
+    },
+    {
+      "id": "plant-tam",
+      "asset": "plant",
+      "x": -412,
+      "y": 0,
+      "rotation": 0,
+      "scale": 0.72,
+      "depth": 1,
+      "on": "floor"
+    },
+    {
+      "id": "lantern-lan",
+      "asset": "lantern",
+      "x": 108,
+      "y": 0,
+      "rotation": 0,
+      "scale": 0.8,
+      "depth": 1,
+      "on": "floor"
+    },
+    {
+      "id": "plant-lan",
+      "asset": "plant",
+      "x": 432,
+      "y": 0,
+      "rotation": 0,
+      "scale": 0.72,
+      "depth": 1,
+      "on": "floor"
+    }
+  ],
+  "characters": [
+    {
+      "id": "tam",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "tam",
+      "x": -270,
+      "scale": 1,
+      "depth": 1,
+      "facing": "right",
+      "on": "floor"
+    },
+    {
+      "id": "lan",
+      "pack": "xuong-giay",
+      "rig": "biped-demo",
+      "character": "lan",
+      "x": 270,
+      "scale": 1,
+      "depth": 1,
+      "facing": "left",
+      "on": "floor"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": 0,
+        "y": 210,
+        "zoom": 1.65
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "character": "tam",
+      "start": 0,
+      "durationFrames": 96,
+      "clip": "lift-floor",
+      "bind": {
+        "active": "l",
+        "roles": {
+          "item": "lantern-tam"
+        }
+      }
+    },
+    {
+      "character": "tam",
+      "start": 96,
+      "durationFrames": 96,
+      "clip": "set-floor",
+      "bind": {
+        "active": "l",
+        "roles": {
+          "item": "lantern-tam"
+        },
+        "place": {
+          "surface": "floor",
+          "x": -128
+        }
+      }
+    },
+    {
+      "character": "tam",
+      "start": 192,
+      "durationFrames": 96,
+      "clip": "lift-floor",
+      "bind": {
+        "active": "r",
+        "roles": {
+          "item": "plant-tam"
+        }
+      }
+    },
+    {
+      "character": "tam",
+      "start": 288,
+      "durationFrames": 96,
+      "clip": "set-floor",
+      "bind": {
+        "active": "r",
+        "roles": {
+          "item": "plant-tam"
+        },
+        "place": {
+          "surface": "floor",
+          "x": -412
+        }
+      }
+    },
+    {
+      "character": "lan",
+      "start": 0,
+      "durationFrames": 96,
+      "clip": "lift-floor",
+      "bind": {
+        "active": "l",
+        "roles": {
+          "item": "lantern-lan"
+        }
+      }
+    },
+    {
+      "character": "lan",
+      "start": 96,
+      "durationFrames": 96,
+      "clip": "set-floor",
+      "bind": {
+        "active": "l",
+        "roles": {
+          "item": "lantern-lan"
+        },
+        "place": {
+          "surface": "floor",
+          "x": 108
+        }
+      }
+    },
+    {
+      "character": "lan",
+      "start": 192,
+      "durationFrames": 96,
+      "clip": "lift-floor",
+      "bind": {
+        "active": "r",
+        "roles": {
+          "item": "plant-lan"
+        }
+      }
+    },
+    {
+      "character": "lan",
+      "start": 288,
+      "durationFrames": 96,
+      "clip": "set-floor",
+      "bind": {
+        "active": "r",
+        "roles": {
+          "item": "plant-lan"
+        },
+        "place": {
+          "surface": "floor",
+          "x": 432
+        }
+      }
+    }
+  ],
+  "walks": [],
+  "turns": [],
+  "physics": []
+}

@@ -330,3 +330,48 @@ test('Skill v5.2 → Film Engine Bridge: compiled avian-winged-base and aquatic-
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+import { loadFilm } from './film.ts';
+import { sampleAll, renderFilm } from '../render/render.ts';
+import { auditRender } from '../audit/audit.ts';
+test('pack-per-rig groups compatible bipeds and samples a real two-step film', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paper-bridge-play-'));
+  try {
+    const bp = makeBipedBridgeBlueprint();
+    const spec = join(dir,'spec.json');
+    bp.parts.push(makePart('scene-card','prop',36,20,18,20));
+    writeFileSync(spec,JSON.stringify(bp));
+    const args = [COMPILE_SCRIPT,'--spec',spec,'--out-pack',dir,'--pack-per-rig'];
+    execFileSync(process.execPath,args);
+    const pack = loadArtPack(join(dir,'short-artisan'));
+    const shared = loadArtPack(join(dir,'shared'));
+    assert.ok(shared.assets.has('scene-card'));
+    assert.equal(pack.assets.has('scene-card'),false);
+    const rig = validateRig(JSON.parse(readFileSync(join(pack.dir,'rig.json'),'utf8')),pack);
+    assert.equal(rig.characters.size,2);
+    const characters = rig.data.characters.map((c,i)=>({
+      id:c.id,character:c.id,pack:pack.id,rig:rig.data.id,x:i?160:-160,depth:1,on:'floor',
+      scale:bp.rigs[i]!.scale,facing:i?'left':'right',
+    }));
+    const file = join(dir,'play.json');
+    writeFileSync(file,JSON.stringify({
+      id:'bridge-play',schemaVersion:1,output:{width:1920,height:1080,fps:24,durationFrames:72},
+      packs:[pack,shared].map(({id,version,manifestSha256})=>({id,version,manifestSha256})),
+      characters,stage:{layers:[],surfaces:[{id:'floor',x0:-900,x1:900,y:0}]},
+      props:[{id:'card',asset:'scene-card',x:0,y:0,scale:1,rotation:0,depth:1,on:'floor'}],
+      camera:{keys:[{frame:0,x:0,y:92,zoom:3}]},physics:[],
+      timeline:characters.map(c=>({character:c.id,clip:'idle-breath',start:0,durationFrames:72,bind:{}})),
+      walks:characters.map((c,i)=>({character:c.id,start:12,durationFrames:48,toX:c.x+(i?-1:1)*24})),
+    }));
+    const film = loadFilm(file,dir);
+    assert.equal(sampleAll(film).length,72);
+    if (process.env['BRIDGE_RENDER']) {
+      const out = resolve(process.env['BRIDGE_RENDER']);
+      await renderFilm(file,dir,out);
+      assert.equal((await auditRender(join(out,'render-manifest.json'),dir)).status,'PASS_TECHNICAL');
+    }
+    bp.parts.push(bp.parts[0]!);
+    writeFileSync(spec,JSON.stringify(bp));
+    assert.throws(()=>execFileSync(process.execPath,args,{stdio:'pipe'}),/EXPORT_DUP_ASSET/);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

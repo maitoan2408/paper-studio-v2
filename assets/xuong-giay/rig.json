@@ -88,8 +88,8 @@
       "parent": "pelvis",
       "attach": "waist",
       "limits": {
-        "min": -15,
-        "max": 15
+        "min": -45,
+        "max": 45
       },
       "z": 1,
       "maxDegPerFrame": 12
@@ -282,16 +282,29 @@
         "thigh.r": 0,
         "shin.r": 0,
         "foot.r": 0
-      }
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
     },
     {
       "id": "lan",
       "skin": {
         "pelvis": {
-          "default": "lan-pelvis"
+          "default": "lan-pelvis",
+          "variants": {
+            "side": "lan-pelvis-side",
+            "three-quarter": "lan-pelvis-tq"
+          }
         },
         "torso": {
-          "default": "lan-torso"
+          "default": "lan-torso",
+          "variants": {
+            "side": "lan-torso-side",
+            "three-quarter": "lan-torso-tq"
+          }
         },
         "head": {
           "default": "lan-head",
@@ -309,7 +322,9 @@
         "hand.l": {
           "default": "lan-hand",
           "variants": {
-            "open": "lan-hand-open"
+            "open": "lan-hand-open",
+            "relaxed": "lan-hand-relaxed",
+            "point": "lan-hand-point"
           }
         },
         "upper-arm.r": {
@@ -321,7 +336,9 @@
         "hand.r": {
           "default": "lan-hand",
           "variants": {
-            "open": "lan-hand-open"
+            "open": "lan-hand-open",
+            "relaxed": "lan-hand-relaxed",
+            "point": "lan-hand-point"
           }
         },
         "thigh.l": {
@@ -359,7 +376,106 @@
         "thigh.r": 0,
         "shin.r": 0,
         "foot.r": 0
-      }
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
+    },
+    {
+      "id": "minh",
+      "skin": {
+        "pelvis": {
+          "default": "tam-pelvis",
+          "variants": {
+            "three-quarter": "tam-pelvis-tq",
+            "side": "tam-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "tam-torso",
+          "variants": {
+            "three-quarter": "tam-torso-tq",
+            "side": "tam-torso-side"
+          }
+        },
+        "head": {
+          "default": "minh-head",
+          "variants": {
+            "side": "minh-head-side",
+            "three-quarter": "minh-head-tq"
+          }
+        },
+        "upper-arm.l": {
+          "default": "tam-uarm"
+        },
+        "forearm.l": {
+          "default": "tam-farm"
+        },
+        "hand.l": {
+          "default": "tam-hand",
+          "variants": {
+            "relaxed": "tam-hand-relaxed",
+            "open": "tam-hand-open",
+            "point": "tam-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "tam-uarm"
+        },
+        "forearm.r": {
+          "default": "tam-farm"
+        },
+        "hand.r": {
+          "default": "tam-hand",
+          "variants": {
+            "relaxed": "tam-hand-relaxed",
+            "open": "tam-hand-open",
+            "point": "tam-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "minh-thigh"
+        },
+        "shin.l": {
+          "default": "tam-shin"
+        },
+        "foot.l": {
+          "default": "tam-foot"
+        },
+        "thigh.r": {
+          "default": "minh-thigh"
+        },
+        "shin.r": {
+          "default": "tam-shin"
+        },
+        "foot.r": {
+          "default": "tam-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
     }
   ],
   "ik": {
@@ -484,15 +600,58 @@
       "recoverSec": 0.65,
       "tuckRatio": 0.085,
       "poseBones": [
-        { "bone": "pelvis", "crouchDeg": -4, "takeoffDeg": 2, "apexDeg": -3, "landDeg": -5 },
-        { "bone": "torso", "crouchDeg": -10, "takeoffDeg": 5, "apexDeg": -6, "landDeg": -10 },
-        { "bone": "head", "crouchDeg": 10, "takeoffDeg": -4, "apexDeg": 6, "landDeg": 10 },
-        { "bone": "upper-arm.l", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
-        { "bone": "upper-arm.r", "crouchDeg": -18, "takeoffDeg": 24, "apexDeg": 16, "landDeg": -14 },
-        { "bone": "forearm.l", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 },
-        { "bone": "forearm.r", "crouchDeg": 18, "takeoffDeg": 22, "apexDeg": 30, "landDeg": 24 }
+        {
+          "bone": "pelvis",
+          "crouchDeg": -4,
+          "takeoffDeg": 2,
+          "apexDeg": -3,
+          "landDeg": -5
+        },
+        {
+          "bone": "torso",
+          "crouchDeg": -10,
+          "takeoffDeg": 5,
+          "apexDeg": -6,
+          "landDeg": -10
+        },
+        {
+          "bone": "head",
+          "crouchDeg": 10,
+          "takeoffDeg": -4,
+          "apexDeg": 6,
+          "landDeg": 10
+        },
+        {
+          "bone": "upper-arm.l",
+          "crouchDeg": -18,
+          "takeoffDeg": 24,
+          "apexDeg": 16,
+          "landDeg": -14
+        },
+        {
+          "bone": "upper-arm.r",
+          "crouchDeg": -18,
+          "takeoffDeg": 24,
+          "apexDeg": 16,
+          "landDeg": -14
+        },
+        {
+          "bone": "forearm.l",
+          "crouchDeg": 18,
+          "takeoffDeg": 22,
+          "apexDeg": 30,
+          "landDeg": 24
+        },
+        {
+          "bone": "forearm.r",
+          "crouchDeg": 18,
+          "takeoffDeg": 22,
+          "apexDeg": 30,
+          "landDeg": 24
+        }
       ]
-    }
+    },
+    "view": "side"
   },
   "carry": {
     "maxOneHandKg": 6.0,
@@ -501,9 +660,18 @@
     "loadBlendSec": 0.35,
     "speedPenaltyRatio": 0.3,
     "counterbalanceBones": [
-      { "bone": "pelvis", "maxLoadDeg": 3.5 },
-      { "bone": "torso", "maxLoadDeg": 8.0 },
-      { "bone": "head", "maxLoadDeg": -7.0 }
+      {
+        "bone": "pelvis",
+        "maxLoadDeg": 3.5
+      },
+      {
+        "bone": "torso",
+        "maxLoadDeg": 8.0
+      },
+      {
+        "bone": "head",
+        "maxLoadDeg": -7.0
+      }
     ]
   },
   "balance": {
@@ -513,14 +681,32 @@
     "recoverImpulseNs": 115,
     "recoveryStepRatio": 0.72,
     "pushBones": [
-      { "bone": "pelvis", "deg": -5 },
-      { "bone": "torso", "deg": -12 },
-      { "bone": "head", "deg": 8 }
+      {
+        "bone": "pelvis",
+        "deg": -5
+      },
+      {
+        "bone": "torso",
+        "deg": -12
+      },
+      {
+        "bone": "head",
+        "deg": 8
+      }
     ],
     "recoilBones": [
-      { "bone": "pelvis", "deg": 5 },
-      { "bone": "torso", "deg": 14 },
-      { "bone": "head", "deg": -10 }
+      {
+        "bone": "pelvis",
+        "deg": 5
+      },
+      {
+        "bone": "torso",
+        "deg": 14
+      },
+      {
+        "bone": "head",
+        "deg": -10
+      }
     ],
     "fall": {
       "jointDampingPerKg": 3,
@@ -528,12 +714,116 @@
       "angularDamping": 1.15,
       "friction": 0.85,
       "restitution": 0.05,
-      "oneWayChains": ["leg.l", "leg.r"],
+      "oneWayChains": [
+        "leg.l",
+        "leg.r"
+      ],
       "hyperextensionDeg": 4
     },
     "pushReach": {
-      "squatRatios": [0.035, 0.1, 0.17, 0.24, 0.31, 0.38],
-      "leanScales": [0, 0.6, 1]
+      "squatRatios": [
+        0.035,
+        0.1,
+        0.17,
+        0.24,
+        0.31,
+        0.38
+      ],
+      "leanScales": [
+        0,
+        0.6,
+        1
+      ]
+    },
+    "jointLimits": {
+      "torso": {
+        "min": -15,
+        "max": 15
+      }
     }
+  },
+  "nearSide": "r",
+  "views": {
+    "default": "front",
+    "list": {
+      "front": {
+        "variants": {},
+        "z": {}
+      },
+      "three-quarter": {
+        "variants": {
+          "torso": "three-quarter",
+          "pelvis": "three-quarter",
+          "head": "three-quarter"
+        },
+        "z": {
+          "upper-arm@far": -3,
+          "upper-arm@near": 2,
+          "forearm@far": -3,
+          "forearm@near": 2,
+          "hand@far": -3,
+          "hand@near": 2,
+          "thigh@far": -2,
+          "thigh@near": -1,
+          "shin@far": -2,
+          "shin@near": -1,
+          "foot@far": -2,
+          "foot@near": -1
+        }
+      },
+      "side": {
+        "variants": {
+          "torso": "side",
+          "pelvis": "side",
+          "head": "side"
+        },
+        "z": {
+          "upper-arm@far": -3,
+          "upper-arm@near": 2,
+          "forearm@far": -3,
+          "forearm@near": 2,
+          "hand@far": -3,
+          "hand@near": 2,
+          "thigh@far": -2,
+          "thigh@near": -1,
+          "shin@far": -2,
+          "shin@near": -1,
+          "foot@far": -2,
+          "foot@near": -1
+        }
+      }
+    }
+  },
+  "reachPosture": {
+    "squatRatios": [
+      0,
+      0.08,
+      0.16,
+      0.22,
+      0.28,
+      0.34,
+      0.38,
+      0.41,
+      0.43,
+      0.45
+    ],
+    "leanScales": [
+      0,
+      0.35,
+      0.55,
+      0.75,
+      0.9,
+      1
+    ],
+    "leanBones": [
+      {
+        "bone": "torso",
+        "deg": -45
+      },
+      {
+        "bone": "head",
+        "deg": 18.0
+      }
+    ]
   }
 }

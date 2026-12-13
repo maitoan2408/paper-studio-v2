@@ -16,7 +16,7 @@
     {
       "id": "xuong-giay",
       "version": "0.1.0",
-      "manifestSha256": "0ef8e15bef43a97781d4557cae5316b0dce74e816837bfd8f17614a5612c6d16"
+      "manifestSha256": "0299e6fdbecd3373217f1cfc70d4d649fad2f390777fde89059ceaba4b321f33"
     }
   ],
   "world": {
@@ -258,7 +258,7 @@
     {
       "character": "lan",
       "start": 71,
-      "toX": 142.38635512886202,
+      "toX": 92.88635512886201,
       "speed": 115
     }
   ],

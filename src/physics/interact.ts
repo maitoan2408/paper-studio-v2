@@ -1,3 +1,4 @@
+import { postureCandidates, type Posture } from '../motion/posture.ts';
 /**
  * Tương tác vật lý hai chiều: Đẩy/Kéo, Va chạm, Giữ thăng bằng & Ngã đa đoạn Rapier (M3 mở rộng — Đợt 5).
  *
@@ -1001,7 +1002,6 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
 
   // Tư thế với tay (Lượt 1, dữ liệu rig.balance.pushReach): chùng gối = tỷ lệ × chiều dài chân (hạ hông, chân giải IK),
   // nghiêng thân = bội số pushBones giữ suốt pha vươn + lực. Thử theo thứ tự ít gắng sức trước; tư thế đầu = hành vi cũ.
-  type Posture = { squatRatio: number; leanScale: number };
   const buildOverrides = (locals: V2[], posture: Posture, plan: Plan): (CharFrameOverride | undefined)[] => {
     const { propPoses, charXs, steps, attachFrame, detachFrame, reachRampF, overrideEnd } = plan;
     const ov: (CharFrameOverride | undefined)[] = new Array(N);
@@ -1066,7 +1066,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
 
   // Tầm với hình học (vai, cánh tay từ anchor art) — chỉ để xếp/lọc ứng viên; quyết định là phép thử pose thật.
   const pushReach = balance.pushReach ?? { squatRatios: [0.035], leanScales: [0] };
-  const postures: Posture[] = pushReach.squatRatios.flatMap((squatRatio) => pushReach.leanScales.map((leanScale) => ({ squatRatio, leanScale })));
+  const postures = postureCandidates(pushReach);
   const leanOf = (posture: Posture, bn: string): number => posture.leanScale * (balance.pushBones.find((pb) => pb.bone === bn)?.deg ?? 0);
   const postureInput = (posture: Posture): PoseInput => ({ angle: (bn) => preChar.angles.get(bn)! + leanOf(posture, bn), variant: (bn) => preChar.variants.get(bn) ?? 'default' });
   // Gốc (hông) khi chùng: hạ squatRatio·L chân (đơn vị art) so với tư thế đứng trước tương tác.
@@ -1096,7 +1096,7 @@ function simulatePushPull(film: Film, spec: PushPullSpec, ci: number): Interacti
   // Nghiêng thân đỉnh (nghiêng tư thế + nghiêng lực tối đa) phải nằm trong bone.limits, nếu không tư thế bị loại (có lý do).
   const leanViolation = (posture: Posture): string => {
     for (const pb of balance.pushBones) {
-      const L = rig.order.find((x) => x.id === pb.bone)!.limits;
+      const L = balance.jointLimits?.[pb.bone] ?? rig.order.find((x) => x.id === pb.bone)!.limits;
       for (const f of [0, leanSign * forceNorm]) {
         const v = preChar.angles.get(pb.bone)! + pb.deg * (posture.leanScale + f);
         if (v < L.min - 1e-9 || v > L.max + 1e-9) return `${pb.bone} ${v.toFixed(1)}° ∉ [${L.min}, ${L.max}]`;
@@ -2230,7 +2230,7 @@ function simulateArticulatedFall(
   // xương `lower` gập về phía −bend (cùng quy ước IK), duỗi ngược tối đa hyperextensionDeg. Luôn chứa góc tại frame va
   // (không giật khớp lúc chuyển điều khiển).
   const fallLimits = new Map<string, { min: number; max: number }>();
-  for (const b of rig.order) fallLimits.set(b.id, { min: b.limits.min, max: b.limits.max });
+  for (const b of rig.order) fallLimits.set(b.id, { ...(rig.data.balance?.jointLimits?.[b.id] ?? b.limits) });
   for (const chName of mat.oneWayChains) {
     const ch = rig.data.ik![chName]!;
     const lim = fallLimits.get(ch.lower)!;

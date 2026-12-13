@@ -48,8 +48,8 @@
     { "id": "foot.r", "parent": "shin.r", "attach": "ankle", "part": "foot", "limits": { "min": -45, "max": 55 }, "rest": 0, "z": 2, "maxDegPerFrame": 18 }
   ],
   "ik": {
-    "leg.l": { "upper": "thigh.l", "lower": "shin.l", "end": "foot.l", "contact": "sole.l", "bend": 1, "endWorldAngle": 0 },
-    "leg.r": { "upper": "thigh.r", "lower": "shin.r", "end": "foot.r", "contact": "sole.r", "bend": 1, "endWorldAngle": 0 },
+    "leg.l": { "upper": "thigh.l", "lower": "shin.l", "end": "foot.l", "contact": "sole.l", "bend": -1, "endWorldAngle": 0 },
+    "leg.r": { "upper": "thigh.r", "lower": "shin.r", "end": "foot.r", "contact": "sole.r", "bend": -1, "endWorldAngle": 0 },
     "arm.l": { "upper": "uarm.l", "lower": "farm.l", "end": "hand.l", "contact": "grip.l", "bend": -1 },
     "arm.r": { "upper": "uarm.r", "lower": "farm.r", "end": "hand.r", "contact": "grip.r", "bend": 1 }
   },

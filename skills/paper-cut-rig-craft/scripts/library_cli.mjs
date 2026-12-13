@@ -41,7 +41,7 @@ Commands:
   contact-sheet --out <DIR> [--family <fam>] [--library-dir <DIR>] [--no-chrome]
       Render a visual contact sheet (library_contact_sheet.html + .png) for visual QA.
 
-  import --svg <FILE> --id <ID> --family <FAM> --out-dir <DIR> [--category <CAT>]
+  import --svg <FILE> --id <ID> --family <FAM> --out-dir <DIR> [--category <CAT>] --creator NAME --license SPDX --source-url URL [--attribution TEXT]
       Validate (fail-closed) and import a hand-drawn SVG into a reusable library JSON component.
 
 Exit codes:
@@ -398,6 +398,21 @@ function cmdImport(args) {
     process.exit(1);
   }
 
+  const creator = argVal(args, '--creator')?.trim();
+  const license = argVal(args, '--license')?.trim();
+  const sourceUrl = argVal(args, '--source-url');
+  const attribution = argVal(args, '--attribution')?.trim() || null;
+  const rules = JSON.parse(readFileSync(join(__dirname, '../../../config/licenses.json'), 'utf8')).assets;
+  if (!creator || creator.startsWith('--') || !license || !URL.canParse(sourceUrl) ||
+      !['https:', 'http:'].includes(new URL(sourceUrl).protocol) ||
+      (rules.allowed[license]?.requires?.includes('attribution') && (!attribution || attribution.startsWith('--')))) {
+    console.error('PROVENANCE_FIELD_MISSING: provide --creator --license --source-url and required --attribution');
+    process.exit(1);
+  }
+  if (!Object.hasOwn(rules.allowed, license) || rules.allowed[license].requires.includes('verified')) {
+    console.error(rules.pending.includes(license) ? 'ART_LICENSE_PENDING_POLICY: ' + license : 'ART_LICENSE_FORBIDDEN: ' + license);
+    process.exit(1);
+  }
   const svgPath = resolve(svgArg);
   if (!existsSync(svgPath)) {
     console.log(JSON.stringify({
@@ -466,6 +481,8 @@ function cmdImport(args) {
 
   const comp = {
     id: idArg,
+    provenance: { creator, license, sourceUrl, attribution, source: 'external', reviewStatus: 'pending',
+      originalSha256: createHash('sha256').update(readFileSync(svgPath)).digest('hex') },
     family: famArg,
     category: catArg,
     description: `Imported SVG craft component (${idArg})`,

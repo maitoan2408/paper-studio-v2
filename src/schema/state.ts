@@ -19,7 +19,7 @@ const Milestone = z
     status: Status,
     head: z.string().regex(/^[0-9a-f]{40}$/).nullable(),
     updated: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    checks: z.record(z.string().regex(/^[a-zA-Z:]+$/), Status),
+    checks: z.record(z.string().regex(/^[a-zA-Z:][a-zA-Z0-9:]*$/), Status),
     notes: z.array(z.string()),
   })
   .strict();

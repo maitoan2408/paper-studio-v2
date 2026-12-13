@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "id": "m1-bend",
+  "title": "Xưởng Giấy — kiểm khớp eo và tư thế cúi",
+  "columns": 4,
+  "panels": [
+    {
+      "label": "tam · front · -45°",
+      "character": "tam",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": -45,
+            "head": 18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "tam · front · 45°",
+      "character": "tam",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": 45,
+            "head": -18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "tam · side · -45°",
+      "character": "tam",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": -45,
+            "head": 18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "tam · side · 45°",
+      "character": "tam",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": 45,
+            "head": -18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "lan · front · -45°",
+      "character": "lan",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": -45,
+            "head": 18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "lan · front · 45°",
+      "character": "lan",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": 45,
+            "head": -18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "lan · side · -45°",
+      "character": "lan",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": -45,
+            "head": 18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    },
+    {
+      "label": "lan · side · 45°",
+      "character": "lan",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "xuong-giay",
+          "scale": 1.05,
+          "angles": {
+            "torso": 45,
+            "head": -18.0
+          }
+        }
+      },
+      "view": {
+        "size": [
+          620,
+          800
+        ]
+      }
+    }
+  ]
+}

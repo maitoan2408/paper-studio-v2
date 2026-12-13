@@ -6,13 +6,16 @@
  * - @active = l|r do bind.active; khi = r, giá trị xoay của xương @active đổi dấu (đối xứng gương),
  *   để cùng một clip dùng được cho cả hai tay.
  */
+import { locomotionAt } from './walk.ts';
 import { fail } from '../core/errors.ts';
 import type { V2 } from '../core/space.ts';
-import type { ActionClip } from '../schema/action.ts';
+import { usesActive, type ActionClip } from '../schema/action.ts';
 import type { Film } from '../schema/film.ts';
 import { ease, type EasingName } from './easing.ts';
 
 export interface CharacterPose {
+  view?: string;
+  layers?: Map<string,string>;
   angles: Map<string, number>;
   variants: Map<string, string>;
   /** Hệ số bóp ngang theo xương (mặc định 1). */
@@ -40,10 +43,6 @@ export function keyStep(keys: readonly Key<string>[], t: number): string {
   let i = 0;
   while (i + 1 < keys.length && keys[i + 1]!.t <= t) i++;
   return keys[i]!.v;
-}
-
-export function usesActive(clip: ActionClip): boolean {
-  return JSON.stringify([clip.channels.map((c) => (c.prop === 'reach' ? c.contact : c.bone)), clip.events.map((e) => e.contact), clip.requires]).includes('@active');
 }
 
 export function clipFor(film: Film, packId: string, clipId: string): ActionClip {
@@ -86,20 +85,54 @@ export function activeItems(film: Film, charIndex: number, frame: number): Activ
     });
 }
 
-export function characterPose(film: Film, charIndex: number, frame: number): CharacterPose {
+function selectView(film: Film, ci: number, frame: number, active: ActiveItem[]) {
+  const actor = film.data.characters[ci]!;
+  const rig = film.rigs.get(actor.pack)!.data;
+  if (!rig.views) return;
+  let selected: string | undefined;
+  for (const {clip,w,t} of active) if (w >= 0.5) {
+    for (const ch of clip.channels) if (ch.prop === 'view') selected = keyStep(ch.keys,t);
+  }
+  if (selected) return selected;
+  if (rig.gait?.view && locomotionAt(film,ci,frame)) selected = rig.gait.view;
+  if (selected && !rig.characters.find(c => c.id === actor.character)!.views?.includes(selected))
+    fail('ACTION_CAPABILITY_MISSING',actor.id,'declare gait view '+selected);
+  if (selected) return selected;
+  let end = -1, priority = -Infinity;
+  for (const it of film.data.timeline) {
+    const until = it.start + it.durationFrames, layer = it.layer ?? 0;
+    if (it.character !== actor.id || until > frame || until < end || (until === end && layer < priority)) continue;
+    for (const ch of clipFor(film,actor.pack,it.clip).channels) if (ch.prop === 'view') {
+      end = until;
+      priority = layer;
+      selected = ch.keys.at(-1)!.v;
+    }
+  }
+  return selected ?? actor.view ?? rig.views.default;
+}
+
+export function characterPose(film: Film, charIndex: number, frame: number, viewFrame = frame): CharacterPose {
   const ch = film.data.characters[charIndex]!;
   const rig = film.rigs.get(ch.pack)!;
   const def = rig.data.characters.find((c) => c.id === ch.character)!;
   const angles = new Map(rig.order.map((b) => [b.id, def.rest[b.id]!]));
-  const variants = new Map<string, string>();
+  const active = activeItems(film,charIndex,frame);
+  const view = selectView(film,charIndex,viewFrame,viewFrame === frame ? active : activeItems(film,charIndex,viewFrame));
+  const variants = new Map(Object.entries(view ? rig.data.views!.list[view]!.variants : {}));
+  const layers = new Map<string,string>();
   const squash = new Map<string, number>();
   const root: [number, number] = [0, 0];
 
-  for (const { clip, side, t, w } of activeItems(film, charIndex, frame)) {
+  for (const { clip, side, t, w } of active) {
     for (const c of clip.channels) {
+      if (c.prop === 'view') continue;
       if (c.prop === 'reach') continue; // IK với tới xử lý ở character.ts (cần vị trí gốc và đạo cụ)
       const mirrored = side === 'r' && c.bone.includes('.@active');
       const bone = side ? c.bone.replace('.@active', `.${side}`) : c.bone;
+      if (c.prop === 'layer') {
+        if (w >= 0.5) layers.set(bone,keyStep(c.keys,t));
+        continue;
+      }
       if (c.prop === 'variant') {
         if (w >= 0.5) variants.set(bone, keyStep(c.keys, t));
         continue;
@@ -118,5 +151,5 @@ export function characterPose(film: Film, charIndex: number, frame: number): Cha
       }
     }
   }
-  return { angles, variants, squash, root };
+  return { angles, variants, squash, root, ...(view ? {view, layers} : {}) };
 }

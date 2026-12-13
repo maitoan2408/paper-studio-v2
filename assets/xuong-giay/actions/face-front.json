@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "face-front",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "prop": "view",
+      "mode": "absolute",
+      "keys": [
+        {
+          "t": 0,
+          "v": "front"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}
