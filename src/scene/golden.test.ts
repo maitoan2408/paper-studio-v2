@@ -74,7 +74,7 @@ const GOLDEN: Record<string, string> = {
   // giữ làm cảnh). Khác từ f222 (tam, crate-1).
   // U2–U3: đường cong tải nhân quả Hann cho Lan + bóng tiếp xúc nghiêng tiếp tuyến theo mặt cầu cong & kẹp mép + bóng động đạo cụ;
   // thay `** 1.5` bằng `s * Math.sqrt(s)` chuẩn IEEE-754 trên mọi bản Node/CPU.
-  'm3-workflow-demo': '6ce2295444559c30d17aca70fab5a6bb0c41e6d2daf8c3ad4f1ced13a03356f5',
+  'm3-workflow-demo': '1f5665582f4e78ec53842b339f35e9b8c2626150a64f392dcaa5087c67b8ce56',
   // Kịch bản đuổi bắt (2 thợ săn Tam & Lan) biên dịch thuần dữ liệu từ examples/intents/m3-chase qua compile-intents:
   // chạy qua cầu cong → nhảy khe → Lan đẩy chậu kẹt gốc cây (WALL_BLOCKED) → đèn rơi trúng Tam, không kịp bước bù ⇒ ngã.
   // A0: biến thể trong tầm — Lan đẩy bàn (x 800, thay chậu) vào gốc cây dời tới x 1150; ca gốc giữ ở
