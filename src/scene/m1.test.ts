@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadFilm } from '../schema/film.ts';
-import { sampleFrame } from './sample.ts';
+import { cameraAt, projectAt, sampleFrame } from './sample.ts';
 import { characterState } from '../motion/character.ts';
 
 for (const id of ['m1-handover-reskin','m1-plant-reskin','m1-low-place','m1-view-transition','m1-view-carry']) {
@@ -27,5 +27,17 @@ test('third cast member has distinct segment lengths, grounded poses and no engi
   for (const f of [0,18,60,94,143]) {
     const sf = sampleFrame(film,f);
     for (const c of film.data.characters) assert.equal(sf.sprites.filter(s=>s.id.startsWith(c.id+'/')).length,rig.order.length);
+  }
+});
+
+test('a placed lantern keeps its own parallax depth after the hand layer freezes', () => {
+  const film = loadFilm('examples/films/unified-workflow-demo.json', 'assets');
+  const prop = film.data.props.find(p => p.id === 'lantern-1')!;
+  const target = film.data.timeline.find(t => t.clip === 'place')!.bind.place!;
+  for (const frame of [259, 285, 315]) {
+    const sprite = sampleFrame(film, frame).sprites.find(s => s.id === prop.id)!;
+    const expected = projectAt(film, cameraAt(film, frame), target.x, 0, prop.depth);
+    assert.equal(sprite.x, expected.sx);
+    assert.equal(sprite.scale, prop.scale * expected.zoomL);
   }
 });
