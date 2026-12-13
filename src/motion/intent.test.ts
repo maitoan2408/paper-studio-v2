@@ -5,7 +5,7 @@
  *  1. Cảnh A — Chạy qua cầu cong → nhảy qua khe lên bậc → chạy tiếp ổn định:
  *     Hoán đổi Tam ↔ Lan, đổi tỷ lệ, đổi độ cong cầu (rise 30 vs 52) và vị trí đích trên CÙNG danh sách ý định → SUCCESS!
  *  2. Cảnh B — Nhặt đạo cụ (nhẹ/nặng) → bê → đặt lên kệ + đẩy thùng chạm tường (trả INTERRUPTED/WALL_BLOCKED nhưng vẫn dựng phim hợp lệ!).
- *  3. Nhân vật thứ 3 ("minh", scale 1.22, strength 1.35) tạo THUẦN từ dữ liệu JSON (0 sửa src/) chạy xuyên suốt bộ ý định!
+ *  3. Nhân vật bổ sung ("guest", scale 1.22, strength 1.35) tạo THUẦN từ dữ liệu JSON (0 sửa src/) chạy xuyên suốt bộ ý định!
  *  4. Biến thể bất khả thi (khe quá rộng JUMP_UNREACHABLE, quá tải LOAD_OVERWEIGHT, trần chắn JUMP_OBSTRUCTED, quá lực INTERACTION_OVERFORCE)
  *     dừng đúng tại hành động lỗi với status='FAILED', failedStepIndex, code và reason rõ ràng.
  */
@@ -150,15 +150,15 @@ test('Scene B (pick up → carry → place with mass adaptation + push crate to 
   }
 });
 
-test('Generalization proof: brand-new 3rd character ("minh") defined purely in JSON data runs bridge → jump → push with zero src/ edits', () => {
+test('Generalization proof: brand-new additional character ("guest") defined purely in JSON data runs bridge → jump → push with zero src/ edits', () => {
   const samplePack = loadArtPack('assets/sample-m0');
   const xgPack = loadArtPack('assets/xuong-giay');
   const rawRig = JSON.parse(readFileSync('assets/xuong-giay/rig.json', 'utf8'));
-  // Thêm nhân vật thứ 3 "minh" thuần dữ liệu JSON (dùng lại bộ skin hiện có + strength riêng 1.35).
-  const minhDef = structuredClone(rawRig.characters[0]);
-  minhDef.id = 'minh';
-  minhDef.strength = 1.35;
-  rawRig.characters.push(minhDef);
+  // Thêm nhân vật bổ sung "guest" thuần dữ liệu JSON (dùng lại bộ skin hiện có + strength riêng 1.35).
+  const guestDef = structuredClone(rawRig.characters[0]);
+  guestDef.id = 'guest';
+  guestDef.strength = 1.35;
+  rawRig.characters.push(guestDef);
 
   const customRig = validateRig(rawRig, xgPack);
   const { clips: xgClips } = loadPackMotion(xgPack);
@@ -166,17 +166,17 @@ test('Generalization proof: brand-new 3rd character ("minh") defined purely in J
   const rigs = new Map([['xuong-giay', customRig]]);
   const clips = new Map([['xuong-giay', xgClips]]);
 
-  const setup = bridgeGapSetup({ charId: 'minh', rigChar: 'minh', scale: 1.22, rise: 36 });
+  const setup = bridgeGapSetup({ charId: 'guest', rigChar: 'guest', scale: 1.22, rise: 36 });
   // Vật đẩy là bàn (thân chịu lực trong tầm tay khi đứng); chậu cây thấp hơn tầm tay thấp nhất của rig (A0 phiếu 02-12).
   setup.stage.surfaces[1]!.x1 = 1200;
   setup.props = [
     { id: 'crate-1', asset: 'table', x: 645, y: 45, scale: 1.0, rotation: 0, depth: 1, on: 'ledge', massKg: 8.0 },
   ];
   const intents: PhysicsIntent[] = [
-    { type: 'moveTo', character: 'minh', toX: -175, speed: 120 },
-    { type: 'jumpTo', character: 'minh', toSurface: 'ledge', toX: 195 },
-    { type: 'moveTo', character: 'minh', toX: 295, speed: 105 },
-    { type: 'push', character: 'minh', prop: 'crate-1', forceN: 310, durationFrames: 40, direction: 1, hand: 'l' }, // 310 N > 260 N base, hợp lệ nhờ strength=1.35!
+    { type: 'moveTo', character: 'guest', toX: -175, speed: 120 },
+    { type: 'jumpTo', character: 'guest', toSurface: 'ledge', toX: 195 },
+    { type: 'moveTo', character: 'guest', toX: 295, speed: 105 },
+    { type: 'push', character: 'guest', prop: 'crate-1', forceN: 310, durationFrames: 40, direction: 1, hand: 'l' }, // 310 N > 260 N base, hợp lệ nhờ strength=1.35!
   ];
   const res = compilePhysicsIntents(setup, intents, { packs, rigs, clips });
   assert.equal(res.status, 'SUCCESS', JSON.stringify(res.steps));

@@ -267,11 +267,11 @@ test('Pha 2.1 (b) — Bắt chính xác L1 lịch sử (xuyên người đứng 
   }
 });
 
-test('Pha 2.1 (c) — Toàn bộ 23 phim mẫu trong examples/films/*.json vượt qua auditFilmOverlaps (0 vi phạm)', () => {
+test('Pha 2.1 (c) — Toàn bộ 29 phim mẫu trong examples/films/*.json vượt qua auditFilmOverlaps (0 vi phạm)', () => {
   const files = readdirSync('examples/films')
     .filter((f) => f.endsWith('.json'))
     .sort();
-  assert.equal(files.length, 23, `expected 23 sample films, found ${files.length}`);
+  assert.equal(files.length, 29, `expected 29 sample films, found ${files.length}`);
   for (const file of files) {
     const film = loadFilm(`examples/films/${file}`, 'assets');
     const rep = auditFilmOverlaps(film);

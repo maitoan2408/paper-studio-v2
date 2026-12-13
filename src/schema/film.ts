@@ -670,6 +670,7 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
       }
     }
   });
+  checkInteractionHandovers(film); // Reject overlapping locomotion before attributing its displacement to a view change.
   checkPickups(film); // nhặt lại sau rơi tự do: vật phải đang nằm yên và được đỡ ở frame trước grip (M3 việc 6)
   checkPlacements(film); // đặt có kiểm soát: khung đã xoay phải có phần nằm trên mặt đỡ (PROP_PLACE_OFF_SURFACE)
   // Giới hạn khớp + tốc độ xoay (ngưỡng riêng từng xương trong rig): lấy mẫu mọi frame của mọi nhân vật.
@@ -692,7 +693,6 @@ function checkFilm(film: Film, f: Film['data'], N: number): Film {
     }
     fail(bad.code, bad.path, bad.detail);
   });
-  checkInteractionHandovers(film);
   checkParallaxFootSlip(film, N);
   for (let fr = 0; fr < N; fr++) {
     checkHeldAboveSurface(
