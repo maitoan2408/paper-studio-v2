@@ -187,7 +187,8 @@ export function sampleFrame(film: Film, frame: number): SceneFrame {
         const part = parts.find(b => b.bone === rig.data.contacts[g.contact]!.bone)!;
         return {z:zAt(part.bone,state,part.z),order:part.order-0.5};
       }).sort((a,b) => b.z-a.z || b.order-a.order)[0]!;
-      held.push({...best,sprite:flat(p,true,c.depth)[0]!});
+      // Freeze draw order only. A placed prop belongs to its own parallax plane.
+      held.push({...best,sprite:flat(p,true,released && seg.placed ? p.depth : c.depth)[0]!});
     }
     return [...layers,...held]
       .sort((a,b) => a.z-b.z || a.order-b.order)

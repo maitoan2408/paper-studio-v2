@@ -115,7 +115,7 @@ const GOLDEN: Record<string, string> = {
   // Tam chạy cầu cong bridge → nhảy vượt gap-hurdle qua plaza (lướt trước bg-pillar) → đẩy dây chuyền crate-a húc pot-b lật rơi xuống
   // lower-floor nghỉ tại [740,69; -91,66] → bàn giao quay mặt nhìn Lan; song song Lan nhặt đèn 4,2 kg → quay trái → đặt tiếp tuyến lên arch-pedestal.
   // SHA đổi so với @cc5f6e0 (SceneFrame 16afbd18… → 132403f6…, bake 360b6646… → 25419e62…, 320 → 316 frame).
-  'unified-workflow-demo': 'd052c831465dac78bdf4350db1be31f1030dd497e3a550b306fb2a4ee0d6c6e1',
+  'unified-workflow-demo': '8e09da9b9793ba8d62a83519b0e35a721a7073f1945136e2219a54a5e82e4854',
   // Cảnh nghiệm thu tổng hợp T1–T6 (DỰNG LẠI — file tạm /tmp/ps-t1t6-verify2/t1-t6-demo.json @a8e54c6 không còn trên đĩa;
   // dựng lại trung thực 132 frame theo đúng 4 bước ghi trong log task-2221, mô tả STATE @a8e54c6 và t1_t6_acceptance_contact_sheet.png):
   // Lan chạy gặp bàn crate-1 trên đường → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f29 tại x=-438,6, 0 px chồng hình) → quay trái;
