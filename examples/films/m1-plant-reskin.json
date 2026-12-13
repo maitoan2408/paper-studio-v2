@@ -5,7 +5,7 @@
     "width": 1920,
     "height": 1080,
     "fps": 24,
-    "durationFrames": 300
+    "durationFrames": 318
   },
   "packs": [
     {
@@ -179,7 +179,7 @@
       "x": -250,
       "scale": 1.4,
       "depth": 1,
-      "facing": "right",
+      "facing": "left",
       "on": "floor",
       "view": "side"
     },
@@ -217,7 +217,7 @@
       "character": "tam",
       "clip": "idle-breath",
       "start": 0,
-      "durationFrames": 300,
+      "durationFrames": 318,
       "bind": {},
       "repeat": 2
     },
@@ -225,7 +225,7 @@
       "character": "lan",
       "clip": "idle-breath",
       "start": 0,
-      "durationFrames": 300,
+      "durationFrames": 318,
       "bind": {},
       "repeat": 2
     },
@@ -235,7 +235,7 @@
       "start": 2,
       "durationFrames": 110,
       "bind": {
-        "active": "r",
+        "active": "l",
         "roles": {
           "item": "plant-1"
         }
@@ -246,19 +246,19 @@
       "character": "tam",
       "clip": "carry-profile",
       "start": 112,
-      "durationFrames": 68,
+      "durationFrames": 80,
       "bind": {
-        "active": "r"
+        "active": "l"
       },
       "layer": 1
     },
     {
       "character": "tam",
       "clip": "place-profile",
-      "start": 180,
-      "durationFrames": 120,
+      "start": 192,
+      "durationFrames": 126,
       "bind": {
-        "active": "r",
+        "active": "l",
         "roles": {
           "item": "plant-1"
         },
@@ -290,6 +290,14 @@
       "start": 0,
       "durationFrames": 100,
       "toX": 250
+    }
+  ],
+  "turns": [
+    {
+      "character": "tam",
+      "start": 176,
+      "durationFrames": 14,
+      "face": "left"
     }
   ],
   "physics": []
