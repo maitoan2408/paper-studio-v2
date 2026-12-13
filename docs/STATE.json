@@ -77,7 +77,7 @@
     },
     "M1": {
       "status": "READY_FOR_USER_REVIEW",
-      "head": "9c5b86b0b731ac7fbfd92ccf20b3fbd6d8574aba",
+      "head": "cbd5f6e24a5603908f85bd3ac1e1e5f16f397d60",
       "updated": "2026-12-13",
       "checks": {
         "rootCauseM1": "PASS_TECHNICAL",
@@ -101,7 +101,8 @@
         "4b16f609d39054aa4f023361ae4865151755001d – node --test src/schema/{film,action}.test.ts 72/72. SceneFrame 23 phim không đổi qua W1, W4 và engine view trước khi thay dữ liệu.",
         "7468b46c24a36bf069c6106d6118ac535883f079 – npm run sheet cho m1-model và m1-bend, 12 góc nhân vật và 8 tư thế ±45°. Xem tay Tam ở m1-plant-reskin f212–224 và m1-view-transition f80.",
         "9c5b86b0b731ac7fbfd92ccf20b3fbd6d8574aba – npm run verify 601/601, check:renderer 8/8, check:bake 26/26, BRIDGE_RENDER 5/5. Render + audit cục bộ 29/29 phim, 9.882 frame. Golden đổi 9 phim cũ, thêm 6 phim M1. 73 asset pending.",
-        "9c5b86b0b731ac7fbfd92ccf20b3fbd6d8574aba – https://github.com/maitoan2408/paper-studio-v2/pull/14 chưa có check, Actions trả 0 workflow và dispatch render.yml trả HTTP 404. M1c còn thiếu CI verify và render."
+        "9c5b86b0b731ac7fbfd92ccf20b3fbd6d8574aba – https://github.com/maitoan2408/paper-studio-v2/pull/14 chưa có check, Actions trả 0 workflow và dispatch render.yml trả HTTP 404. M1c còn thiếu CI verify và render.",
+        "cbd5f6e24a5603908f85bd3ac1e1e5f16f397d60 – Sửa dàn cảnh m1-plant-reskin (Tam quay mặt sang trái về phía bàn, thêm turn f176–190, 318f; golden 405c249b… → 7f8d1268…), thêm test hướng mặt + Minh chạy đủ pick-up/carry/walk/turn/place chỉ bằng dữ liệu. Chạy thật 603/603 test (60/60 file), typecheck, validate 29 phim, check:provenance 73 asset, check:renderer 8/8, BRIDGE_RENDER 5/5 (72f), render+audit m1-plant-reskin 318f (minPSNR 41.21 dB). Actions API vẫn trả 0 workflow nên m1cRegression giữ BLOCKED chờ CI."
       ]
     },
     "M3": {
