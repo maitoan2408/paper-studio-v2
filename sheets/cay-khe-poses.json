@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "id": "cay-khe-poses",
+  "title": "Cây khế · Khớp eo và dáng bàn tay",
+  "columns": 2,
+  "panels": [
+    {
+      "label": "Người em · -45°",
+      "character": "nguoi-em",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": -45,
+            "head": 18
+          }
+        }
+      },
+      "variants": {
+        "hand.l": "open",
+        "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Người em · 45°",
+      "character": "nguoi-em",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": 45,
+            "head": -18
+          }
+        }
+      },
+      "variants": {
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Vợ người em · -45°",
+      "character": "vo-em",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": -45,
+            "head": 18
+          }
+        }
+      },
+      "variants": {
+        "hand.l": "open",
+        "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Vợ người em · 45°",
+      "character": "vo-em",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": 45,
+            "head": -18
+          }
+        }
+      },
+      "variants": {
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Người anh · -45°",
+      "character": "nguoi-anh",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": -45,
+            "head": 18
+          }
+        }
+      },
+      "variants": {
+        "hand.l": "open",
+        "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Người anh · 45°",
+      "character": "nguoi-anh",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": 45,
+            "head": -18
+          }
+        }
+      },
+      "variants": {
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Vợ người anh · -45°",
+      "character": "vo-anh",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": -45,
+            "head": 18
+          }
+        }
+      },
+      "variants": {
+        "hand.l": "open",
+        "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    },
+    {
+      "label": "Vợ người anh · 45°",
+      "character": "vo-anh",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.06,
+          "angles": {
+            "torso": 45,
+            "head": -18
+          }
+        }
+      },
+      "variants": {
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          840,
+          780
+        ]
+      }
+    }
+  ]
+}

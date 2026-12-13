@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "chong-nanh",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "bone": "upper-arm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 35
+        }
+      ]
+    },
+    {
+      "bone": "upper-arm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -35
+        }
+      ]
+    },
+    {
+      "bone": "forearm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -58
+        }
+      ]
+    },
+    {
+      "bone": "forearm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 58
+        }
+      ]
+    },
+    {
+      "bone": "head",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 9
+        }
+      ]
+    },
+    {
+      "bone": "hand.l",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "default"
+        }
+      ]
+    },
+    {
+      "bone": "hand.r",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "default"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}

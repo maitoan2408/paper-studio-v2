@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "ngam-nghi",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "bone": "upper-arm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 8
+        }
+      ]
+    },
+    {
+      "bone": "upper-arm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -20
+        }
+      ]
+    },
+    {
+      "bone": "forearm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 4
+        }
+      ]
+    },
+    {
+      "bone": "forearm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 52
+        }
+      ]
+    },
+    {
+      "bone": "head",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -5
+        }
+      ]
+    },
+    {
+      "bone": "hand.l",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "relaxed"
+        }
+      ]
+    },
+    {
+      "bone": "hand.r",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "relaxed"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}

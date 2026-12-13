@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 138" width="76" height="138">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".18 .26" numOctaves="3" seed="7" result="noise"/><feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.20 .18" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in" result="paper"/><feBlend in="SourceGraphic" in2="paper" mode="multiply"/><feGaussianBlur color-interpolation-filters="sRGB" stdDeviation="0.52"/></filter></defs>
+<g filter="url(#grain)">
+<path fill="#372833" d="M6 32 Q38 -9 70 32 L72 113 Q38 138 4 113Z"/>
+<path fill="#221b24" opacity="0.4" d="M6 39 L32 108 L6 102Z"/>
+<path fill="#763850" d="M6 44 L70 44 L71 87 Q39 98 5 87Z"/>
+</g></svg>

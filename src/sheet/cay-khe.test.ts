@@ -1,9 +1,11 @@
+import { sampleAll, sceneFramesSha256 } from '../render/render.ts';
+import { auditFilmOverlaps } from '../audit/overlap-oracle.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readJsonFile } from '../core/errors.ts';
 import { svgOutlinePoints } from '../core/outline.ts';
 import { loadArtPack } from '../schema/art-pack.ts';
-import { loadPackMotion } from '../schema/film.ts';
+import { loadFilm, loadPackMotion } from '../schema/film.ts';
 import { provenance } from '../schema/provenance.ts';
 import { parseSheet } from './spec.ts';
 import { buildPanel, sampled } from './build.ts';
@@ -46,4 +48,11 @@ test('Cây khế sheets resolve all poses in the engine without missing art', ()
       assert.ok(sampled(built).sprites.length >= 15);
     }
   }
+});
+
+test('Cây khế ensemble uses only story art and renders a stable scene', () => {
+  const film = loadFilm('stories/cay-khe/cay-khe.json','assets');
+  assert.deepEqual(film.data.packs.map(p => p.id), ['cay-khe']);
+  assert.equal(auditFilmOverlaps(film).passed, true);
+  assert.equal(sceneFramesSha256(sampleAll(film)), '4155e3fb2d8ab4db14cafe13e6ea5d0cdf9be1d30a917347c83ebd442455d9e9');
 });

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "don-khe",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "bone": "upper-arm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 31
+        }
+      ]
+    },
+    {
+      "bone": "upper-arm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -11
+        }
+      ]
+    },
+    {
+      "bone": "forearm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 62
+        }
+      ]
+    },
+    {
+      "bone": "forearm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 2
+        }
+      ]
+    },
+    {
+      "bone": "head",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 9
+        }
+      ]
+    },
+    {
+      "bone": "hand.l",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "open"
+        }
+      ]
+    },
+    {
+      "bone": "hand.r",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "relaxed"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}

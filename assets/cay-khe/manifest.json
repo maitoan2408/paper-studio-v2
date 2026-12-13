@@ -1,0 +1,1632 @@
+{
+  "schemaVersion": 1,
+  "id": "cay-khe",
+  "version": "0.1.0",
+  "assets": [
+    {
+      "id": "nguoi-em-head",
+      "file": "head/nguoi-em-head.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "e6a01eed031ad8f07a9b487b25c001a53729c0a57798705577295188a831dc26"
+    },
+    {
+      "id": "nguoi-em-torso",
+      "file": "body/nguoi-em-torso.svg",
+      "width": 180,
+      "height": 162,
+      "pivot": [
+        90,
+        142
+      ],
+      "anchors": {
+        "neck": [
+          90,
+          16
+        ],
+        "shoulder.l": [
+          135,
+          33
+        ],
+        "shoulder.r": [
+          45,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "bf1636d15729a61da4676a5f9eef13cfd61a5be5f6de751e5f1a8c6938147b32"
+    },
+    {
+      "id": "nguoi-em-pelvis",
+      "file": "body/nguoi-em-pelvis.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          114,
+          35
+        ],
+        "hip.r": [
+          66,
+          35
+        ],
+        "carry.l": [
+          114,
+          44
+        ],
+        "carry.r": [
+          66,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "a66c60649d7f7a2c10b2d50b53a07d8d2dcdff898bde519a82a237478a400a32"
+    },
+    {
+      "id": "nguoi-em-head-tq",
+      "file": "head/nguoi-em-head-tq.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "d359e878f032f9ddcd98514f71d19f4391d45c867d49f9cdc99683fdb5795e5f"
+    },
+    {
+      "id": "nguoi-em-torso-tq",
+      "file": "body/nguoi-em-torso-tq.svg",
+      "width": 180,
+      "height": 162,
+      "pivot": [
+        90,
+        142
+      ],
+      "anchors": {
+        "neck": [
+          94,
+          16
+        ],
+        "shoulder.l": [
+          124,
+          33
+        ],
+        "shoulder.r": [
+          56,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "9c85de79e47c8c60d9924f6a6a9bdd81b2c2885890311fccd1563ea49e06af19"
+    },
+    {
+      "id": "nguoi-em-pelvis-tq",
+      "file": "body/nguoi-em-pelvis-tq.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          114,
+          35
+        ],
+        "hip.r": [
+          66,
+          35
+        ],
+        "carry.l": [
+          114,
+          44
+        ],
+        "carry.r": [
+          66,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "7da2381cdf431904ffa569d8970a2a0fef0e858ad4bc97bdaca8853c74cf8a40"
+    },
+    {
+      "id": "nguoi-em-head-side",
+      "file": "head/nguoi-em-head-side.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "659597fea5c6e301013bcf5b43e0b87b898b136205b41cecc22e6ed11141bb8e"
+    },
+    {
+      "id": "nguoi-em-torso-side",
+      "file": "body/nguoi-em-torso-side.svg",
+      "width": 180,
+      "height": 162,
+      "pivot": [
+        90,
+        142
+      ],
+      "anchors": {
+        "neck": [
+          98,
+          16
+        ],
+        "shoulder.l": [
+          95,
+          33
+        ],
+        "shoulder.r": [
+          85,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "3f69c9532aaa3a4a4f817fd49cabb29d6461a9792992dbcd82e5cea758e0f0be"
+    },
+    {
+      "id": "nguoi-em-pelvis-side",
+      "file": "body/nguoi-em-pelvis-side.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          114,
+          35
+        ],
+        "hip.r": [
+          66,
+          35
+        ],
+        "carry.l": [
+          114,
+          44
+        ],
+        "carry.r": [
+          66,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "1e24ed29621a52ef077d0aa323d966b755af288c3b82d95ad3d5a1d083146bab"
+    },
+    {
+      "id": "nguoi-em-uarm",
+      "file": "body/nguoi-em-uarm.svg",
+      "width": 60,
+      "height": 144,
+      "pivot": [
+        30,
+        26
+      ],
+      "anchors": {
+        "elbow": [
+          30,
+          118
+        ]
+      },
+      "category": "body",
+      "sha256": "e33cb1b13cd06b9bb4e1111799e85968f8b98935d78d114b1339ace9b7047174"
+    },
+    {
+      "id": "nguoi-em-farm",
+      "file": "body/nguoi-em-farm.svg",
+      "width": 60,
+      "height": 117,
+      "pivot": [
+        30,
+        20
+      ],
+      "anchors": {
+        "wrist": [
+          30,
+          100
+        ]
+      },
+      "category": "body",
+      "sha256": "bf4d7812dd1bc75b657f0d4d08f6a743a2de50d49a1d3fde79d10687521de9ad"
+    },
+    {
+      "id": "nguoi-em-hand",
+      "file": "hand/nguoi-em-hand.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "a5c8ab16851887c592e6babf18146c4a49a90924a01ff626dc4851e8aaae3955"
+    },
+    {
+      "id": "nguoi-em-hand-relaxed",
+      "file": "hand/nguoi-em-hand-relaxed.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "369c6e4b21af03b8ac3b2a67c5fcc560533a851b71fd3a07f543948383ca5d3d"
+    },
+    {
+      "id": "nguoi-em-hand-point",
+      "file": "hand/nguoi-em-hand-point.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "4ce5cb4c611184d4f4880401518de3f46d7cd93864420837c5377493d6dc5dd5"
+    },
+    {
+      "id": "nguoi-em-hand-open",
+      "file": "hand/nguoi-em-hand-open.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "f20e6e9cd67ab8a60fc35efe547f9245d6d0005873da48cf4a6adcfb178d635a"
+    },
+    {
+      "id": "nguoi-em-thigh",
+      "file": "body/nguoi-em-thigh.svg",
+      "width": 76,
+      "height": 146,
+      "pivot": [
+        38,
+        34
+      ],
+      "anchors": {
+        "knee": [
+          38,
+          114
+        ]
+      },
+      "category": "body",
+      "sha256": "7bccbf6c2a01fd9c2573144e2bc1fcbbe1d0e10303ad9ab623a43a56edbafc2f"
+    },
+    {
+      "id": "nguoi-em-shin",
+      "file": "body/nguoi-em-shin.svg",
+      "width": 70,
+      "height": 124,
+      "pivot": [
+        35,
+        24
+      ],
+      "anchors": {
+        "ankle": [
+          35,
+          101
+        ]
+      },
+      "category": "body",
+      "sha256": "0758a84132aaf714c3f31d48ac9b6e246b9206abce7db91345fc3531703429a5"
+    },
+    {
+      "id": "nguoi-em-foot",
+      "file": "body/nguoi-em-foot.svg",
+      "width": 74,
+      "height": 34,
+      "pivot": [
+        27,
+        9
+      ],
+      "anchors": {
+        "sole": [
+          37,
+          29
+        ]
+      },
+      "category": "body",
+      "sha256": "267440aab1f4852b03cfde9fdf93b0b5068879e35831b77cfa7c6a9857797ffd"
+    },
+    {
+      "id": "vo-em-head",
+      "file": "head/vo-em-head.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "8134ff193c9ac6df27b1770ff6f2259b9eb733c239e9271bb30d1384c425a967"
+    },
+    {
+      "id": "vo-em-torso",
+      "file": "body/vo-em-torso.svg",
+      "width": 180,
+      "height": 150,
+      "pivot": [
+        90,
+        130
+      ],
+      "anchors": {
+        "neck": [
+          90,
+          16
+        ],
+        "shoulder.l": [
+          129,
+          33
+        ],
+        "shoulder.r": [
+          51,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "3845ca10d1f17c7d6e999532bf8f2a6daace4b595efc3f0523a2d52751037db6"
+    },
+    {
+      "id": "vo-em-pelvis",
+      "file": "body/vo-em-pelvis.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          111,
+          35
+        ],
+        "hip.r": [
+          69,
+          35
+        ],
+        "carry.l": [
+          111,
+          44
+        ],
+        "carry.r": [
+          69,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "45c5558fdfa6707e1ba09cbe07e2e3af491769f2450af850f1ed994bb90f42e5"
+    },
+    {
+      "id": "vo-em-head-tq",
+      "file": "head/vo-em-head-tq.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "70f5ef68cc7d45fd551805cfadbd1d7b747acc19abcb820b78eb15600719972e"
+    },
+    {
+      "id": "vo-em-torso-tq",
+      "file": "body/vo-em-torso-tq.svg",
+      "width": 180,
+      "height": 150,
+      "pivot": [
+        90,
+        130
+      ],
+      "anchors": {
+        "neck": [
+          94,
+          16
+        ],
+        "shoulder.l": [
+          118,
+          33
+        ],
+        "shoulder.r": [
+          62,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "e92543d5007e967e2124d21f51bfd2d5c47df3a60d6ca7df6a145756f6038fe5"
+    },
+    {
+      "id": "vo-em-pelvis-tq",
+      "file": "body/vo-em-pelvis-tq.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          111,
+          35
+        ],
+        "hip.r": [
+          69,
+          35
+        ],
+        "carry.l": [
+          111,
+          44
+        ],
+        "carry.r": [
+          69,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "f3944c9a23da0a7f844a63df9c5e7eb9761d7d1be2fda9ce43d65b87168ba860"
+    },
+    {
+      "id": "vo-em-head-side",
+      "file": "head/vo-em-head-side.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "09698199d7429bbfc64eb8996cfd230c503300bda7d1b5e7655d4c4037471993"
+    },
+    {
+      "id": "vo-em-torso-side",
+      "file": "body/vo-em-torso-side.svg",
+      "width": 180,
+      "height": 150,
+      "pivot": [
+        90,
+        130
+      ],
+      "anchors": {
+        "neck": [
+          98,
+          16
+        ],
+        "shoulder.l": [
+          95,
+          33
+        ],
+        "shoulder.r": [
+          85,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "2e589728a2150279e94bb119208b460fc4b60dac979bc5227a96fe92050374da"
+    },
+    {
+      "id": "vo-em-pelvis-side",
+      "file": "body/vo-em-pelvis-side.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          111,
+          35
+        ],
+        "hip.r": [
+          69,
+          35
+        ],
+        "carry.l": [
+          111,
+          44
+        ],
+        "carry.r": [
+          69,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "36f2ec40450a88a2bf065807b5363372315949d3af896ab3ec04169cdecc2ff3"
+    },
+    {
+      "id": "vo-em-uarm",
+      "file": "body/vo-em-uarm.svg",
+      "width": 60,
+      "height": 140,
+      "pivot": [
+        30,
+        26
+      ],
+      "anchors": {
+        "elbow": [
+          30,
+          114
+        ]
+      },
+      "category": "body",
+      "sha256": "2227e0c3020aaf036c992620e271d861aa0b518af1b6a2b957821719b20fed78"
+    },
+    {
+      "id": "vo-em-farm",
+      "file": "body/vo-em-farm.svg",
+      "width": 60,
+      "height": 113,
+      "pivot": [
+        30,
+        20
+      ],
+      "anchors": {
+        "wrist": [
+          30,
+          96
+        ]
+      },
+      "category": "body",
+      "sha256": "a9a074deedd37d2f4c92c7e53fb3ee8b8697952f4e0174b98ece0ec041de64af"
+    },
+    {
+      "id": "vo-em-hand",
+      "file": "hand/vo-em-hand.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "b78fc6446927c9d4872544773069466d68e818384236635a131a0a94ea8ded74"
+    },
+    {
+      "id": "vo-em-hand-relaxed",
+      "file": "hand/vo-em-hand-relaxed.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "05449a1cf3e424026a96ccd2951b99da993b5a460099aeb9015417002c184c9f"
+    },
+    {
+      "id": "vo-em-hand-point",
+      "file": "hand/vo-em-hand-point.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "ea2c082384681662a10b1e8ad60774cfbfa7b21537ccf4c819917f48001eb376"
+    },
+    {
+      "id": "vo-em-hand-open",
+      "file": "hand/vo-em-hand-open.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "fb64306679db9b17379e756f19f06ba301f85c053f571458c417d411f9767b4e"
+    },
+    {
+      "id": "vo-em-thigh",
+      "file": "body/vo-em-thigh.svg",
+      "width": 76,
+      "height": 142,
+      "pivot": [
+        38,
+        34
+      ],
+      "anchors": {
+        "knee": [
+          38,
+          110
+        ]
+      },
+      "category": "body",
+      "sha256": "54f31f86884cf0236ef545abb2dee9f7d6e174fc3e16ba8c055e6ec69b6ce642"
+    },
+    {
+      "id": "vo-em-shin",
+      "file": "body/vo-em-shin.svg",
+      "width": 70,
+      "height": 120,
+      "pivot": [
+        35,
+        24
+      ],
+      "anchors": {
+        "ankle": [
+          35,
+          97
+        ]
+      },
+      "category": "body",
+      "sha256": "e426eb3b1b26e4ef03e6450038a02aaa91c3074a5a1dd39fe9e24aaa6afdf33f"
+    },
+    {
+      "id": "vo-em-foot",
+      "file": "body/vo-em-foot.svg",
+      "width": 74,
+      "height": 34,
+      "pivot": [
+        27,
+        9
+      ],
+      "anchors": {
+        "sole": [
+          37,
+          29
+        ]
+      },
+      "category": "body",
+      "sha256": "af0a398891e89e315a97d811d175592d1bb325dd3a012775648825b175ea2775"
+    },
+    {
+      "id": "nguoi-anh-head",
+      "file": "head/nguoi-anh-head.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "81319ceac8e5edc0cc6b872d4ff417132523d82a136776713db9a3612efeec48"
+    },
+    {
+      "id": "nguoi-anh-torso",
+      "file": "body/nguoi-anh-torso.svg",
+      "width": 180,
+      "height": 164,
+      "pivot": [
+        90,
+        144
+      ],
+      "anchors": {
+        "neck": [
+          90,
+          16
+        ],
+        "shoulder.l": [
+          153,
+          33
+        ],
+        "shoulder.r": [
+          27,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "c775ea60fdae66ede8fc9597792e130e0458a9b37820915c400a9df4138b3da4"
+    },
+    {
+      "id": "nguoi-anh-pelvis",
+      "file": "body/nguoi-anh-pelvis.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          123,
+          35
+        ],
+        "hip.r": [
+          57,
+          35
+        ],
+        "carry.l": [
+          123,
+          44
+        ],
+        "carry.r": [
+          57,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "76c4cdf655f0143246e6bdaf174b708b5d3440a3fc28a4af4d2af55459715054"
+    },
+    {
+      "id": "nguoi-anh-head-tq",
+      "file": "head/nguoi-anh-head-tq.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "5eea1e0e2a4ee6cf7b673501583835c18dfcd701e45d18a08d7a0f114eff6513"
+    },
+    {
+      "id": "nguoi-anh-torso-tq",
+      "file": "body/nguoi-anh-torso-tq.svg",
+      "width": 180,
+      "height": 164,
+      "pivot": [
+        90,
+        144
+      ],
+      "anchors": {
+        "neck": [
+          94,
+          16
+        ],
+        "shoulder.l": [
+          142,
+          33
+        ],
+        "shoulder.r": [
+          38,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "c143a075d59cf2873facf8ef4b6450a738b4b8ebcaf96c616532966f8fbe6d7d"
+    },
+    {
+      "id": "nguoi-anh-pelvis-tq",
+      "file": "body/nguoi-anh-pelvis-tq.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          123,
+          35
+        ],
+        "hip.r": [
+          57,
+          35
+        ],
+        "carry.l": [
+          123,
+          44
+        ],
+        "carry.r": [
+          57,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "19a62e8d07ce0163d434d81025507fe4bda32ad756376b2e3b5cd5236e6a96ab"
+    },
+    {
+      "id": "nguoi-anh-head-side",
+      "file": "head/nguoi-anh-head-side.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "ee2b9c85b7c7f1d4862569af6c5280b86cf17c27a012fc480c518e3df022f37b"
+    },
+    {
+      "id": "nguoi-anh-torso-side",
+      "file": "body/nguoi-anh-torso-side.svg",
+      "width": 180,
+      "height": 164,
+      "pivot": [
+        90,
+        144
+      ],
+      "anchors": {
+        "neck": [
+          98,
+          16
+        ],
+        "shoulder.l": [
+          95,
+          33
+        ],
+        "shoulder.r": [
+          85,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "95cf366535ea364ee97f3c3312864472a754728cbdaf63c0426ba758dfcd0883"
+    },
+    {
+      "id": "nguoi-anh-pelvis-side",
+      "file": "body/nguoi-anh-pelvis-side.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          123,
+          35
+        ],
+        "hip.r": [
+          57,
+          35
+        ],
+        "carry.l": [
+          123,
+          44
+        ],
+        "carry.r": [
+          57,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "8ffb9ce690c4e85048e01469f609622670aeb042a1cbbaf1eb8acedc74fef813"
+    },
+    {
+      "id": "nguoi-anh-uarm",
+      "file": "body/nguoi-anh-uarm.svg",
+      "width": 60,
+      "height": 134,
+      "pivot": [
+        30,
+        26
+      ],
+      "anchors": {
+        "elbow": [
+          30,
+          108
+        ]
+      },
+      "category": "body",
+      "sha256": "f6f4ba0a98da17a1095d9f3bde01581cc9b629ace99ab103736a82b993cbb694"
+    },
+    {
+      "id": "nguoi-anh-farm",
+      "file": "body/nguoi-anh-farm.svg",
+      "width": 60,
+      "height": 107,
+      "pivot": [
+        30,
+        20
+      ],
+      "anchors": {
+        "wrist": [
+          30,
+          90
+        ]
+      },
+      "category": "body",
+      "sha256": "40ebcfdcebc507ad7d6e4300d289b2318083429becea8fd813117b84c4abbbf4"
+    },
+    {
+      "id": "nguoi-anh-hand",
+      "file": "hand/nguoi-anh-hand.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "6105e8e597a1d631fced22c5b0be9a461401ec410ddac4a06a3f646fc513259f"
+    },
+    {
+      "id": "nguoi-anh-hand-relaxed",
+      "file": "hand/nguoi-anh-hand-relaxed.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "4aa700b1905b24ab02cb2491578c82cdf62f909adb864f0d822415157efd5671"
+    },
+    {
+      "id": "nguoi-anh-hand-point",
+      "file": "hand/nguoi-anh-hand-point.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "84c693920775a7a3b1078033e3aca8cdc13ae80537fbe768538f7496e64fdc94"
+    },
+    {
+      "id": "nguoi-anh-hand-open",
+      "file": "hand/nguoi-anh-hand-open.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "3415b3f0ffc1a4795fcda63052df96a605b829c157517b227e843a8a807fa6b3"
+    },
+    {
+      "id": "nguoi-anh-thigh",
+      "file": "body/nguoi-anh-thigh.svg",
+      "width": 76,
+      "height": 136,
+      "pivot": [
+        38,
+        34
+      ],
+      "anchors": {
+        "knee": [
+          38,
+          104
+        ]
+      },
+      "category": "body",
+      "sha256": "3a83ecb9ff43c6008fc2ea971c8e261597f0ae830cb08a326b26a44c1fd6a2bd"
+    },
+    {
+      "id": "nguoi-anh-shin",
+      "file": "body/nguoi-anh-shin.svg",
+      "width": 70,
+      "height": 114,
+      "pivot": [
+        35,
+        24
+      ],
+      "anchors": {
+        "ankle": [
+          35,
+          91
+        ]
+      },
+      "category": "body",
+      "sha256": "5fcc5bf733a2ee3cc7b6bef276e8089dc59e26511b9c8b1be38b7aae56c50c8f"
+    },
+    {
+      "id": "nguoi-anh-foot",
+      "file": "body/nguoi-anh-foot.svg",
+      "width": 74,
+      "height": 34,
+      "pivot": [
+        27,
+        9
+      ],
+      "anchors": {
+        "sole": [
+          37,
+          29
+        ]
+      },
+      "category": "body",
+      "sha256": "11f6b97c2168da68d4a1b0bf43031c709262a9e62576a09a6348ec8f3d2ac0cf"
+    },
+    {
+      "id": "vo-anh-head",
+      "file": "head/vo-anh-head.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "f740846e25a25baa53d6da54bce1ab6eb9e53a7a656bbe70e06a1f856336c18e"
+    },
+    {
+      "id": "vo-anh-torso",
+      "file": "body/vo-anh-torso.svg",
+      "width": 180,
+      "height": 148,
+      "pivot": [
+        90,
+        128
+      ],
+      "anchors": {
+        "neck": [
+          90,
+          16
+        ],
+        "shoulder.l": [
+          143,
+          33
+        ],
+        "shoulder.r": [
+          37,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "cf4fca84b44fa4cb77369bc115fb84a33e7696264bad4a37ff5ee9c2fc4431ed"
+    },
+    {
+      "id": "vo-anh-pelvis",
+      "file": "body/vo-anh-pelvis.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          118,
+          35
+        ],
+        "hip.r": [
+          62,
+          35
+        ],
+        "carry.l": [
+          118,
+          44
+        ],
+        "carry.r": [
+          62,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "c2031f8ff4b77056fa71b1b268d81b7e1ec1abc6836f7421766f24e4e0b67c48"
+    },
+    {
+      "id": "vo-anh-head-tq",
+      "file": "head/vo-anh-head-tq.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "4f18db34c9d885c5557e051e1b9608f874bcc8b80ffe58e6d2d5946370bc9ee1"
+    },
+    {
+      "id": "vo-anh-torso-tq",
+      "file": "body/vo-anh-torso-tq.svg",
+      "width": 180,
+      "height": 148,
+      "pivot": [
+        90,
+        128
+      ],
+      "anchors": {
+        "neck": [
+          94,
+          16
+        ],
+        "shoulder.l": [
+          132,
+          33
+        ],
+        "shoulder.r": [
+          48,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "061451da83e6ce646ae99b69f41c548bfddbddab29902fb959db1e440cc7a78e"
+    },
+    {
+      "id": "vo-anh-pelvis-tq",
+      "file": "body/vo-anh-pelvis-tq.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          118,
+          35
+        ],
+        "hip.r": [
+          62,
+          35
+        ],
+        "carry.l": [
+          118,
+          44
+        ],
+        "carry.r": [
+          62,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "a8bec8fd170ef935b313dbd142b48c58875638eb9f721ab68114a4ee9244fdf7"
+    },
+    {
+      "id": "vo-anh-head-side",
+      "file": "head/vo-anh-head-side.svg",
+      "width": 140,
+      "height": 148,
+      "pivot": [
+        70,
+        141
+      ],
+      "anchors": {},
+      "category": "head",
+      "sha256": "b03742f3b6ab21254fcff247e67b344c71b40c646ee68690ab150e2eec037421"
+    },
+    {
+      "id": "vo-anh-torso-side",
+      "file": "body/vo-anh-torso-side.svg",
+      "width": 180,
+      "height": 148,
+      "pivot": [
+        90,
+        128
+      ],
+      "anchors": {
+        "neck": [
+          98,
+          16
+        ],
+        "shoulder.l": [
+          95,
+          33
+        ],
+        "shoulder.r": [
+          85,
+          33
+        ]
+      },
+      "category": "body",
+      "sha256": "95987a9019c4d4d066c689f3eabf0dd4f3ade1de6d1f7d33cee0fb69f34b2fd4"
+    },
+    {
+      "id": "vo-anh-pelvis-side",
+      "file": "body/vo-anh-pelvis-side.svg",
+      "width": 180,
+      "height": 96,
+      "pivot": [
+        90,
+        30
+      ],
+      "anchors": {
+        "waist": [
+          90,
+          15
+        ],
+        "hip.l": [
+          118,
+          35
+        ],
+        "hip.r": [
+          62,
+          35
+        ],
+        "carry.l": [
+          118,
+          44
+        ],
+        "carry.r": [
+          62,
+          44
+        ]
+      },
+      "category": "body",
+      "sha256": "a559eb65fcb5c4685cb3c7d40a9a68297dea6045470865fd1b14ad2f725af29d"
+    },
+    {
+      "id": "vo-anh-uarm",
+      "file": "body/vo-anh-uarm.svg",
+      "width": 60,
+      "height": 136,
+      "pivot": [
+        30,
+        26
+      ],
+      "anchors": {
+        "elbow": [
+          30,
+          110
+        ]
+      },
+      "category": "body",
+      "sha256": "14743bc15efee25dbc97a3e3bfb2cfc0a3ddcb087c8c1ceba22b62a7f06520af"
+    },
+    {
+      "id": "vo-anh-farm",
+      "file": "body/vo-anh-farm.svg",
+      "width": 60,
+      "height": 109,
+      "pivot": [
+        30,
+        20
+      ],
+      "anchors": {
+        "wrist": [
+          30,
+          92
+        ]
+      },
+      "category": "body",
+      "sha256": "04538fb351408829effdedfbf1048ac30fbfc1a7006f9350f7af111f5b7a5801"
+    },
+    {
+      "id": "vo-anh-hand",
+      "file": "hand/vo-anh-hand.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "28002b282e10614bc29e10c002d2a1ee86f28af0a68102fb1353d6725a43bbe6"
+    },
+    {
+      "id": "vo-anh-hand-relaxed",
+      "file": "hand/vo-anh-hand-relaxed.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "cb88e72984b4bb35cba536d20e16096bcacc164f6f344ad97e19d898bfcd3f30"
+    },
+    {
+      "id": "vo-anh-hand-point",
+      "file": "hand/vo-anh-hand-point.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "f7d92787624ebf8ef46210f53eb634846712c8da9f6769f192bebca5de19f4a8"
+    },
+    {
+      "id": "vo-anh-hand-open",
+      "file": "hand/vo-anh-hand-open.svg",
+      "width": 48,
+      "height": 62,
+      "pivot": [
+        22,
+        13
+      ],
+      "anchors": {
+        "grip": [
+          22,
+          24
+        ]
+      },
+      "category": "hand",
+      "sha256": "2f70b45e27a30ea723ee60f8aff9a724d474223713d69d3b28dcfb97e2c18c98"
+    },
+    {
+      "id": "vo-anh-thigh",
+      "file": "body/vo-anh-thigh.svg",
+      "width": 76,
+      "height": 138,
+      "pivot": [
+        38,
+        34
+      ],
+      "anchors": {
+        "knee": [
+          38,
+          106
+        ]
+      },
+      "category": "body",
+      "sha256": "081b6c591b2366cc21100c801e05a64f9b1d4b7aa8168e67f3eeebdf570a8917"
+    },
+    {
+      "id": "vo-anh-shin",
+      "file": "body/vo-anh-shin.svg",
+      "width": 70,
+      "height": 116,
+      "pivot": [
+        35,
+        24
+      ],
+      "anchors": {
+        "ankle": [
+          35,
+          93
+        ]
+      },
+      "category": "body",
+      "sha256": "98cf78c5f8d5caadb55252ed0da687939693985d5964268418f7cc3141a5a63a"
+    },
+    {
+      "id": "vo-anh-foot",
+      "file": "body/vo-anh-foot.svg",
+      "width": 74,
+      "height": 34,
+      "pivot": [
+        27,
+        9
+      ],
+      "anchors": {
+        "sole": [
+          37,
+          29
+        ]
+      },
+      "category": "body",
+      "sha256": "0b6fd1f2d9b07b1ebdfa6ab5afcfade53fbe06cac365a08fe8a0225d68b18db9"
+    },
+    {
+      "id": "khe-chin",
+      "file": "prop/khe-chin.svg",
+      "width": 100,
+      "height": 120,
+      "pivot": [
+        37,
+        114
+      ],
+      "anchors": {
+        "grip": [
+          53,
+          35
+        ]
+      },
+      "category": "prop",
+      "sha256": "e48b75d2b66a5a14e977e66bbf8058af17079809b8eb3349ed2e12009e388777"
+    },
+    {
+      "id": "tui-ba-gang",
+      "file": "prop/tui-ba-gang.svg",
+      "width": 134,
+      "height": 154,
+      "pivot": [
+        67,
+        152
+      ],
+      "anchors": {
+        "grip": [
+          67,
+          45
+        ]
+      },
+      "category": "prop",
+      "sha256": "b25fbf9a3368d884ff62e7038879e417b6fec1ee50e27439780d2f6243e34692"
+    },
+    {
+      "id": "tui-lon",
+      "file": "prop/tui-lon.svg",
+      "width": 220,
+      "height": 242,
+      "pivot": [
+        110,
+        240
+      ],
+      "anchors": {
+        "grip": [
+          110,
+          45
+        ]
+      },
+      "category": "prop",
+      "sha256": "c6d2a6c97cb3a92acbb1c5eb5fbef2ffaf965020f2b4aacf9d244f148030348c"
+    },
+    {
+      "id": "chim-than",
+      "file": "body/chim-than.svg",
+      "width": 800,
+      "height": 330,
+      "pivot": [
+        310,
+        163
+      ],
+      "anchors": {
+        "beak": [
+          123,
+          197
+        ],
+        "back": [
+          316,
+          119
+        ],
+        "wing.l": [
+          258,
+          134
+        ],
+        "wing.r": [
+          356,
+          140
+        ],
+        "tail": [
+          415,
+          182
+        ]
+      },
+      "category": "body",
+      "sha256": "590e27cb1ddc455725a23bacf6c8592cd93297962c6633e7b4a4b0ba5eb9257b"
+    },
+    {
+      "id": "giay-do",
+      "file": "background/giay-do.svg",
+      "width": 1920,
+      "height": 1080,
+      "pivot": [
+        960,
+        540
+      ],
+      "anchors": {},
+      "category": "background",
+      "sha256": "ec4376d22d66a668c811230c7a659f5ac902f37b9f5618b227a53c15cea5c863"
+    }
+  ]
+}

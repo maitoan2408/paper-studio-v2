@@ -1,0 +1,923 @@
+{
+  "schemaVersion": 1,
+  "id": "biped-demo",
+  "sides": [
+    "l",
+    "r"
+  ],
+  "bones": [
+    {
+      "id": "pelvis",
+      "parent": null,
+      "attach": null,
+      "limits": {
+        "min": -10,
+        "max": 10
+      },
+      "z": 0,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "thigh.l",
+      "parent": "pelvis",
+      "attach": "hip.l",
+      "limits": {
+        "min": -70,
+        "max": 70
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "shin.l",
+      "parent": "thigh.l",
+      "attach": "knee",
+      "limits": {
+        "min": -120,
+        "max": 120
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "foot.l",
+      "parent": "shin.l",
+      "attach": "ankle",
+      "limits": {
+        "min": -90,
+        "max": 90
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "thigh.r",
+      "parent": "pelvis",
+      "attach": "hip.r",
+      "limits": {
+        "min": -70,
+        "max": 70
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "shin.r",
+      "parent": "thigh.r",
+      "attach": "knee",
+      "limits": {
+        "min": -120,
+        "max": 120
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "foot.r",
+      "parent": "shin.r",
+      "attach": "ankle",
+      "limits": {
+        "min": -90,
+        "max": 90
+      },
+      "maxDegPerFrame": 12,
+      "z": -1
+    },
+    {
+      "id": "torso",
+      "parent": "pelvis",
+      "attach": "waist",
+      "limits": {
+        "min": -45,
+        "max": 45
+      },
+      "z": 1,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "head",
+      "parent": "torso",
+      "attach": "neck",
+      "limits": {
+        "min": -25,
+        "max": 25
+      },
+      "z": 3,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "upper-arm.l",
+      "parent": "torso",
+      "attach": "shoulder.l",
+      "limits": {
+        "min": -60,
+        "max": 175
+      },
+      "z": 2,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "forearm.l",
+      "parent": "upper-arm.l",
+      "attach": "elbow",
+      "limits": {
+        "min": -60,
+        "max": 150
+      },
+      "z": 2,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "hand.l",
+      "parent": "forearm.l",
+      "attach": "wrist",
+      "limits": {
+        "min": -45,
+        "max": 45
+      },
+      "z": 2,
+      "maxDegPerFrame": 22.5
+    },
+    {
+      "id": "upper-arm.r",
+      "parent": "torso",
+      "attach": "shoulder.r",
+      "limits": {
+        "min": -175,
+        "max": 60
+      },
+      "z": 2,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "forearm.r",
+      "parent": "upper-arm.r",
+      "attach": "elbow",
+      "limits": {
+        "min": -150,
+        "max": 60
+      },
+      "z": 2,
+      "maxDegPerFrame": 12
+    },
+    {
+      "id": "hand.r",
+      "parent": "forearm.r",
+      "attach": "wrist",
+      "limits": {
+        "min": -45,
+        "max": 45
+      },
+      "z": 2,
+      "maxDegPerFrame": 22.5
+    }
+  ],
+  "contacts": {
+    "grip.l": {
+      "bone": "hand.l",
+      "anchor": "grip"
+    },
+    "grip.r": {
+      "bone": "hand.r",
+      "anchor": "grip"
+    },
+    "sole.l": {
+      "bone": "foot.l",
+      "anchor": "sole"
+    },
+    "sole.r": {
+      "bone": "foot.r",
+      "anchor": "sole"
+    }
+  },
+  "ground": [
+    "sole.l",
+    "sole.r"
+  ],
+  "characters": [
+    {
+      "id": "nguoi-em",
+      "skin": {
+        "pelvis": {
+          "default": "nguoi-em-pelvis",
+          "variants": {
+            "three-quarter": "nguoi-em-pelvis-tq",
+            "side": "nguoi-em-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "nguoi-em-torso",
+          "variants": {
+            "three-quarter": "nguoi-em-torso-tq",
+            "side": "nguoi-em-torso-side"
+          }
+        },
+        "head": {
+          "default": "nguoi-em-head",
+          "variants": {
+            "three-quarter": "nguoi-em-head-tq",
+            "side": "nguoi-em-head-side"
+          }
+        },
+        "upper-arm.l": {
+          "default": "nguoi-em-uarm"
+        },
+        "forearm.l": {
+          "default": "nguoi-em-farm"
+        },
+        "hand.l": {
+          "default": "nguoi-em-hand",
+          "variants": {
+            "relaxed": "nguoi-em-hand-relaxed",
+            "open": "nguoi-em-hand-open",
+            "point": "nguoi-em-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "nguoi-em-uarm"
+        },
+        "forearm.r": {
+          "default": "nguoi-em-farm"
+        },
+        "hand.r": {
+          "default": "nguoi-em-hand",
+          "variants": {
+            "relaxed": "nguoi-em-hand-relaxed",
+            "open": "nguoi-em-hand-open",
+            "point": "nguoi-em-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "nguoi-em-thigh"
+        },
+        "shin.l": {
+          "default": "nguoi-em-shin"
+        },
+        "foot.l": {
+          "default": "nguoi-em-foot"
+        },
+        "thigh.r": {
+          "default": "nguoi-em-thigh"
+        },
+        "shin.r": {
+          "default": "nguoi-em-shin"
+        },
+        "foot.r": {
+          "default": "nguoi-em-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
+    },
+    {
+      "id": "vo-em",
+      "skin": {
+        "pelvis": {
+          "default": "vo-em-pelvis",
+          "variants": {
+            "three-quarter": "vo-em-pelvis-tq",
+            "side": "vo-em-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "vo-em-torso",
+          "variants": {
+            "three-quarter": "vo-em-torso-tq",
+            "side": "vo-em-torso-side"
+          }
+        },
+        "head": {
+          "default": "vo-em-head",
+          "variants": {
+            "three-quarter": "vo-em-head-tq",
+            "side": "vo-em-head-side"
+          }
+        },
+        "upper-arm.l": {
+          "default": "vo-em-uarm"
+        },
+        "forearm.l": {
+          "default": "vo-em-farm"
+        },
+        "hand.l": {
+          "default": "vo-em-hand",
+          "variants": {
+            "relaxed": "vo-em-hand-relaxed",
+            "open": "vo-em-hand-open",
+            "point": "vo-em-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "vo-em-uarm"
+        },
+        "forearm.r": {
+          "default": "vo-em-farm"
+        },
+        "hand.r": {
+          "default": "vo-em-hand",
+          "variants": {
+            "relaxed": "vo-em-hand-relaxed",
+            "open": "vo-em-hand-open",
+            "point": "vo-em-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "vo-em-thigh"
+        },
+        "shin.l": {
+          "default": "vo-em-shin"
+        },
+        "foot.l": {
+          "default": "vo-em-foot"
+        },
+        "thigh.r": {
+          "default": "vo-em-thigh"
+        },
+        "shin.r": {
+          "default": "vo-em-shin"
+        },
+        "foot.r": {
+          "default": "vo-em-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
+    },
+    {
+      "id": "nguoi-anh",
+      "skin": {
+        "pelvis": {
+          "default": "nguoi-anh-pelvis",
+          "variants": {
+            "three-quarter": "nguoi-anh-pelvis-tq",
+            "side": "nguoi-anh-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "nguoi-anh-torso",
+          "variants": {
+            "three-quarter": "nguoi-anh-torso-tq",
+            "side": "nguoi-anh-torso-side"
+          }
+        },
+        "head": {
+          "default": "nguoi-anh-head",
+          "variants": {
+            "three-quarter": "nguoi-anh-head-tq",
+            "side": "nguoi-anh-head-side"
+          }
+        },
+        "upper-arm.l": {
+          "default": "nguoi-anh-uarm"
+        },
+        "forearm.l": {
+          "default": "nguoi-anh-farm"
+        },
+        "hand.l": {
+          "default": "nguoi-anh-hand",
+          "variants": {
+            "relaxed": "nguoi-anh-hand-relaxed",
+            "open": "nguoi-anh-hand-open",
+            "point": "nguoi-anh-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "nguoi-anh-uarm"
+        },
+        "forearm.r": {
+          "default": "nguoi-anh-farm"
+        },
+        "hand.r": {
+          "default": "nguoi-anh-hand",
+          "variants": {
+            "relaxed": "nguoi-anh-hand-relaxed",
+            "open": "nguoi-anh-hand-open",
+            "point": "nguoi-anh-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "nguoi-anh-thigh"
+        },
+        "shin.l": {
+          "default": "nguoi-anh-shin"
+        },
+        "foot.l": {
+          "default": "nguoi-anh-foot"
+        },
+        "thigh.r": {
+          "default": "nguoi-anh-thigh"
+        },
+        "shin.r": {
+          "default": "nguoi-anh-shin"
+        },
+        "foot.r": {
+          "default": "nguoi-anh-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
+    },
+    {
+      "id": "vo-anh",
+      "skin": {
+        "pelvis": {
+          "default": "vo-anh-pelvis",
+          "variants": {
+            "three-quarter": "vo-anh-pelvis-tq",
+            "side": "vo-anh-pelvis-side"
+          }
+        },
+        "torso": {
+          "default": "vo-anh-torso",
+          "variants": {
+            "three-quarter": "vo-anh-torso-tq",
+            "side": "vo-anh-torso-side"
+          }
+        },
+        "head": {
+          "default": "vo-anh-head",
+          "variants": {
+            "three-quarter": "vo-anh-head-tq",
+            "side": "vo-anh-head-side"
+          }
+        },
+        "upper-arm.l": {
+          "default": "vo-anh-uarm"
+        },
+        "forearm.l": {
+          "default": "vo-anh-farm"
+        },
+        "hand.l": {
+          "default": "vo-anh-hand",
+          "variants": {
+            "relaxed": "vo-anh-hand-relaxed",
+            "open": "vo-anh-hand-open",
+            "point": "vo-anh-hand-point"
+          }
+        },
+        "upper-arm.r": {
+          "default": "vo-anh-uarm"
+        },
+        "forearm.r": {
+          "default": "vo-anh-farm"
+        },
+        "hand.r": {
+          "default": "vo-anh-hand",
+          "variants": {
+            "relaxed": "vo-anh-hand-relaxed",
+            "open": "vo-anh-hand-open",
+            "point": "vo-anh-hand-point"
+          }
+        },
+        "thigh.l": {
+          "default": "vo-anh-thigh"
+        },
+        "shin.l": {
+          "default": "vo-anh-shin"
+        },
+        "foot.l": {
+          "default": "vo-anh-foot"
+        },
+        "thigh.r": {
+          "default": "vo-anh-thigh"
+        },
+        "shin.r": {
+          "default": "vo-anh-shin"
+        },
+        "foot.r": {
+          "default": "vo-anh-foot"
+        }
+      },
+      "rest": {
+        "pelvis": 0,
+        "torso": 0,
+        "head": 0,
+        "upper-arm.l": 8,
+        "forearm.l": 4,
+        "hand.l": 0,
+        "upper-arm.r": -8,
+        "forearm.r": -4,
+        "hand.r": 0,
+        "thigh.l": 0,
+        "shin.l": 0,
+        "foot.l": 0,
+        "thigh.r": 0,
+        "shin.r": 0,
+        "foot.r": 0
+      },
+      "views": [
+        "front",
+        "three-quarter",
+        "side"
+      ]
+    }
+  ],
+  "ik": {
+    "arm.l": {
+      "upper": "upper-arm.l",
+      "lower": "forearm.l",
+      "end": "hand.l",
+      "contact": "grip.l",
+      "bend": -1
+    },
+    "arm.r": {
+      "upper": "upper-arm.r",
+      "lower": "forearm.r",
+      "end": "hand.r",
+      "contact": "grip.r",
+      "bend": 1
+    },
+    "leg.l": {
+      "upper": "thigh.l",
+      "lower": "shin.l",
+      "end": "foot.l",
+      "contact": "sole.l",
+      "bend": 1,
+      "endWorldAngle": 0
+    },
+    "leg.r": {
+      "upper": "thigh.r",
+      "lower": "shin.r",
+      "end": "foot.r",
+      "contact": "sole.r",
+      "bend": 1,
+      "endWorldAngle": 0
+    }
+  },
+  "gait": {
+    "strideRatio": 0.34,
+    "liftRatio": 0.035,
+    "reachRatio": 0.985,
+    "swingRatio": 0.85,
+    "turnFrames": 14,
+    "swingBones": [
+      "upper-arm.l",
+      "upper-arm.r"
+    ],
+    "armSwingDeg": 8,
+    "dynamics": {
+      "runFroude": 0.18,
+      "maxFroude": 0.38,
+      "maxStrideRatio": 0.54,
+      "minStanceRatio": 0.48,
+      "runLiftRatio": 0.045,
+      "maxAccelG": 0.42,
+      "compressionRatio": 0.035,
+      "leanBones": [
+        {
+          "bone": "pelvis",
+          "speedDeg": -3.5,
+          "accelDegPerG": -6
+        },
+        {
+          "bone": "torso",
+          "speedDeg": -7.5,
+          "accelDegPerG": -11
+        },
+        {
+          "bone": "head",
+          "speedDeg": 9,
+          "accelDegPerG": 12
+        }
+      ],
+      "limbSwing": [
+        {
+          "bone": "upper-arm.l",
+          "walkDeg": -10,
+          "runDeg": -30,
+          "runBiasDeg": -4,
+          "phaseLag": 0
+        },
+        {
+          "bone": "upper-arm.r",
+          "walkDeg": 10,
+          "runDeg": 30,
+          "runBiasDeg": 4,
+          "phaseLag": 0
+        },
+        {
+          "bone": "forearm.l",
+          "walkDeg": -6,
+          "runDeg": -10,
+          "runBiasDeg": 44,
+          "phaseLag": 0.22
+        },
+        {
+          "bone": "forearm.r",
+          "walkDeg": 6,
+          "runDeg": 10,
+          "runBiasDeg": 44,
+          "phaseLag": 0.22
+        },
+        {
+          "bone": "hand.l",
+          "walkDeg": -4,
+          "runDeg": -10,
+          "runBiasDeg": 6,
+          "phaseLag": 0.38
+        },
+        {
+          "bone": "hand.r",
+          "walkDeg": 4,
+          "runDeg": 10,
+          "runBiasDeg": 6,
+          "phaseLag": 0.38
+        }
+      ]
+    },
+    "jump": {
+      "maxLaunchVyRatio": 1.45,
+      "maxLaunchVxRatio": 1.15,
+      "crouchRatio": 0.085,
+      "landCompressionRatio": 0.095,
+      "crouchSec": 0.6,
+      "recoverSec": 0.65,
+      "tuckRatio": 0.085,
+      "poseBones": [
+        {
+          "bone": "pelvis",
+          "crouchDeg": -4,
+          "takeoffDeg": 2,
+          "apexDeg": -3,
+          "landDeg": -5
+        },
+        {
+          "bone": "torso",
+          "crouchDeg": -10,
+          "takeoffDeg": 5,
+          "apexDeg": -6,
+          "landDeg": -10
+        },
+        {
+          "bone": "head",
+          "crouchDeg": 10,
+          "takeoffDeg": -4,
+          "apexDeg": 6,
+          "landDeg": 10
+        },
+        {
+          "bone": "upper-arm.l",
+          "crouchDeg": -18,
+          "takeoffDeg": 24,
+          "apexDeg": 16,
+          "landDeg": -14
+        },
+        {
+          "bone": "upper-arm.r",
+          "crouchDeg": -18,
+          "takeoffDeg": 24,
+          "apexDeg": 16,
+          "landDeg": -14
+        },
+        {
+          "bone": "forearm.l",
+          "crouchDeg": 18,
+          "takeoffDeg": 22,
+          "apexDeg": 30,
+          "landDeg": 24
+        },
+        {
+          "bone": "forearm.r",
+          "crouchDeg": 18,
+          "takeoffDeg": 22,
+          "apexDeg": 30,
+          "landDeg": 24
+        }
+      ]
+    },
+    "view": "side"
+  },
+  "carry": {
+    "maxOneHandKg": 6,
+    "maxTwoHandKg": 15,
+    "loadSquatRatio": 0.065,
+    "loadBlendSec": 0.35,
+    "speedPenaltyRatio": 0.3,
+    "counterbalanceBones": [
+      {
+        "bone": "pelvis",
+        "maxLoadDeg": 3.5
+      },
+      {
+        "bone": "torso",
+        "maxLoadDeg": 8
+      },
+      {
+        "bone": "head",
+        "maxLoadDeg": -7
+      }
+    ]
+  },
+  "balance": {
+    "bodyMassKg": 48,
+    "maxPushForceN": 260,
+    "braceImpulseNs": 38,
+    "recoverImpulseNs": 115,
+    "recoveryStepRatio": 0.72,
+    "pushBones": [
+      {
+        "bone": "pelvis",
+        "deg": -5
+      },
+      {
+        "bone": "torso",
+        "deg": -12
+      },
+      {
+        "bone": "head",
+        "deg": 8
+      }
+    ],
+    "recoilBones": [
+      {
+        "bone": "pelvis",
+        "deg": 5
+      },
+      {
+        "bone": "torso",
+        "deg": 14
+      },
+      {
+        "bone": "head",
+        "deg": -10
+      }
+    ],
+    "fall": {
+      "jointDampingPerKg": 3,
+      "linearDamping": 0.25,
+      "angularDamping": 1.15,
+      "friction": 0.85,
+      "restitution": 0.05,
+      "oneWayChains": [
+        "leg.l",
+        "leg.r"
+      ],
+      "hyperextensionDeg": 4
+    },
+    "pushReach": {
+      "squatRatios": [
+        0.035,
+        0.1,
+        0.17,
+        0.24,
+        0.31,
+        0.38
+      ],
+      "leanScales": [
+        0,
+        0.6,
+        1
+      ]
+    },
+    "jointLimits": {
+      "torso": {
+        "min": -15,
+        "max": 15
+      }
+    }
+  },
+  "nearSide": "r",
+  "views": {
+    "default": "front",
+    "list": {
+      "front": {
+        "variants": {},
+        "z": {}
+      },
+      "three-quarter": {
+        "variants": {
+          "torso": "three-quarter",
+          "pelvis": "three-quarter",
+          "head": "three-quarter"
+        },
+        "z": {
+          "upper-arm@far": -3,
+          "upper-arm@near": 2,
+          "forearm@far": -3,
+          "forearm@near": 2,
+          "hand@far": -3,
+          "hand@near": 2,
+          "thigh@far": -2,
+          "thigh@near": -1,
+          "shin@far": -2,
+          "shin@near": -1,
+          "foot@far": -2,
+          "foot@near": -1
+        }
+      },
+      "side": {
+        "variants": {
+          "torso": "side",
+          "pelvis": "side",
+          "head": "side"
+        },
+        "z": {
+          "upper-arm@far": -3,
+          "upper-arm@near": 2,
+          "forearm@far": -3,
+          "forearm@near": 2,
+          "hand@far": -3,
+          "hand@near": 2,
+          "thigh@far": -2,
+          "thigh@near": -1,
+          "shin@far": -2,
+          "shin@near": -1,
+          "foot@far": -2,
+          "foot@near": -1
+        }
+      }
+    }
+  },
+  "reachPosture": {
+    "squatRatios": [
+      0,
+      0.08,
+      0.16,
+      0.22,
+      0.28,
+      0.34,
+      0.38,
+      0.41,
+      0.43,
+      0.45
+    ],
+    "leanScales": [
+      0,
+      0.35,
+      0.55,
+      0.75,
+      0.9,
+      1
+    ],
+    "leanBones": [
+      {
+        "bone": "torso",
+        "deg": -45
+      },
+      {
+        "bone": "head",
+        "deg": 18
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 162" width="180" height="162">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".18 .26" numOctaves="3" seed="7" result="noise"/><feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.20 .18" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in" result="paper"/><feBlend in="SourceGraphic" in2="paper" mode="multiply"/><feGaussianBlur color-interpolation-filters="sRGB" stdDeviation="0.52"/></filter></defs>
+<g filter="url(#grain)">
+<path fill="#212e48" d="M42 147 Q36 36 50 22 Q90 -3 130 22 Q143 40 138 147 Q90 159 42 147Z"/>
+<path fill="#36476a" d="M45 146 Q53 70 50 26 Q90 1 132 26 L137 146Z"/>
+<path fill="#e0a576" d="M85 11 L113 11 L102 40Z"/>
+<path fill="#b47b51" d="M84 11 L100 34 L114 11 L118 14 L80 63 L70 142 L65 142 L74 61 L96 38 L80 13Z"/>
+<path fill="#b47b51" d="M83 44 L103 46 L102 49 L83 48Z"/>
+<path fill="#e9b45f" d="M86.6 46 L86.51 46.78 L86.25 47.5 L85.84 48.12 L85.3 48.6 L84.67 48.9 L84 49 L83.33 48.9 L82.7 48.6 L82.16 48.12 L81.75 47.5 L81.49 46.78 L81.4 46 L81.49 45.22 L81.75 44.5 L82.16 43.88 L82.7 43.4 L83.33 43.1 L84 43 L84.67 43.1 L85.3 43.4 L85.84 43.88 L86.25 44.5 L86.51 45.22Z"/>
+<path fill="#b47b51" d="M72 63 L92 65 L91 68 L72 67Z"/>
+<path fill="#e9b45f" d="M75.6 65 L75.51 65.78 L75.25 66.5 L74.84 67.12 L74.3 67.6 L73.67 67.9 L73 68 L72.33 67.9 L71.7 67.6 L71.16 67.12 L70.75 66.5 L70.49 65.78 L70.4 65 L70.49 64.22 L70.75 63.5 L71.16 62.88 L71.7 62.4 L72.33 62.1 L73 62 L73.67 62.1 L74.3 62.4 L74.84 62.88 L75.25 63.5 L75.51 64.22Z"/>
+<path fill="#b47b51" d="M61 82 L81 84 L80 87 L61 86Z"/>
+<path fill="#e9b45f" d="M64.6 84 L64.51 84.78 L64.25 85.5 L63.84 86.12 L63.3 86.6 L62.67 86.9 L62 87 L61.33 86.9 L60.7 86.6 L60.16 86.12 L59.75 85.5 L59.49 84.78 L59.4 84 L59.49 83.22 L59.75 82.5 L60.16 81.88 L60.7 81.4 L61.33 81.1 L62 81 L62.67 81.1 L63.3 81.4 L63.84 81.88 L64.25 82.5 L64.51 83.22Z"/>
+<path fill="#a78566" d="M97 90 L121 86 L124 118 L100 121Z"/>
+<path fill="#fcebc3" d="M98 87 L99 94 L100 87Z"/>
+<path fill="#fcebc3" d="M104 87 L105 94 L106 87Z"/>
+<path fill="#fcebc3" d="M110 87 L111 94 L112 87Z"/>
+<path fill="#fcebc3" d="M116 87 L117 94 L118 87Z"/>
+</g></svg>
