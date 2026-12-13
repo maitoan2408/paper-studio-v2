@@ -19,6 +19,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -36,6 +42,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -53,6 +65,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -70,6 +88,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -87,6 +111,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -104,6 +134,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -121,6 +157,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -138,6 +180,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -155,6 +203,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -172,6 +226,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -189,6 +249,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     },
     {
@@ -206,6 +272,12 @@
       "variants": {
         "hand.l": "relaxed",
         "hand.r": "point"
+      },
+      "view": {
+        "size": [
+          440,
+          800
+        ]
       }
     }
   ]
