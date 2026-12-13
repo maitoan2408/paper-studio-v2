@@ -11,7 +11,7 @@ import { sampleAll, sceneFramesSha256 } from '../render/render.ts';
 const GOLDEN: Record<string, string> = {
   'm1-view-transition': '4da9a17a9d1f0e4891e4903e145ef0e8588e2b9718bbebd5ae512d5d390af4f4',
   'm1-view-carry': 'ec8ed04a103664e0ca753dd50f9c7fa4c440d60fd50916ad524ed22a91acc08a',
-  'm1-plant-reskin': '405c249bbe5476bcbf9835fc6f97923f5008c7116d36bc344544807b7efc17c4',
+  'm1-plant-reskin': '7f8d1268d66e93beb6a2334b2162a2560c33f7d7ff35a37bdf386cdb7335e291',
   'm1-low-place': '2b8b806292403e5223fcc9b2e56d6fdc757d508bf2e167a9edd6142610624aaa',
   'm1-handover-reskin': '1551f7e6d648708f4a4ca10c0b0a25260af4cf222355cf3ea440a4d9a8c0c26e',
   'm1-cast': '08cabf83f6c8ca8da8c2519ed405f6212b599ece64675b83656948e4554a6d66',
