@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 144" width="60" height="144">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".18 .26" numOctaves="3" seed="7" result="noise"/><feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.20 .18" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in" result="paper"/><feBlend in="SourceGraphic" in2="paper" mode="multiply"/><feGaussianBlur color-interpolation-filters="sRGB" stdDeviation="0.52"/></filter></defs>
+<g filter="url(#grain)">
+<path fill="#212e48" d="M30 2 Q48 2 48 25 L51 126 Q30 143 9 126 L12 25 Q12 3 30 2Z"/>
+<path fill="#36476a" d="M30 3 Q48 4 48 26 L50 125 L15 130 L13 24 Q13 4 30 3Z"/>
+<path fill="#fbe6be" opacity="0.56" d="M18 13 Q28 1 41 12 Q29 5 18 15Z"/>
+<path fill="#212e48" opacity="0.45" d="M14 44 L41 72 L18 58Z"/>
+<path fill="#ab8d72" d="M13 49 L35 42 L44 68 L17 77Z"/>
+<path fill="#fcebc3" d="M12 49 L18 48 L18 50 L12 51Z"/>
+<path fill="#fcebc3" d="M12 56 L18 55 L18 57 L12 58Z"/>
+<path fill="#fcebc3" d="M12 63 L18 62 L18 64 L12 65Z"/>
+<path fill="#fcebc3" d="M12 70 L18 69 L18 71 L12 72Z"/>
+</g></svg>

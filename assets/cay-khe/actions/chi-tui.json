@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "chi-tui",
+  "rig": "biped-demo",
+  "channels": [
+    {
+      "bone": "upper-arm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 12
+        }
+      ]
+    },
+    {
+      "bone": "upper-arm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -34
+        }
+      ]
+    },
+    {
+      "bone": "forearm.l",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": 3
+        }
+      ]
+    },
+    {
+      "bone": "forearm.r",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -21
+        }
+      ]
+    },
+    {
+      "bone": "head",
+      "mode": "absolute",
+      "prop": "rotation",
+      "keys": [
+        {
+          "t": 0,
+          "v": -8
+        }
+      ]
+    },
+    {
+      "bone": "hand.l",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "relaxed"
+        }
+      ]
+    },
+    {
+      "bone": "hand.r",
+      "mode": "absolute",
+      "prop": "variant",
+      "keys": [
+        {
+          "t": 0,
+          "v": "point"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "requires": {}
+}

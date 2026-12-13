@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 96" width="180" height="96">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".18 .26" numOctaves="3" seed="7" result="noise"/><feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.20 .18" result="f"/><feComposite in="f" in2="SourceGraphic" operator="in" result="paper"/><feBlend in="SourceGraphic" in2="paper" mode="multiply"/><feGaussianBlur color-interpolation-filters="sRGB" stdDeviation="0.52"/></filter></defs>
+<g filter="url(#grain)">
+<path fill="#363b27" d="M24 14 Q90 0 156 14 L168 78 Q90 94 12 78Z"/>
+<path fill="#616034" d="M24 20 L156 20 L165 74 Q90 88 14 76Z"/>
+<path fill="#ebb15d" d="M24 11 Q90 21 156 11 L157 28 Q90 39 24 28Z"/>
+<path fill="#fcf2bb" opacity="0.65" d="M24 12 Q90 22 156 12 L156 14 Q90 25 24 14Z"/>
+<path fill="#363b27" d="M67 26 L83 28 L91 83 L72 86Z"/>
+<path fill="#ebb15d" d="M70 20 L79 20 L86 79 L72 83Z"/>
+<path fill="#ebb15d" d="M70 21 L76 28 L57 69 L43 64Z"/>
+<path fill="#ebb15d" d="M79 24 L78.69 26.59 L77.79 29 L76.36 31.07 L74.5 32.66 L72.33 33.66 L70 34 L67.67 33.66 L65.5 32.66 L63.64 31.07 L62.21 29 L61.31 26.59 L61 24 L61.31 21.41 L62.21 19 L63.64 16.93 L65.5 15.34 L67.67 14.34 L70 14 L72.33 14.34 L74.5 15.34 L76.36 16.93 L77.79 19 L78.69 21.41Z"/>
+<path fill="#e9b45f" opacity="0.87" d="M113 60 Q125 45 135 51 Q131 63 113 60Z"/>
+<path fill="#363b27" d="M113 60 L130 52 L118 60Z"/>
+</g></svg>

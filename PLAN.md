@@ -182,6 +182,8 @@ Mục đích: cho chủ dự án thấy sớm nhất toàn bộ đường đi **
 
 ### M1 — Art pack + rig dữ liệu (art trước motion; ưu tiên chất lượng hình ảnh)
 
+- **Tạo hình Cây khế** dùng pack riêng `cay-khe` cho người em, vợ người em, người anh, vợ người anh và hình chim thần. Bảng mẫu sáng tác đặt tại `sheets/`. Giữ dàn nhân vật trước đây cho các phim kiểm thử hồi quy, tách bảng mẫu cũ vào `examples/regression/sheets/`.
+
 Làm sau khi M2 `ACCEPTED`.
 
 - Mỗi asset có nguồn gốc gắn với id và SHA-256 trong `provenance.json`. Credits chỉ ghi asset đã vẽ, chặn phát hành nếu quyền sử dụng chưa xác minh.

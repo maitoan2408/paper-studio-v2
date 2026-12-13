@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "id": "cay-khe",
+  "title": "Cây khế · Bốn người trong một nhà",
+  "columns": 3,
+  "panels": [
+    {
+      "label": "Người em · Chính diện",
+      "character": "nguoi-em",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Người em · Ba phần tư",
+      "character": "nguoi-em",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Người em · Nghiêng",
+      "character": "nguoi-em",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người em · Chính diện",
+      "character": "vo-em",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người em · Ba phần tư",
+      "character": "vo-em",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người em · Nghiêng",
+      "character": "vo-em",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Người anh · Chính diện",
+      "character": "nguoi-anh",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Người anh · Ba phần tư",
+      "character": "nguoi-anh",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Người anh · Nghiêng",
+      "character": "nguoi-anh",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người anh · Chính diện",
+      "character": "vo-anh",
+      "characterView": "front",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người anh · Ba phần tư",
+      "character": "vo-anh",
+      "characterView": "three-quarter",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    },
+    {
+      "label": "Vợ người anh · Nghiêng",
+      "character": "vo-anh",
+      "characterView": "side",
+      "source": {
+        "pose": {
+          "pack": "cay-khe",
+          "scale": 1.15
+        }
+      },
+      "variants": {
+        "hand.l": "relaxed",
+        "hand.r": "relaxed"
+      },
+      "view": {
+        "size": [
+          420,
+          920
+        ]
+      }
+    }
+  ]
+}

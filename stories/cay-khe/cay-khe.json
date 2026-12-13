@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "id": "cay-khe",
+  "packs": [
+    {
+      "id": "cay-khe",
+      "version": "0.1.0",
+      "manifestSha256": "4d8c4372fc0e1d5573150c027cce3839647c3ada8a8d7a3ef6006040c110ab78"
+    }
+  ],
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "durationFrames": 1,
+    "fps": 24
+  },
+  "stage": {
+    "layers": [
+      {
+        "id": "nen",
+        "asset": "giay-do",
+        "x": 0,
+        "y": 435,
+        "scale": 1,
+        "depth": 10,
+        "rotation": 0
+      },
+      {
+        "id": "chim-than",
+        "asset": "chim-than",
+        "x": -125,
+        "y": 741,
+        "scale": 1.44,
+        "depth": 2,
+        "rotation": 0,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 7,
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "khe-chin",
+        "asset": "khe-chin",
+        "x": -477,
+        "y": 298,
+        "scale": 0.81,
+        "depth": 2,
+        "rotation": 0,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 7,
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "tui-ba-gang",
+        "asset": "tui-ba-gang",
+        "x": -75,
+        "y": 0,
+        "scale": 0.88,
+        "depth": 2,
+        "rotation": 0,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 7,
+          "opacity": 0.24
+        }
+      },
+      {
+        "id": "tui-lon",
+        "asset": "tui-lon",
+        "x": 845,
+        "y": 0,
+        "scale": 0.89,
+        "depth": 2,
+        "rotation": 0,
+        "shadow": {
+          "dx": 5,
+          "dy": -6,
+          "blur": 7,
+          "opacity": 0.24
+        }
+      }
+    ],
+    "surfaces": [
+      {
+        "id": "floor",
+        "y": 0,
+        "x0": -1300,
+        "x1": 1300
+      }
+    ],
+    "contactShadows": {
+      "fill": "#643916",
+      "opacity": 0.26,
+      "radiusScale": 1.3
+    }
+  },
+  "props": [],
+  "characters": [
+    {
+      "id": "nguoi-em",
+      "pack": "cay-khe",
+      "character": "nguoi-em",
+      "rig": "biped-demo",
+      "x": -682,
+      "scale": 1.23,
+      "depth": 1,
+      "facing": "right",
+      "view": "three-quarter",
+      "on": "floor"
+    },
+    {
+      "id": "vo-em",
+      "pack": "cay-khe",
+      "character": "vo-em",
+      "rig": "biped-demo",
+      "x": -300,
+      "scale": 1.18,
+      "depth": 1,
+      "facing": "right",
+      "view": "three-quarter",
+      "on": "floor"
+    },
+    {
+      "id": "nguoi-anh",
+      "pack": "cay-khe",
+      "character": "nguoi-anh",
+      "rig": "biped-demo",
+      "x": 174,
+      "scale": 1.34,
+      "depth": 1,
+      "facing": "left",
+      "view": "three-quarter",
+      "on": "floor"
+    },
+    {
+      "id": "vo-anh",
+      "pack": "cay-khe",
+      "character": "vo-anh",
+      "rig": "biped-demo",
+      "x": 608,
+      "scale": 1.2,
+      "depth": 1,
+      "facing": "left",
+      "view": "three-quarter",
+      "on": "floor"
+    }
+  ],
+  "camera": {
+    "keys": [
+      {
+        "frame": 0,
+        "x": 0,
+        "y": 435,
+        "zoom": 1
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "character": "nguoi-em",
+      "clip": "don-khe",
+      "start": 0,
+      "durationFrames": 1,
+      "bind": {}
+    },
+    {
+      "character": "vo-em",
+      "clip": "ngam-nghi",
+      "start": 0,
+      "durationFrames": 1,
+      "bind": {}
+    },
+    {
+      "character": "nguoi-anh",
+      "clip": "chong-nanh",
+      "start": 0,
+      "durationFrames": 1,
+      "bind": {}
+    },
+    {
+      "character": "vo-anh",
+      "clip": "chi-tui",
+      "start": 0,
+      "durationFrames": 1,
+      "bind": {}
+    }
+  ],
+  "walks": [],
+  "physics": []
+}

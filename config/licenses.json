@@ -9,5 +9,5 @@
     "forbidden": ["CC-BY-NC-4.0", "CC-BY-NC-SA-4.0"]
   },
   "code": {"allowed": ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC"], "notes": "Keep upstream notices separately from art credits."},
-  "requiredPacks": ["xuong-giay"]
+  "requiredPacks": ["xuong-giay", "cay-khe"]
 }
