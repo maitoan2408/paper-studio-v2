@@ -173,13 +173,21 @@
       }
     ]
   },
-  "timeline": [],
+  "timeline": [
+    {
+      "character": "tam",
+      "clip": "face-front",
+      "start": 0,
+      "durationFrames": 132,
+      "bind": {}
+    }
+  ],
   "walks": [
     {
       "character": "lan",
       "start": 2,
-      "toX": -438.636355128862,
-      "speed": 123.25
+      "toX": -406.386355128862,
+      "speed": 145
     },
     {
       "character": "tam",
@@ -192,7 +200,7 @@
   "turns": [
     {
       "character": "lan",
-      "start": 38,
+      "start": 42,
       "face": "left"
     }
   ],

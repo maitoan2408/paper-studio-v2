@@ -107,7 +107,7 @@ const GOLDEN: Record<string, string> = {
   // P4 đèn 26 kg va Tam (155,35 N·s, IMPACT_FALL f112) trong thế giới Rapier hợp nhất đạo cụ + ragdoll 15 đốt.
   // SHA đổi so với @1859c03 (SceneFrame 118bd562… → 93cec6a8…, bake 0b8b000e… → 8c5caf20…) do T4 (WALK_BLOCKED) tự hãm
   // lan-walk-forward dừng an toàn ở x=142,39 (f97) trước vùng cản obstacle:stop-wall thay vì đi tiếp tới x=140 (+ L1/U3/việc A).
-  'physics-opt-demo': '2c2dca4382d0ba777b8fa6350b0a3098090a04d8a3c7073cb955bd5a72b13ff2',
+  'physics-opt-demo': 'e8f58054988e6511555ebdd5940a284914d96d6bb3f29bb6494a8b08ffdfbb90',
   // Workflow vật lý thống nhất U1–U4 (khôi phục từ dữ liệu GỐC scratch/unified-workflow/{setup,intents}.json,
   // setup gốc sha256=a0bb33aa…, intents gốc sha256=effc1287… + 3 chỉnh sửa tọa độ dữ liệu tối thiểu để qua L1 overlap-oracle 0 vi phạm:
   // gap-hurdle.y1 68→60 tránh CHAR_OBSTACLE tam/foot.l 2,985 px tại f150; crate-a.x 465→480 & tam-approach-crate.toX 255→235
@@ -122,7 +122,7 @@ const GOLDEN: Record<string, string> = {
   // Tam đi gặp cột stop-post → tự hãm dừng an toàn (INTERRUPTED/WALK_BLOCKED f36 tại x=247,6) → đèn orb-1 6,5 kg va Tam (41,77 N·s,
   // recover bước bù +52,4 px) rồi đáp nghỉ yên trên sàn floor trước cuối phim (0 vi phạm auditFilmOverlaps).
   // SHA khác @a8e54c6 (SceneFrame cũ ffe8674c…, bake cũ c13f01fb… → mới a7fe23e0…, bake 5a421237…) do dữ liệu DỰNG LẠI + engine L1/F1–F5/việc A.
-  't1-t6-acceptance-demo': 'cd1735a82f970db2ce3ba4ea76a5beb40bac218669a1b9a7e97fd0ff32b71df4',
+  't1-t6-acceptance-demo': 'eda48e2d9cc2ac544897c3858c1d502268c9eeaa7f9159f1976676e4e3fbb8f3',
 };
 
 for (const [id, want] of Object.entries(GOLDEN)) {

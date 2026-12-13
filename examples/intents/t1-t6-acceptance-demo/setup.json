@@ -173,7 +173,9 @@
       }
     ]
   },
-  "timeline": [],
+  "timeline": [
+    { "character": "tam", "clip": "face-front", "start": 0, "durationFrames": 132, "bind": {} }
+  ],
   "walks": [],
   "physics": []
 }
